@@ -458,17 +458,21 @@ export function calculateWeeklyRollover({ transactions = [], weeklyBudgets = [],
   const weeks = getMonthWeekSlots(monthKey).map(slot => {
     const plan = saved.find(item => item.start === slot.start && item.end === slot.end);
     const limit = Math.max(0, Number(plan?.limit) || 0);
+    // آخر أسبوع في الشهر غالباً ناقص (٣ أيام مثلاً): سقفه بيتحسب بنسبة أيامه من ٧،
+    // عشان حصة اليوم منه تبقى منطقية بدل ما ٣ أيام تاخد سقف أسبوع كامل.
+    const partial = Number(slot.days) < 7;
+    const effectiveLimit = partial ? Math.round((limit * Number(slot.days) / 7) * 100) / 100 : limit;
     const spent = (Array.isArray(transactions) ? transactions : [])
       .filter(tx => tx?.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
       .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
-    const carriedIn = limit > 0 ? carry : 0;
-    const cap = limit + carriedIn;
+    const carriedIn = effectiveLimit > 0 ? carry : 0;
+    const cap = effectiveLimit + carriedIn;
     const remaining = cap - spent;
     const isCurrent = inMonth && today >= slot.start && today <= slot.end;
     const daysLeft = isCurrent ? Math.max(1, Math.round((new Date(`${slot.end}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 86400000) + 1) : 0;
     if (limit > 0) carry = remaining;
     return {
-      ...slot, limit, carriedIn, cap, spent, remaining, isCurrent, daysLeft,
+      ...slot, limit, effectiveLimit, partial, carriedIn, cap, spent, remaining, isCurrent, daysLeft,
       dailyShare: isCurrent && daysLeft > 0 ? remaining / daysLeft : 0,
       hasLimit: limit > 0, hasCarry: Math.round(carriedIn * 100) !== 0,
     };
@@ -502,7 +506,7 @@ export function getMonthWeekSlots(monthKey) {
   const slots = [];
   for (let day = 1, index = 1; day <= count; day += 7, index += 1) {
     const endDay = Math.min(count, day + 6);
-    slots.push({ index, start: `${monthKey}-${String(day).padStart(2, '0')}`, end: `${monthKey}-${String(endDay).padStart(2, '0')}` });
+    slots.push({ index, days: endDay - day + 1, start: `${monthKey}-${String(day).padStart(2, '0')}`, end: `${monthKey}-${String(endDay).padStart(2, '0')}` });
   }
   return slots;
 }
@@ -514,7 +518,9 @@ export function calculateWeeklyBudgets({ transactions = [], weeklyBudgets = [], 
     const spent = (Array.isArray(transactions) ? transactions : []).filter(tx => tx.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
       .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
     const limit = Math.max(0, Number(plan?.limit) || 0);
-    return { ...slot, ...(plan || {}), limit, spent, remaining: limit - spent, hasLimit: limit > 0 };
+    const partial = Number(slot.days) < 7;
+    const effectiveLimit = partial ? Math.round((limit * Number(slot.days) / 7) * 100) / 100 : limit;
+    return { ...slot, ...(plan || {}), limit, effectiveLimit, partial, spent, remaining: effectiveLimit - spent, hasLimit: limit > 0 };
   });
 }
 

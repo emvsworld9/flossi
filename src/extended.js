@@ -14,7 +14,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224p';
+} from './finance.js?v=20261224r';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -509,7 +509,10 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const shareNote = week.isCurrent && week.hasLimit
         ? `<small class="weekly-share">حصة اليوم من الأسبوع ${escapeHTML(money(week.dailyShare))}</small>`
         : '';
-      return `<article class="weekly-card${week.isCurrent ? ' is-current' : ''}"><div class="weekly-card-heading"><span>الأسبوع ${week.index}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small></div><div class="weekly-stats"><div><small>السقف</small><strong>${week.hasLimit ? escapeHTML(money(week.cap)) : '—'}</strong></div><div><small>المصروف الفعلي</small><strong>${escapeHTML(money(week.spent))}</strong></div><div><small>المتبقي</small><strong class="${week.remaining < 0 ? 'is-danger' : ''}">${week.hasLimit ? escapeHTML(money(week.remaining, { sign: week.remaining < 0 })) : 'حدد السقف'}</strong></div></div>${carryNote}${shareNote}<label class="weekly-limit-field">سقف الأسبوع (ج.م)<input type="number" min="0" step="50" inputmode="decimal" data-week-start="${week.start}" data-week-end="${week.end}" value="${week.limit || ''}" placeholder="المبلغ المتوقع"></label></article>`;
+      const partialNote = week.partial && week.hasLimit
+        ? `<small class="weekly-carry">آخر ${Number(week.days) || 0} أيام في الشهر، فالسقف محسوب ${Number(week.days) || 0}/٧ من سقف الأسبوع: ${escapeHTML(money(week.effectiveLimit))}</small>`
+        : '';
+      return `<article class="weekly-card${week.isCurrent ? ' is-current' : ''}"><div class="weekly-card-heading"><span>الأسبوع ${week.index}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small></div><div class="weekly-stats"><div><small>السقف</small><strong>${week.hasLimit ? escapeHTML(money(week.cap)) : '—'}</strong></div><div><small>المصروف الفعلي</small><strong>${escapeHTML(money(week.spent))}</strong></div><div><small>المتبقي</small><strong class="${week.remaining < 0 ? 'is-danger' : ''}">${week.hasLimit ? escapeHTML(money(week.remaining, { sign: week.remaining < 0 })) : 'حدد السقف'}</strong></div></div>${carryNote}${partialNote}${shareNote}<label class="weekly-limit-field">سقف الأسبوع (ج.م)<input type="number" min="0" step="50" inputmode="decimal" data-week-start="${week.start}" data-week-end="${week.end}" value="${week.limit || ''}" placeholder="المبلغ المتوقع"></label></article>`;
     }).join('');
     renderWeeklyComparison(weeks);
     const total = weeks.reduce((sum, week) => sum + week.limit, 0);
@@ -519,14 +522,14 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const target = $('weeklyComparison');
     if (!target) return;
     if (!weeks.length) { target.innerHTML = '<div class="weekly-compare-empty">مفيش أسابيع للمقارنة في الشهر ده.</div>'; return; }
-    const max = Math.max(1, ...weeks.flatMap(week => [Number(week.limit) || 0, Number(week.spent) || 0]));
+    const max = Math.max(1, ...weeks.flatMap(week => [Number(week.effectiveLimit) || 0, Number(week.spent) || 0]));
     const currentDate = today();
     const width = value => Math.max(0, Math.min(100, (Number(value) || 0) / max * 100));
     target.innerHTML = weeks.map(week => {
       const current = currentDate >= week.start && currentDate <= week.end;
       const over = week.hasLimit && week.remaining < 0;
       const remaining = !week.hasLimit ? 'من غير سقف' : over ? `زيادة ${money(Math.abs(week.remaining))}` : `متبقي ${money(week.remaining)}`;
-      return `<div class="weekly-compare-item${current ? ' is-current' : ''}${over ? ' is-over' : ''}" role="listitem"><div class="weekly-compare-copy"><span class="weekly-compare-title">الأسبوع ${week.index}${current ? '<span class="weekly-current-tag">الحالي</span>' : ''}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small><span class="weekly-compare-remaining${over ? ' is-danger' : ''}">${escapeHTML(remaining)}</span></div><div class="weekly-compare-bars"><div class="weekly-bar-row"><small>السقف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-limit" style="width:${width(week.limit)}%"></span></span><strong>${week.hasLimit ? escapeHTML(money(week.limit)) : '—'}</strong></div><div class="weekly-bar-row"><small>المصروف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-spent" style="width:${width(week.spent)}%"></span></span><strong>${escapeHTML(money(week.spent))}</strong></div></div></div>`;
+      return `<div class="weekly-compare-item${current ? ' is-current' : ''}${over ? ' is-over' : ''}" role="listitem"><div class="weekly-compare-copy"><span class="weekly-compare-title">الأسبوع ${week.index}${current ? '<span class="weekly-current-tag">الحالي</span>' : ''}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small><span class="weekly-compare-remaining${over ? ' is-danger' : ''}">${escapeHTML(remaining)}</span></div><div class="weekly-compare-bars"><div class="weekly-bar-row"><small>السقف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-limit" style="width:${width(week.effectiveLimit)}%"></span></span><strong>${week.hasLimit ? escapeHTML(money(week.effectiveLimit)) : '—'}</strong></div><div class="weekly-bar-row"><small>المصروف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-spent" style="width:${width(week.spent)}%"></span></span><strong>${escapeHTML(money(week.spent))}</strong></div></div></div>`;
     }).join('');
   }
 
