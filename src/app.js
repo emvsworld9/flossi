@@ -22,9 +22,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224j';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224j';
-import { mountExtendedFeatures } from './extended.js?v=20261224j';
+} from './finance.js?v=20261224k';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224k';
+import { mountExtendedFeatures } from './extended.js?v=20261224k';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -707,16 +707,19 @@ function clientId() {
   return value;
 }
 
+/* صفوف الميزانية اللي بتتكتب في الشيت: نفس فئات صفحة الميزانية بمخصصاتها الحقيقية،
+   عشان تبويب «الميزانية الشهرية» يفضل مطابق للتطبيق بعد كل مزامنة، ومفيش صفوف
+   للفئات القديمة اللي اتمسحت. */
 function updateLegacyBudgetRows() {
   const existing = Array.isArray(state.budget) ? state.budget : [];
-  const oldCore = existing.filter(row => resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories));
-  const otherRows = existing.filter(row => !resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories));
-  const nextCore = CORE_CATEGORIES.map(category => {
-    const old = oldCore.find(row => resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories) === category.key) || {};
-    const amount = Math.max(0, Number(state.coreBudget?.[category.key]) || 0);
-    return { ...old, catKey: category.key, cat: category.label, icon: old.icon || category.icon, color: old.color || category.color, limit: amount, total: amount };
+  const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: existing, categories: state.categories });
+  const keyOf = row => String(row?.catKey || row?.cat || row?.category || '');
+  state.budget = getBudgetCategories(state.categories, values).map(category => {
+    const old = existing.find(row => keyOf(row) === category.key) || {};
+    const amount = Math.max(0, Number(values[category.key]) || 0);
+    return { ...old, catKey: category.key, cat: category.name, icon: category.icon || old.icon || '🧾',
+      color: category.color || old.color || '#7ce0b3', limit: amount, total: amount };
   });
-  state.budget = [...otherRows, ...nextCore];
 }
 
 function buildPayload(revision = null) {

@@ -10,7 +10,7 @@ import {
   getTransactionCategoryKey,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224j';
+} from './finance.js?v=20261224k';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
