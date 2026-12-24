@@ -252,6 +252,11 @@ export function getCoreBudgetMap({ coreBudget = {}, budget = [], categories = []
   return result;
 }
 
+/** الإجمالي الكلي: مجموع سقوف كل الفئات، الأساسية وغير الأساسية. */
+export function totalBudgetedCaps(budgetMap = {}) {
+  return Object.values(budgetMap || {}).reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+}
+
 function transactionAmount(transaction, rates) { return toEGP(transaction?.amount, transaction?.currency, rates); }
 
 export function calculateMonthMetrics({

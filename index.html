@@ -13,7 +13,7 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261224z2">
+  <link rel="stylesheet" href="styles.css?v=20261224z3">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -91,12 +91,13 @@
 
           <div class="hero-grid">
             <article class="daily-hero">
-              <div class="hero-topline"><span class="hero-kicker"><span class="pulse-dot"></span> ميزانية اليوم</span><span class="hero-date" id="heroDate">اليوم</span></div>
-              <div class="daily-number-row"><div><p class="hero-caption" id="dailyCaption">المتاح لك اليوم</p><div class="hero-number" id="dailyRemaining">—</div></div><span class="status-pill status-neutral" id="dailyStatus">حدد المخصصات</span></div>
+              <div class="hero-topline"><span class="hero-kicker"><span class="pulse-dot"></span> ميزانية اليوم · النتيجة اليومية</span><span class="hero-date" id="heroDate">اليوم</span></div>
+              <div class="daily-number-row"><div><p class="hero-caption" id="dailyCaption">المتبقي من ميزانية اليوم</p><div class="hero-number" id="dailyRemaining">—</div></div><span class="status-pill status-neutral" id="dailyStatus">حدد المخصصات</span></div>
               <div class="meter-track meter-dark"><span id="dailyProgress"></span></div>
-              <div class="meter-labels"><span>صرف الأساسية اليوم <strong id="dailySpent">—</strong></span><span>المتاح اليوم <strong id="dailyLimit">—</strong></span></div>
+              <div class="meter-labels"><span>صرف الأساسية اليوم <strong id="dailySpent">—</strong></span><span>الحد اليومي الأساسي <strong id="dailyLimit">—</strong></span></div>
               <div class="hero-total-row"><div><p class="hero-caption">الصرف اليومي ككل</p><small>كل الفئات، الأساسية وغير الأساسية</small></div><strong id="dailyTotalSpent">—</strong></div>
-              <p class="hero-footnote" id="dailyFormulaHint">ميزانية اليوم بتتحسب من الفئات الأساسية فقط.</p>
+              <p class="hero-week-line" id="dailyWeekLine">—</p>
+              <p class="hero-footnote" id="dailyFormulaHint">ميزانية اليوم = الحد اليومي ناقص اللي اتصرف النهارده من الفئات الأساسية.</p>
             </article>
 
             <article class="monthly-hero">
@@ -163,7 +164,7 @@
               <div class="panel-heading"><div><p class="eyebrow">سقف شهري لأي فئة</p><h3>سقوف فئاتك</h3></div><span class="subtle-tag">بالجنيه المصري</span></div>
               <div class="budget-category-list" id="budgetCategoryList"></div>
               <p class="muted small-copy budget-cap-note" id="budgetCapNote">سقف أي فئة مش أساسية بيتابع صرفك فيها بس، ومش بيدخل في ميزانية اليوم ولا بيغيّر رقمك اليومي. «إجمالي الأساسية» والحد اليومي بيتحسبوا من الفئات الأساسية بس.</p>
-              <div class="budget-footer"><div><span>إجمالي الأساسية</span><strong id="coreBudgetTotal">—</strong></div><div><span>الحد اليومي</span><strong id="budgetDailyPreview">—</strong></div></div>
+              <div class="budget-footer"><div class="budget-footer-totals"><div><span>إجمالي الأساسية</span><strong id="coreBudgetTotal">—</strong></div><div><span>الإجمالي الكلي</span><strong id="allBudgetTotal">—</strong></div></div><div class="budget-footer-daily"><span>الحد اليومي</span><strong id="budgetDailyPreview">—</strong></div></div>
               <button class="button button-primary button-wide" id="saveCoreBudgetBtn" type="button"><span data-icon="check"></span> حفظ مخصصات الفئات</button>
             </article>
             <aside class="budget-side-column">
@@ -323,7 +324,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261224z2';
+      var BUILD = '20261224z3';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -337,6 +338,6 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261224z2"></script>
+  <script type="module" src="src/app.js?v=20261224z3"></script>
 </body>
 </html>

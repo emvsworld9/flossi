@@ -26,11 +26,12 @@ import {
   normalizeUsdRate,
   splitCategoriesForSheet,
   resolveCoreCategory,
+  totalBudgetedCaps,
   toEGP,
-} from './finance.js?v=20261224z2';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z2';
-import { mountExtendedFeatures } from './extended.js?v=20261224z2';
-import { mountDatePickers } from './datepicker.js?v=20261224z2';
+} from './finance.js?v=20261224z3';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z3';
+import { mountExtendedFeatures } from './extended.js?v=20261224z3';
+import { mountDatePickers } from './datepicker.js?v=20261224z3';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -418,13 +419,18 @@ function renderDashboard() {
   if (document.activeElement !== byId('monthlyPlanInput')) byId('monthlyPlanInput').value = monthPlan ?? '';
 
   const rollover = dailyRollover(month);
+  const todayWeek = weeklyRollover(month).current;
   byId('dailyLimit').textContent = rollover.hasDailyBudget ? money(rollover.availableToday) : 'غير محدد';
   byId('dailySpent').textContent = money(rollover.essentialSpentToday);
   const dailyNegative = rollover.hasDailyBudget && rollover.remainingToday < 0;
   byId('dailyRemaining').textContent = rollover.hasDailyBudget ? money(rollover.remainingToday) : '—';
   byId('dailyRemaining').classList.toggle('is-negative', dailyNegative);
-  byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن المتاح اليوم' : 'المتاح لك اليوم';
+  byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن ميزانية اليوم' : 'المتبقي من ميزانية اليوم';
   byId('dailyTotalSpent').textContent = money(rollover.allSpentToday);
+  // النتيجة اليومية من صفحة الميزانية بقت جوه نفس الكارت: نفس الأرقام + سطر الأسبوع.
+  byId('dailyWeekLine').textContent = todayWeek && todayWeek.hasLimit
+    ? `سقف الأسبوع ${money(todayWeek.cap)}${todayWeek.hasCarry ? ` (منهم ${money(todayWeek.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(todayWeek.remaining)} · حصة اليوم ${money(todayWeek.dailyShare)}`
+    : 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.';
   const dailyStatus = byId('dailyStatus');
   dailyStatus.className = 'status-pill';
   if (!rollover.hasDailyBudget) {
@@ -601,6 +607,7 @@ function renderBudget() {
   }
   const total = rollover.monthlyTotal;
   byId('coreBudgetTotal').textContent = money(total);
+  byId('allBudgetTotal').textContent = money(totalBudgetedCaps(values));
   byId('budgetDailyPreview').textContent = total > 0 ? money(rollover.dailyAllowance) : '—';
   byId('budgetMonthLabel').textContent = formatMonth(month);
   const planInput = byId('budgetMonthlyPlanInput');

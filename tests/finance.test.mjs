@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_STATE, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, hasMeaningfulData, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
+import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_STATE, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, hasMeaningfulData, totalBudgetedCaps, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
 
 test('transaction category lookup keeps catKey, cat, and category-only records usable', () => {
   assert.equal(getTransactionCategoryKey({ catKey: 'gym', cat: 'قديم' }), 'gym');
@@ -259,4 +259,30 @@ test('a deleted essential category stops feeding the daily limit and the budget 
   assert.equal(metrics.coreMonthlyTotal, 3100);
   assert.equal(metrics.coreTodaySpent, 0, 'deleted category spending no longer counts as essential');
   assert.equal(metrics.expenses, 200, 'but it still counts in the month total');
+});
+
+test('the grand total adds every category cap, essential or not', () => {
+  assert.equal(totalBudgetedCaps({ transport: 1700, outings: 1200, gym: 400, medicine: 300, credit: 700, shopping: 500, barber: 200 }), 5000);
+  assert.equal(totalBudgetedCaps({ transport: 1700, outings: 0 }), 1700, 'a zero cap adds nothing');
+  assert.equal(totalBudgetedCaps({ transport: -50, gym: 300 }), 300, 'a negative value never eats the total');
+  assert.equal(totalBudgetedCaps({}), 0);
+  assert.equal(totalBudgetedCaps(undefined), 0);
+});
+
+test('the grand total stays above the essential total whenever a non-essential category has a cap', () => {
+  const map = getCoreBudgetMap({
+    categories: [
+      { key: 'transport', name: 'مواصلات', essential: true },
+      { key: 'gym', name: 'جيم', essential: true },
+      { key: 'shopping', name: 'مشتريات', essential: false },
+    ],
+    coreBudget: { transport: 1700, gym: 400, shopping: 500 },
+  });
+  const essential = getEssentialCategories([
+    { key: 'transport', name: 'مواصلات', essential: true },
+    { key: 'gym', name: 'جيم', essential: true },
+    { key: 'shopping', name: 'مشتريات', essential: false },
+  ]).reduce((sum, category) => sum + map[category.key], 0);
+  assert.equal(essential, 2100);
+  assert.equal(totalBudgetedCaps(map), 2600);
 });

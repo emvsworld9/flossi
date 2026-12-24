@@ -77,3 +77,33 @@ test('every date field opens the month calendar and stays typeable', () => {
   assert.match(picker, /querySelectorAll\('input\[type="date"\]'\)/, 'every date field on the page is picked up');
   assert.equal(picker.includes('readOnly'), false, 'the field is never locked, so he can still type the date');
 });
+
+test('the dashboard card mixes ميزانية اليوم with the النتيجة اليومية facts in one place', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const start = html.indexOf('<article class="daily-hero">');
+  const end = html.indexOf('</article>', start);
+  const hero = html.slice(start, end);
+  assert.ok(start > -1 && end > start, 'the daily card ships with the page');
+  assert.equal(hero.includes('ميزانية اليوم · النتيجة اليومية'), true, 'the card names both figures');
+  assert.equal(hero.includes('id="dailyWeekLine"'), true, 'the weekly line that lived on the budget page is inside the dashboard card');
+  for (const id of ['dailyRemaining', 'dailySpent', 'dailyLimit', 'dailyTotalSpent', 'dailyProgress']) {
+    assert.equal(hero.includes(`id="${id}"`), true, `${id} stays in the merged card`);
+  }
+  assert.match(app, /byId\('dailyWeekLine'\)\.textContent = todayWeek && todayWeek\.hasLimit/, 'the weekly line is fed from the same weekly rollover the budget page uses');
+  assert.match(app, /const todayWeek = weeklyRollover\(month\)\.current;/, 'the dashboard reads the current week');
+  assert.equal(html.includes('id="budgetDailyRemaining"'), true, 'the budget page keeps its own daily result');
+});
+
+test('الإجمالي الكلي sits directly under إجمالي الأساسية on the budget page', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const footerStart = html.indexOf('<div class="budget-footer">');
+  const footerEnd = html.indexOf('id="saveCoreBudgetBtn"', footerStart);
+  const footer = html.slice(footerStart, footerEnd);
+  const essential = footer.indexOf('إجمالي الأساسية');
+  const grand = footer.indexOf('الإجمالي الكلي');
+  assert.ok(essential > -1 && grand > essential, 'the grand total comes after the essential total');
+  assert.equal(footer.includes('id="coreBudgetTotal"'), true);
+  assert.equal(footer.includes('id="allBudgetTotal"'), true);
+  assert.equal(footer.indexOf('id="budgetDailyPreview"') > grand, true, 'the daily limit stays beside them');
+  assert.match(app, /byId\('allBudgetTotal'\)\.textContent = money\(totalBudgetedCaps\(values\)\)/, 'the grand total is the sum of every cap');
+});
