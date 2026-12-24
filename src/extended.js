@@ -117,7 +117,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function refreshQuickSelectors() {
     const currentCategory = $('quickCategory').value;
-    $('quickCategory').innerHTML = categoryOptions(currentCategory || 'transport');
+    $('quickCategory').innerHTML = categoryOptions(currentCategory || categoryList()[0]?.key || '');
     if (currentCategory) $('quickCategory').value = currentCategory;
     const selected = $('quickWallet').value;
     const from = $('quickFromWallet').value;

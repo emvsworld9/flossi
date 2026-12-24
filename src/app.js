@@ -3,6 +3,7 @@ import {
   DEFAULT_STATE,
   LEGACY_STORAGE_KEY,
   calculateMonthMetrics,
+  categoryEmoji,
   categoryTotals,
   currentMonthKey,
   getCategories,
@@ -12,7 +13,10 @@ import {
   getTransactionCategoryKey,
   hasMeaningfulData,
   isDeletedCategory,
+  mergeCategoriesFromSheet,
+  normalizeCategoryIcons,
   normalizeUsdRate,
+  splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
 } from './finance.js';
@@ -229,8 +233,10 @@ function getCategoryIcon(value) {
   const stored = getCategory(value, state.categories);
   if (stored?.icon) return stored.icon;
   const key = resolveCoreCategory(value, state.categories);
-  return CORE_CATEGORIES.find(category => category.key === key)?.icon ||
-    state.categories.find(category => String(category.key) === String(value))?.icon || '🧾';
+  const core = CORE_CATEGORIES.find(category => category.key === key);
+  if (core) return categoryEmoji(core.icon, core.label, core.key);
+  const record = state.categories.find(category => String(category.key) === String(value));
+  return categoryEmoji(record?.icon, record?.name, record?.key);
 }
 
 function getPageFromUrl() {
@@ -688,6 +694,7 @@ function buildPayload(revision = null) {
     ...(Array.isArray(state.debts?.owe) ? state.debts.owe.map(debt => ({ ...debt, dir: 'owe' })) : []),
     ...(Array.isArray(state.debts?.lent) ? state.debts.lent.map(debt => ({ ...debt, dir: 'lent' })) : []),
   ];
+  const categorySplit = splitCategoriesForSheet(state.categories);
   const payload = {
     ...state,
     transactions: state.transactions,
@@ -699,7 +706,8 @@ function buildPayload(revision = null) {
     budget: state.budget || [],
     profile: { ...(state.profile || {}), monthlyExpensePlans: { ...(state.monthlyPlans || {}) } },
     rates: { ...(state.rates || {}), USD: normalizeUsdRate(state.rates?.USD) },
-    categories: state.categories || [],
+    categories: categorySplit.live,
+    hiddenCategories: categorySplit.deleted,
     shoppingList: state.shoppingList || [],
     monthlyPlans: { ...(state.monthlyPlans || {}) },
     coreBudget: { ...(state.coreBudget || {}) },
@@ -839,7 +847,12 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   next.goals = Array.isArray(data.goals) ? data.goals : clone(DEFAULT_STATE.goals);
   next.investments = Array.isArray(data.investments) ? data.investments : clone(DEFAULT_STATE.investments);
   next.budget = Array.isArray(data.budget) ? data.budget : clone(DEFAULT_STATE.budget);
-  next.categories = Array.isArray(data.categories) ? data.categories : clone(DEFAULT_STATE.categories);
+  const normalizedCategories = normalizeCategoryIcons(mergeCategoriesFromSheet(
+    Array.isArray(data.categories) ? data.categories : clone(DEFAULT_STATE.categories),
+    data.hiddenCategories,
+  ));
+  next.categories = normalizedCategories.categories;
+  const sheetStillListsDeleted = Array.isArray(data.categories) && data.categories.some(item => item?.hidden);
   next.weeklyBudgets = Array.isArray(data.weeklyBudgets) ? data.weeklyBudgets : clone(DEFAULT_STATE.weeklyBudgets);
   next.weeklyBudget = data.weeklyBudget && typeof data.weeklyBudget === 'object' ? data.weeklyBudget : clone(DEFAULT_STATE.weeklyBudget);
   next.dailyBudget = data.dailyBudget && typeof data.dailyBudget === 'object' ? data.dailyBudget : clone(DEFAULT_STATE.dailyBudget);
@@ -875,6 +888,7 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   }
   renderAll();
   if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
+  if (normalizedCategories.changed || sheetStillListsDeleted) queueSync();
   return true;
 }
 
@@ -1453,6 +1467,11 @@ async function init() {
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
+  const normalizedLocal = normalizeCategoryIcons(state.categories);
+  if (normalizedLocal.changed) {
+    state.categories = normalizedLocal.categories;
+    commitChanges('');
+  }
   const pending = readOutbox();
   if (pending) {
     setConnection(navigator.onLine ? 'في انتظار إرسال تغييرات محفوظة' : 'بدون إنترنت — التغييرات محفوظة محلياً', navigator.onLine ? 'idle' : 'bad');

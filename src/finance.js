@@ -11,6 +11,80 @@ export const CORE_CATEGORIES = [
   { key: 'credit', label: 'رصيد الهاتف', icon: '📱', color: '#72b6ed', aliases: ['رصيد', 'رصيد الهاتف', 'رصيد الموبايل', 'شحن رصيد', 'كارت شحن', 'mobile credit', 'phone credit', 'top up', 'topup', 'recharge'] },
 ];
 
+/** One emoji per category. A stored emoji always wins; otherwise the name/key picks a fitting one. Icons never touch keys or maths. */
+const CATEGORY_EMOJI_RULES = [
+  [/(مواصلات|مواصله|مواصلة|تنقل|مشاوير|نقل|بنزين|وقود|تاكسي|اتوبيس|مترو|transport|commute|transit|fuel|taxi|uber|careem|bus)/, '🚌'],
+  [/(جيم|نادي|رياضه|رياضة|تمرين|gym|fitness|workout|sport)/, '🏋️'],
+  [/(حلاق|حلاقه|حلاقة|barber|haircut|salon)/, '💈'],
+  [/(دواء|ادويه|ادوية|علاج|صيدليه|صيدلية|medicine|medication|pharmacy|medical)/, '💊'],
+  [/(رصيد|موبايل|هاتف|شحن|credit|phone|mobile|topup|top up|recharge)/, '📱'],
+  [/(مشتريات|تسوق|shopping|purchase)/, '🛍️'],
+  [/(اكل|طعام|مطعم|فطار|غدا|عشا|قهوه|كافيه|food|meal|restaurant|lunch|dinner|breakfast|cafe|coffee)/, '🍽️'],
+  [/(خروج|ترفيه|فسح|fun|outing|entertainment|hangout)/, '🎉'],
+  [/(هديه|هدية|gift|present)/, '🎁'],
+  [/(حجز|تذاكر|booking|ticket|reservation)/, '🎟️'],
+  [/(سنيما|سينما|cinema|movie)/, '🎬'],
+  [/(خدمات|صيانه|صيانة|تصليح|service|repair|maintenance)/, '🛠️'],
+  [/(فواتير|فاتوره|فاتورة|bill|utility)/, '🧾'],
+  [/(ايجار|إيجار|سكن|rent|home|house)/, '🏠'],
+  [/(كهربا|كهرباء|غاز|مياه|electric|gas|water)/, '💡'],
+  [/(سفر|طيران|رحلات|travel|flight|trip)/, '✈️'],
+  [/(ملابس|هدوم|لبس|clothes|clothing|outfit)/, '👕'],
+  [/(تعليم|كورس|دراسه|دراسة|كتب|education|course|book|study|school|university)/, '📚'],
+  [/(عياده|عيادة|مستشفي|مستشفى|دكتور|hospital|clinic|doctor)/, '🏥'],
+  [/(اشتراك|subscri|subscription)/, '📶'],
+  [/(ضرايب|ضريبه|ضريبة|tax|fees)/, '🧾'],
+  [/(حيوان|قطه|قطة|كلب|pet)/, '🐾'],
+];
+
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+
+/** True for a real emoji, false for old Tabler names such as «ti-heart». */
+export function isEmojiIcon(value) {
+  return typeof value === 'string' && EMOJI_RE.test(value);
+}
+
+/** The emoji shown for one category: the stored one when it is already an emoji, else a fitting default. */
+export function categoryEmoji(icon, name = '', key = '') {
+  const stored = String(icon ?? '').trim();
+  if (isEmojiIcon(stored)) return stored;
+  const text = normalizeText(`${name} ${key}`);
+  if (text) {
+    for (const [pattern, emoji] of CATEGORY_EMOJI_RULES) {
+      if (pattern.test(text)) return emoji;
+    }
+  }
+  return '🧾';
+}
+
+/** Replaces stored icon names with emoji once, so the sheet and the app show the same icon. */
+export function normalizeCategoryIcons(categories = []) {
+  let changed = false;
+  const next = (Array.isArray(categories) ? categories : []).map(item => {
+    if (!item || typeof item !== 'object') return item;
+    const icon = categoryEmoji(item.icon, item.name, item.key);
+    if (icon === item.icon) return item;
+    changed = true;
+    return { ...item, icon };
+  });
+  return { categories: next, changed };
+}
+
+/** The sheet keeps live categories only; deleted ones ride along separately so their name stays known. */
+export function splitCategoriesForSheet(categories = []) {
+  const list = (Array.isArray(categories) ? categories : []).filter(item => item && typeof item === 'object');
+  return { live: list.filter(item => !item.hidden), deleted: list.filter(item => item.hidden) };
+}
+
+export function mergeCategoriesFromSheet(live = [], deleted = []) {
+  const list = (Array.isArray(live) ? live : []).filter(item => item && typeof item === 'object');
+  const keys = new Set(list.map(item => String(item.key)));
+  const tombstones = (Array.isArray(deleted) ? deleted : [])
+    .filter(item => item && typeof item === 'object' && item.key && !keys.has(String(item.key)))
+    .map(item => ({ ...item, hidden: true }));
+  return [...list, ...tombstones];
+}
+
 export const DEFAULT_STATE = {
   profile: { name: '', currency: 'EGP', monthlyExpensePlans: {} },
   transactions: [], debts: { owe: [], lent: [] }, goals: [], investments: [], wallets: [],
@@ -61,11 +135,12 @@ export function getCategories(categories = []) {
   const deleted = new Set((Array.isArray(categories) ? categories : []).filter(item => item?.hidden).map(item => String(item.key)));
   const result = CORE_CATEGORIES.filter(base => !deleted.has(base.key)).map(base => {
     const override = saved.find(item => String(item?.key) === base.key || normalizeText(item?.name) === normalizeText(base.label));
-    return { ...base, ...(override || {}), key: base.key, name: override?.name || base.label, essential: override?.essential ?? true, isCore: true };
+    const name = override?.name || base.label;
+    return { ...base, ...(override || {}), key: base.key, name, icon: categoryEmoji(override?.icon || base.icon, name, base.key), essential: override?.essential ?? true, isCore: true };
   });
   for (const item of saved) {
     if (!item?.key || !item?.name || result.some(category => category.key === String(item.key))) continue;
-    result.push({ icon: '🧾', color: '#7ce0b3', essential: false, isCore: false, ...item, key: String(item.key) });
+    result.push({ color: '#7ce0b3', essential: false, isCore: false, ...item, icon: categoryEmoji(item.icon, item.name, item.key), key: String(item.key) });
   }
   return result;
 }
