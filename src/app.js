@@ -30,10 +30,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224z8';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z8';
-import { mountExtendedFeatures } from './extended.js?v=20261224z8';
-import { mountDatePickers } from './datepicker.js?v=20261224z8';
+} from './finance.js?v=20261224z9';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z9';
+import { mountExtendedFeatures } from './extended.js?v=20261224z9';
+import { mountDatePickers } from './datepicker.js?v=20261224z9';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -962,6 +962,7 @@ async function submitKeyGate() {
     }
     rememberAccessKey(value);
     if (input) input.value = '';
+    if (status) status.textContent = '';
     closeKeyGate();
     toast('اتحفظ المفتاح على الجهاز.');
     resumeAfterKey();
@@ -987,6 +988,7 @@ function handleUnauthorized() {
 /* بعد ما المفتاح يتحفظ: نكمّل اللي كان واقف — إرسال معلّق، أو أول تحميل، ومتابعة الشيت. */
 function resumeAfterKey() {
   if (!hasAccessKey()) return;
+  setConnection(navigator.onLine ? 'المفتاح متسجل — المزامنة رجعت' : 'المفتاح متسجل — بدون إنترنت', navigator.onLine ? 'good' : 'bad');
   if (readOutbox()) {
     setConnection('في انتظار إرسال تغييرات محفوظة', 'idle');
     if (navigator.onLine) scheduleSync(200);
