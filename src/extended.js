@@ -238,15 +238,17 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function wealthMarkup({ compact = false } = {}) {
     const wealth = currentWealth();
+    // إجمالي الأصول = السيولة في المحافظ + الاستثمارات + المستحقات، فطول ما التانيين صفر الرقمين بيبقوا واحد.
+    // بنعرض كارت واحد بالإجمالي، والسيولة بتظهر كسطر صغير جواه بس لما تختلف عنه.
+    const showsLiquidity = Math.abs(wealth.totalAssets - wealth.walletAssets) >= 0.01;
     const cards = [
-      ['السيولة في المحافظ', wealth.walletAssets, 'wallet'],
-      ['قيمة الاستثمارات', wealth.investmentAssets, 'invest'],
-      ['فلوس مستحقة ليا', wealth.receivables, 'receivable'],
-      ['ديون عليّ', wealth.liabilities, 'liability'],
-      ['إجمالي الأصول', wealth.totalAssets, 'assets'],
-      ['صافي الثروة', wealth.netWorth, 'net'],
+      ['إجمالي الأصول', wealth.totalAssets, 'assets', showsLiquidity ? `السيولة في المحافظ ${money(wealth.walletAssets)}` : ''],
+      ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
+      ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
+      ['ديون عليّ', wealth.liabilities, 'liability', ''],
+      ['صافي الثروة', wealth.netWorth, 'net', ''],
     ];
-    return `<div class="wealth-cards${compact ? ' is-compact' : ''}">${cards.map(([label, value, kind]) => `<div class="wealth-card wealth-${kind}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(money(value))}</strong></div>`).join('')}</div>`;
+    return `<div class="wealth-cards${compact ? ' is-compact' : ''}">${cards.map(([label, value, kind, note]) => `<div class="wealth-card wealth-${kind}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(money(value))}</strong>${note ? `<small class="wealth-note">${escapeHTML(note)}</small>` : ''}</div>`).join('')}</div>`;
   }
 
   function renderWallets() {
