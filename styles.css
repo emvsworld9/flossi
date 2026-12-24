@@ -865,3 +865,25 @@ body {
 .weekly-carry, .weekly-share { display: block; margin: -4px 0 10px; color: var(--muted); font-size: 9px; }
 .weekly-share { color: var(--mint); }
 .weekly-card.is-current { border-color: rgba(124,224,179,.42); }
+
+/* سقف الفئة: سطر واحد تحت المبلغ في الفورم السريع والفورم الكامل، وبيتلوّن لما تقرب أو تعدّي. */
+.cap-warning { margin: 0 0 9px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(124,224,179,.06); color: var(--mint); font-size: 9px; line-height: 1.75; }
+.cap-warning.is-near { border-color: rgba(234,189,117,.32); background: rgba(234,189,117,.12); color: var(--amber); font-weight: 700; }
+.cap-warning.is-over { border-color: rgba(241,127,136,.36); background: rgba(241,127,136,.13); color: var(--danger); font-weight: 700; }
+.budget-cap-note { margin: 2px 0 12px; }
+.budget-category-copy small.is-warning { color: var(--amber); }
+
+/* لمحة سقوف الفئات في الداشبورد: الفئات اللي قربت أو عدّت بس، وباقي كل حاجة في صفحة الميزانية. */
+.cap-alert-strip { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0 0 14px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); }
+.cap-alert-strip[hidden] { display: none; }
+.cap-strip-label { color: var(--faint); font-size: 8px; font-weight: 700; }
+.cap-strip-ok { color: var(--muted); font-size: 9px; }
+.cap-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text); font: inherit; font-size: 9px; cursor: pointer; }
+.cap-chip strong { font-size: 9px; font-weight: 800; }
+.cap-chip.is-near { border-color: rgba(234,189,117,.4); background: rgba(234,189,117,.12); color: var(--amber); }
+.cap-chip.is-over { border-color: rgba(241,127,136,.45); background: rgba(241,127,136,.14); color: var(--danger); }
+
+@media (max-width: 720px) {
+  .quick-sheet .cap-warning { padding: 5px 8px; margin: 0 0 4px; font-size: 8px; }
+  .cap-alert-strip { margin-bottom: 11px; padding: 7px 10px; }
+}

@@ -1,16 +1,19 @@
 import {
   calculateWeeklyRollover,
   calculateWealth,
+  categoryMonthSpent,
   currentMonthKey,
   daysInMonth,
+  describeCategoryCap,
   getCairoDate,
   getCategories,
   getCategory,
+  getCoreBudgetMap,
   getMonthWeekSlots,
   getTransactionCategoryKey,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224n';
+} from './finance.js?v=20261224o';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -128,6 +131,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function refreshQuickBalance() {
+    refreshQuickCap();
     const type = $('quickType').value;
     const key = type === 'transfer' ? $('quickFromWallet').value : $('quickWallet').value;
     const wallet = walletFor(key);
@@ -149,6 +153,34 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const short = isDebit && amount > 0 && balance + 0.0001 < needed;
     warning.classList.toggle('is-hidden', !short);
     warning.textContent = short ? `الرصيد مش كفاية — ناقص ${nativeMoney(Math.max(0, needed - balance), wallet.currency || 'EGP')}.` : '';
+  }
+
+  /* سقف الفئة في الفورم السريع: بيتحدّث مع كل رقم بيكتبه، عشان يعرف الباقي قبل ما يحفظ. */
+  function quickCapNotice(categoryKey, amount, { excludeId = null, monthKey = '' } = {}) {
+    const caps = getCoreBudgetMap({ coreBudget: state().coreBudget, budget: state().budget, categories: state().categories });
+    const cap = Number(caps[categoryKey]) || 0;
+    if (!cap) return null;
+    const category = getCategory(categoryKey, state().categories);
+    const spent = categoryMonthSpent({
+      transactions: list(state().transactions), key: categoryKey, categories: state().categories, rates: state().rates,
+      monthKey: monthKey || currentMonthKey(), excludeId,
+    });
+    const described = describeCategoryCap({ name: category?.name || categoryKey, cap, spent, amount }, money);
+    return described.text ? described : null;
+  }
+
+  function refreshQuickCap() {
+    const target = $('quickCapWarning');
+    if (!target) return;
+    const isExpense = $('quickType').value === 'expense';
+    const monthKey = String(safeDate($('quickDate').value)).slice(0, 7);
+    const described = isExpense
+      ? quickCapNotice($('quickCategory').value, Number($('quickAmount').value) || 0, { monthKey })
+      : null;
+    const text = described?.text || '';
+    target.textContent = text;
+    target.hidden = !text;
+    target.className = text ? `cap-warning is-${described.level}` : 'cap-warning';
   }
 
   function setQuickType(type) {
@@ -182,6 +214,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     $('quickCategory').value = preset.category || 'other';
     setQuickType(preset.type || 'expense');
+    refreshQuickCap();
     show('quickAddDialog');
     setTimeout(() => $('quickAmount').focus(), 50);
   }
@@ -212,8 +245,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       if (shopping) { shopping.bought = true; shopping.transactionId = record.id; shopping.boughtAt = record.date; }
       purchaseItemId = '';
     }
+    const capAfterSave = type === 'expense' ? quickCapNotice(record.catKey, 0, { monthKey: String(record.date || '').slice(0, 7) }) : null;
     close('quickAddDialog');
-    commitChanges(type === 'transfer' ? 'تم التحويل بين المحافظ.' : 'اتحفظت الحركة السريعة على الجهاز.');
+    commitChanges(capAfterSave?.text || (type === 'transfer' ? 'تم التحويل بين المحافظ.' : 'اتحفظت الحركة السريعة على الجهاز.'));
   }
 
   function hasEnough(wallet, amount, currency) {
@@ -748,6 +782,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     });
     document.addEventListener('change', event => {
       if (event.target.id === 'quickWallet' || event.target.id === 'quickFromWallet' || event.target.id === 'quickCurrency' || event.target.id === 'quickType') refreshQuickBalance();
+      if (event.target.id === 'quickCategory' || event.target.id === 'quickDate') refreshQuickCap();
       if (event.target.id === 'summaryRange') renderSummary();
       if (event.target.id === 'weeklyMonthPicker') renderWeekly();
       if (event.target.matches('[data-action="toggle-category-essential"]')) handleAction(event.target);

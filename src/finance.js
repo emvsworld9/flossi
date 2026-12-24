@@ -272,6 +272,97 @@ export function getBudgetCategories(categories = [], budgetMap = {}) {
 }
 
 /**
+ * سقف الفئة: أي فئة تقدر تاخد سقف شهري، أساسية أو لأ.
+ * سقف الفئة بيتابع صرفك فيها وبس. الفئات الأساسية بس سقوفها هي اللي بتكوّن ميزانية اليوم،
+ * فسقف هديه أو سنيما مش بيدخل في ميزانية اليوم ولا بيغيّر رقمك اليومي.
+ * «قربت» = استهلاك ٨٠٪ من السقف: نسبة معناها واحد مهما كان حجم السقف،
+ * بخلاف مبلغ ثابت (١٠٠ ج.م مثلاً) معناه بيفرق بين سقف ٣٠٠ وسقف ٥٠٠٠.
+ */
+export const CATEGORY_CAP_WARN_RATIO = 0.8;
+
+/** حالة سقف فئة واحدة: فاضي، ماشي كويس، قربت، أو عدّيت. */
+export function categoryCapStatus({ cap = 0, spent = 0 } = {}) {
+  const limit = Math.max(0, Number(cap) || 0);
+  const used = Math.max(0, Number(spent) || 0);
+  if (limit <= 0) return { hasCap: false, cap: 0, spent: used, remaining: 0, ratio: 0, level: 'none' };
+  const remaining = limit - used;
+  const ratio = used / limit;
+  const level = remaining < 0 ? 'over' : ratio >= CATEGORY_CAP_WARN_RATIO ? 'near' : 'ok';
+  return { hasCap: true, cap: limit, spent: used, remaining, ratio, level };
+}
+
+/** نفس الحساب بس مع المبلغ اللي بيكتبه دلوقتي، عشان التحذير يظهر وهو بيكتب مش بعد الحفظ. */
+export function previewCategoryCap({ cap = 0, spent = 0, amount = 0 } = {}) {
+  const base = categoryCapStatus({ cap, spent });
+  const added = Math.max(0, Number(amount) || 0);
+  if (!base.hasCap) return { ...base, amount: added, projected: base.spent, projectedRemaining: 0, projectedRatio: 0 };
+  const projected = base.spent + added;
+  const projectedRatio = projected / base.cap;
+  const level = projected > base.cap ? 'over' : projectedRatio >= CATEGORY_CAP_WARN_RATIO ? 'near' : 'ok';
+  return { ...base, amount: added, projected, projectedRemaining: base.cap - projected, projectedRatio, level };
+}
+
+/** صرف فئة واحدة في شهر بالجنيه. الحركة اللي بتتعدّل بتتشال من الحساب عشان متتحسبش مرتين. */
+export function categoryMonthSpent({ transactions = [], monthKey = currentMonthKey(), key = '', categories = [], rates = {}, excludeId = null } = {}) {
+  const target = String(key ?? '');
+  if (!target) return 0;
+  return (Array.isArray(transactions) ? transactions : []).reduce((sum, tx) => {
+    if (tx?.type !== 'expense') return sum;
+    if (!String(tx?.date || '').startsWith(monthKey)) return sum;
+    if (excludeId !== null && excludeId !== undefined && excludeId !== '' && String(tx.id) === String(excludeId)) return sum;
+    if (categoryKey(tx.catKey || tx.cat || tx.category, categories) !== target) return sum;
+    return sum + transactionAmount(tx, rates);
+  }, 0);
+}
+
+/** الفئات اللي ليها سقف، وحالة كل واحدة في الشهر ده. الأساسية وغير الأساسية بنفس الشكل. */
+export function categoryCapOverview({ transactions = [], monthKey = currentMonthKey(), categories = [], coreBudget = {}, budget = [], rates = {} } = {}) {
+  const caps = getCoreBudgetMap({ coreBudget, budget, categories });
+  return getCategories(categories).map(category => {
+    const status = categoryCapStatus({
+      cap: caps[category.key],
+      spent: categoryMonthSpent({ transactions, monthKey, key: category.key, categories, rates }),
+    });
+    return { key: category.key, name: category.name, icon: category.icon, essential: category.essential === true, ...status };
+  }).filter(item => item.hasCap);
+}
+
+/** جملة واحدة تقول الباقي في الفئة، وبتتغلّظ لما تقرب أو تعدّي السقف. */
+export function describeCategoryCap({ name = '', cap = 0, spent = 0, amount = 0 } = {}, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
+  const status = previewCategoryCap({ cap, spent, amount });
+  if (!status.hasCap) return { level: 'none', text: '' };
+  const label = String(name || 'الفئة');
+  const cash = value => formatMoney(Math.abs(Number(value) || 0));
+  const share = Math.round(status.projectedRatio * 100);
+  if (status.level === 'over') {
+    if (status.remaining < 0) {
+      return {
+        level: 'over',
+        text: `انت عدّيت سقف ${label} بـ ${cash(status.remaining)} قبل كده${status.amount > 0 ? `، والحركة دي هتزوّد ${cash(status.amount)}` : ''}.`,
+      };
+    }
+    return {
+      level: 'over',
+      text: `الحركة دي هتعدّي سقف ${label}: باقي لك ${cash(status.remaining)} بس، والزيادة ${cash(status.projectedRemaining)}.`,
+    };
+  }
+  if (status.level === 'near') {
+    return {
+      level: 'near',
+      text: status.amount > 0
+        ? `قربت من سقف ${label}: بعد الحركة دي باقي لك ${cash(status.projectedRemaining)} (${share}٪ من السقف).`
+        : `قربت من سقف ${label}: باقي لك ${cash(status.remaining)} بس (${share}٪).`,
+    };
+  }
+  return {
+    level: 'ok',
+    text: status.amount > 0
+      ? `باقي لك في ${label} ${cash(status.projectedRemaining)} بعد الحركة دي، من سقف ${cash(status.cap)}.`
+      : `باقي لك في ${label} ${cash(status.remaining)} من سقف ${cash(status.cap)}.`,
+  };
+}
+
+/**
  * ترحيل ميزانية اليوم جوه الشهر:
  * المتاح النهارده = الحد اليومي + (اللي فضل من الأيام اللي فاتت في نفس الشهر).
  * اللي فضل = مجموع (الحد اليومي − صرف الفئات الأساسية) لكل يوم سابق. لو صرف أكتر من حده،

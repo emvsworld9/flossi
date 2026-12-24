@@ -5,9 +5,13 @@ import {
   calculateDailyRollover,
   calculateMonthMetrics,
   calculateWeeklyRollover,
+  categoryCapOverview,
+  categoryCapStatus,
   categoryEmoji,
+  categoryMonthSpent,
   categoryTotals,
   currentMonthKey,
+  describeCategoryCap,
   getBudgetCategories,
   getCategories,
   getCategory,
@@ -22,9 +26,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224n';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224n';
-import { mountExtendedFeatures } from './extended.js?v=20261224n';
+} from './finance.js?v=20261224o';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224o';
+import { mountExtendedFeatures } from './extended.js?v=20261224o';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -349,6 +353,56 @@ function updateMonthSelects() {
   }
 }
 
+/* سقوف الفئات: نفس الحساب في الفورم الكامل والفورم السريع، عشان التحذير يبان وهو بيكتب المبلغ. */
+function categoryCaps() {
+  return getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
+}
+
+function capNotice(categoryKey, amount = 0, { monthKey = currentMonthKey(), excludeId = null } = {}) {
+  const cap = Number(categoryCaps()[categoryKey]) || 0;
+  if (!cap) return null;
+  const category = getCategory(categoryKey, state.categories);
+  const spent = categoryMonthSpent({ transactions: state.transactions, monthKey, key: categoryKey, categories: state.categories, rates: state.rates, excludeId });
+  const described = describeCategoryCap({ name: category?.name || categoryKey, cap, spent, amount }, money);
+  return described.text ? described : null;
+}
+
+function paintCapWarning(target, described) {
+  if (!target) return;
+  const text = described?.text || '';
+  target.textContent = text;
+  target.hidden = !text;
+  target.className = text ? `cap-warning is-${described.level}` : 'cap-warning';
+}
+
+function renderTxCapWarning() {
+  const target = byId('txCapWarning');
+  if (!target) return;
+  const isExpense = byId('txType').value === 'expense';
+  const key = byId('txCategory').value;
+  const monthKey = String(byId('txDate').value || getCairoDate()).slice(0, 7);
+  paintCapWarning(target, isExpense
+    ? capNotice(key, Number(byId('txAmount').value) || 0, { monthKey, excludeId: byId('transactionEditId').value || null })
+    : null);
+}
+
+/* لمحة سريعة في الداشبورد: الفئات اللي قربت من سقفها أو عدّيته، من غير ما تفتح حاجة. */
+function renderDashboardCaps() {
+  const target = byId('dashboardCaps');
+  if (!target) return;
+  const items = categoryCapOverview({
+    transactions: state.transactions, monthKey: currentMonthKey(), categories: state.categories,
+    coreBudget: state.coreBudget, budget: state.budget, rates: state.rates,
+  });
+  const alerts = items.filter(item => item.level !== 'ok')
+    .sort((a, b) => (a.level === b.level ? b.ratio - a.ratio : a.level === 'over' ? -1 : 1));
+  target.hidden = items.length === 0;
+  if (!items.length) { target.innerHTML = ''; return; }
+  target.innerHTML = `<span class="cap-strip-label">سقوف الفئات</span>${alerts.length
+    ? alerts.map(item => `<button type="button" class="cap-chip is-${item.level}" data-page="budget"><span aria-hidden="true">${escapeHTML(item.icon || '🧾')}</span><span>${escapeHTML(item.name)}</span><strong>${item.level === 'over' ? `زيادة ${escapeHTML(money(Math.abs(item.remaining)))}` : `باقي ${escapeHTML(money(item.remaining))}`}</strong></button>`).join('')
+    : '<span class="cap-strip-ok">مفيش فئة قربت من سقفها الشهر ده.</span>'}`;
+}
+
 function renderDashboard() {
   const month = currentMonthKey();
   const today = getCairoDate();
@@ -421,6 +475,7 @@ function renderDashboard() {
   renderCategoryBreakdown(byId('dashboardCategories'), month, 5);
   renderTransactionRows(byId('recentTransactions'), [...state.transactions].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0)).slice(0, 5));
   renderGoalPreview();
+  renderDashboardCaps();
 }
 
 function dateOffset(dateKey, offset) {
@@ -526,7 +581,8 @@ function renderBudget() {
   const rollover = dailyRollover(month);
   const week = weeklyRollover(month).current;
   const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
-  const rows = getBudgetCategories(state.categories, values);
+  // كل الفئات بتظهر هنا، عشان أي فئة تقدر تاخد سقف. الأساسية بس هي اللي بتدخل في ميزانية اليوم.
+  const rows = getCategories(state.categories);
   const spent = categorySpendingMap(month);
   const list = byId('budgetCategoryList');
   if (list) {
@@ -535,9 +591,11 @@ function renderBudget() {
         const limit = Number(values[category.key]) || 0;
         const used = Number(spent[category.key]) || 0;
         const remain = limit - used;
+        const status = categoryCapStatus({ cap: limit, spent: used });
+        const tone = status.level === 'over' ? 'is-danger' : status.level === 'near' ? 'is-warning' : '';
         const tag = category.essential === true ? '' : '<span class="budget-tag">مش أساسية</span>';
         const figures = `صرفت ${escapeHTML(money(used))} · ${limit > 0 ? (remain >= 0 ? `باقي ${escapeHTML(money(remain))}` : `زيادة ${escapeHTML(money(Math.abs(remain)))}`) : 'من غير مخصص'}`;
-        return `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span><span class="budget-category-copy"><strong>${escapeHTML(category.name)}${tag}</strong><small class="${remain < 0 ? 'is-danger' : ''}">${figures}</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${escapeHTML(category.key)}" value="${limit}" aria-label="مخصص ${escapeHTML(category.name)} الشهري"></label></div>`;
+        return `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span><span class="budget-category-copy"><strong>${escapeHTML(category.name)}${tag}</strong><small class="${tone}">${figures}</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${escapeHTML(category.key)}" value="${limit}" aria-label="مخصص ${escapeHTML(category.name)} الشهري"></label></div>`;
       }).join('')
       : '<div class="category-empty">ضيف فئة من صفحة الفئات وحددها كأساسية عشان تحدد مخصصها الشهري.</div>';
   }
@@ -574,7 +632,7 @@ function renderBudget() {
 function renderBudgetSpending(month, spent, limits) {
   const target = byId('budgetSpentList');
   if (!target) return;
-  target.innerHTML = getBudgetCategories(state.categories, limits).filter(category => category.essential === true).map(category => {
+  target.innerHTML = getBudgetCategories(state.categories, limits).map(category => {
     const limit = Number(limits[category.key]) || 0;
     const amount = Number(spent[category.key]) || 0;
     const ratio = limit > 0 ? amount / limit : 0;
@@ -1073,7 +1131,7 @@ function saveCoreBudget() {
   }
   state.coreBudget = next;
   updateLegacyBudgetRows();
-  commitChanges('اتحفظت مخصصات الفئات الأساسية.');
+  commitChanges('اتحفظت سقوف الفئات.');
 }
 
 function categoryOptions(current = '') {
@@ -1127,6 +1185,7 @@ function openTransactionDialog(transaction = null) {
   byId('txToWallet').value = transaction?.toWallet || '';
   byId('txWalletRow').classList.toggle('is-hidden', state.wallets.length === 0);
   toggleTransactionFields();
+  renderTxCapWarning();
   byId('transactionDialog').showModal();
   setTimeout(() => byId('txAmount').focus(), 40);
 }
@@ -1210,7 +1269,8 @@ function saveTransaction(event) {
   if (old) state.transactions[index] = record;
   else state.transactions.unshift(record);
   byId('transactionDialog').close();
-  commitChanges(old ? 'تم تعديل الحركة.' : 'تم تسجيل الحركة.');
+  const capAfterSave = type === 'expense' ? capNotice(cat, 0, { monthKey: String(record.date || '').slice(0, 7) }) : null;
+  commitChanges(capAfterSave?.text || (old ? 'تم تعديل الحركة.' : 'تم تسجيل الحركة.'));
 }
 
 function deleteTransaction(id) {
@@ -1364,6 +1424,10 @@ function initEvents() {
   byId('transactionForm').addEventListener('submit', saveTransaction);
   byId('goalForm').addEventListener('submit', saveGoal);
   byId('txType').addEventListener('change', toggleTransactionFields);
+  for (const id of ['txAmount', 'txCategory', 'txType', 'txCurrency', 'txDate']) {
+    const field = byId(id);
+    if (field) field.addEventListener(id === 'txAmount' ? 'input' : 'change', renderTxCapWarning);
+  }
   byId('saveMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('monthlyPlanInput'));
   byId('saveBudgetMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('budgetMonthlyPlanInput'));
   byId('saveCoreBudgetBtn').addEventListener('click', saveCoreBudget);
