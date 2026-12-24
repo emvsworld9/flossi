@@ -31,3 +31,14 @@ test('pull-to-refresh stays a touch gesture that only starts at the top of the p
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   assert.match(css, /overscroll-behavior-y: contain/, 'the browser\'s own overscroll is contained, not fought');
 });
+
+test('a newer sheet copy on another device is offered, never applied over unsynced work', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.equal(html.includes('id="remoteNote"'), true, 'the "newer on another device" line ships with the page');
+  assert.equal(html.includes('id="remoteNoteLoad"'), true, 'and it lets him choose to load it');
+  assert.match(app, /REMOTE_POLL_MS = \d+/);
+  assert.match(app, /if \(readOutbox\(\)\) \{ showRemoteNote\(true\); return; \}/, 'unsynced changes block the automatic pull');
+  assert.match(app, /document\.visibilityState === 'hidden'/, 'no polling while the tab is hidden');
+  assert.match(app, /remotePollDelay \* 2/, 'a failed poll backs off');
+  assert.match(app, /syncQueue\?\.isRunning\(\) \|\| sheetLoadInFlight/, 'no poll while a sync or load is in flight');
+});

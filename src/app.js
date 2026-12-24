@@ -10,6 +10,7 @@ import {
   getCairoDate,
   getCoreBudgetMap,
   getTransactionCategoryKey,
+  hasMeaningfulData,
   isDeletedCategory,
   normalizeUsdRate,
   resolveCoreCategory,
@@ -23,6 +24,9 @@ const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cv
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
 const CLIENT_ID_KEY = 'floosi_sync_client_id_v1';
 const LAST_SYNC_KEY = 'floosi_lastSync';
+const REMOTE_REV_KEY = 'floosi_remote_saved_at';
+const REMOTE_POLL_MS = 25000;
+const REMOTE_POLL_MAX_MS = 300000;
 const PAGE_META = {
   dashboard: ['نظرة عامة', 'ملخصك المالي'],
   transactions: ['المعاملات', 'دخل ومصروف واضحين'],
@@ -71,6 +75,10 @@ const numberFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 0 }
 const preciseFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
 let state = loadState();
 let syncQueue = null;
+let remotePollTimer = null;
+let remotePollDelay = REMOTE_POLL_MS;
+let remoteCheckBusy = false;
+let sheetLoadInFlight = false;
 let extended = null;
 let activePage = 'dashboard';
 let toastTimer = null;
@@ -798,6 +806,7 @@ function initializeSyncQueue() {
       if (message !== 'مفيش تغييرات معلّقة') setConnection(message, mode === 'offline' ? 'bad' : mode);
     },
     onSuccess: () => {
+      void rememberRemoteBaseline();
       const now = new Date().toISOString();
       localStorage.setItem(LAST_SYNC_KEY, now);
       setConnection('تم التأكد من حفظ التعديلات على الشيت', 'good');
@@ -812,18 +821,10 @@ function initializeSyncQueue() {
 }
 
 function hasLocalData() {
-  const collections = [state.transactions, state.wallets, state.goals, state.investments,
-    state.categories, state.budget, state.weeklyBudgets, state.shoppingList, state.recurring,
-    state.debts?.owe, state.debts?.lent];
-  const legacyPlans = [state.monthlyPlans, state.coreBudget, state.weeklyBudget, state.dailyBudget];
-  const unknownFields = Object.keys(state).some(key => !(key in DEFAULT_STATE) && state[key] != null &&
-    (Array.isArray(state[key]) ? state[key].length > 0 : typeof state[key] === 'object' ? Object.keys(state[key]).length > 0 : state[key] !== ''));
-  return collections.some(value => Array.isArray(value) && value.length > 0) ||
-    legacyPlans.some(value => value && typeof value === 'object' && Object.keys(value).length > 0) ||
-    Object.values(state.coreBudget || {}).some(value => Number(value) > 0) || unknownFields;
+  return hasMeaningfulData(state);
 }
 
-function applyLoadedData(rawData, { fromRemote = false } = {}) {
+function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   const data = rawData?.data && rawData?.status ? rawData.data : rawData;
   if (!data || typeof data !== 'object') throw new Error('البيانات المستلمة غير مفهومة');
   const hasState = ['transactions', 'wallets', 'goals', 'investments', 'budget', 'debts', 'monthlyPlans', 'coreBudget', 'weeklyBudgets', 'categories', 'shoppingList', 'recurring'].some(key => Object.prototype.hasOwnProperty.call(data, key));
@@ -868,6 +869,7 @@ function applyLoadedData(rawData, { fromRemote = false } = {}) {
     throw new Error('تعذر حفظ البيانات المستوردة على الجهاز؛ بياناتك الحالية وقائمة المزامنة لم تتغير.');
   }
   if (fromRemote) {
+    if (savedAt) localStorage.setItem(REMOTE_REV_KEY, String(savedAt));
     if (data.exportedAt) localStorage.setItem(LAST_SYNC_KEY, data.exportedAt);
     syncQueue?.clearPending();
   }
@@ -877,6 +879,16 @@ function applyLoadedData(rawData, { fromRemote = false } = {}) {
 }
 
 async function loadFromSheets({ silent = false, confirmReplace = true } = {}) {
+  if (sheetLoadInFlight) return false;
+  sheetLoadInFlight = true;
+  try {
+    return await runSheetLoad({ silent, confirmReplace });
+  } finally {
+    sheetLoadInFlight = false;
+  }
+}
+
+async function runSheetLoad({ silent = false, confirmReplace = true } = {}) {
   const url = state.sheets?.url || SHEETS_HARDCODED_URL;
   if (!url) {
     if (!silent) toast('أضف رابط Apps Script في الإعدادات أولاً.', 'error');
@@ -908,7 +920,7 @@ async function loadFromSheets({ silent = false, confirmReplace = true } = {}) {
       return false;
     }
     if (result?.status !== 'ok' || !result.data) throw new Error(result?.message || 'تعذر قراءة بيانات الشيت');
-    applyLoadedData(result.data, { fromRemote: true });
+    applyLoadedData(result.data, { fromRemote: true, savedAt: result.savedAt || '' });
     setConnection('تم تحميل البيانات من الشيت', 'good');
     if (!silent) toast('تم تحميل بياناتك من Google Sheets.');
     return true;
@@ -917,6 +929,74 @@ async function loadFromSheets({ silent = false, confirmReplace = true } = {}) {
     if (!silent) toast('تعذر التحميل من الشيت. تحقق من الرابط والاتصال ثم حاول مرة أخرى.', 'error');
     return false;
   }
+}
+
+/* متابعة الشيت طول ما الصفحة مفتوحة: لو جهاز تاني حفظ تغييرات، الصفحة دي بتحدّث نفسها.
+   مفيش طلبات والتاب مخفي، وهدوء (backoff) لو الطلب فشل، ومفيش طلب وسط مزامنة أو تحميل شغال. */
+function remoteBaseline() {
+  try { return localStorage.getItem(REMOTE_REV_KEY) || ''; } catch { return ''; }
+}
+
+function isNewerRemote(remote, local) {
+  if (!remote) return false;
+  if (!local) return true;
+  const a = Date.parse(remote), b = Date.parse(local);
+  if (Number.isFinite(a) && Number.isFinite(b)) return a > b;
+  return String(remote) > String(local);
+}
+
+function showRemoteNote(show) {
+  const note = byId('remoteNote');
+  if (!note) return;
+  const wasHidden = note.classList.contains('is-hidden');
+  note.classList.toggle('is-hidden', !show);
+  if (show && wasHidden) toast('فيه تغييرات على الشيت من جهاز تاني.', 'warning');
+}
+
+/* بنسجّل savedAt كخط أساس بعد مزامنة ناجحة، بس لو آخر كتابة على الشيت كانت من الجهاز ده. */
+async function rememberRemoteBaseline() {
+  if (remoteCheckBusy || sheetLoadInFlight) return;
+  const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+  try {
+    const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 8000);
+    const writer = result?.metadata?.clientId;
+    if (result?.status === 'ok' && result.savedAt && (!writer || writer === clientId())) {
+      localStorage.setItem(REMOTE_REV_KEY, String(result.savedAt));
+    }
+  } catch { /* الخط الأساسي هيفضل زي ما هو؛ أسوأ حالة إننا نقرا الشيت مرة زيادة */ }
+}
+
+async function checkRemoteChange() {
+  if (remoteCheckBusy || document.visibilityState === 'hidden' || !navigator.onLine) return;
+  if (syncQueue?.isRunning() || sheetLoadInFlight) return;
+  remoteCheckBusy = true;
+  const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+  try {
+    const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 8000);
+    remotePollDelay = REMOTE_POLL_MS;
+    if (result?.status !== 'ok' || !isNewerRemote(result.savedAt, remoteBaseline())) { showRemoteNote(false); return; }
+    // فيه نسخة أحدث على الشيت
+    if (readOutbox()) { showRemoteNote(true); return; }
+    if (document.querySelector('dialog[open]')) return; // مش بنقاطع اللي بيكتبه دلوقتي
+    showRemoteNote(false);
+    const applied = await loadFromSheets({ silent: true, confirmReplace: false });
+    if (applied) toast('اتحدّث من الجهاز التاني.');
+  } catch {
+    remotePollDelay = Math.min(remotePollDelay * 2, REMOTE_POLL_MAX_MS);
+  } finally {
+    remoteCheckBusy = false;
+    scheduleRemoteCheck();
+  }
+}
+
+function scheduleRemoteCheck(delay = remotePollDelay) {
+  clearTimeout(remotePollTimer);
+  remotePollTimer = setTimeout(() => { void checkRemoteChange(); }, delay);
+}
+
+function startRemoteWatch() {
+  if (remotePollTimer) return;
+  scheduleRemoteCheck();
 }
 
 function saveMonthlyPlan(inputId = 'monthlyPlanInput') {
@@ -1257,8 +1337,22 @@ function initEvents() {
       toast('تم وضع أحدث نسخة في قائمة الإرسال.');
     });
   }
+  const remoteLoad = byId('remoteNoteLoad');
+  if (remoteLoad) remoteLoad.addEventListener('click', async () => {
+    if (remoteLoad.disabled) return;
+    remoteLoad.disabled = true;
+    try {
+      const loaded = await loadFromSheets({ silent: false, confirmReplace: true });
+      if (loaded) showRemoteNote(false);
+    } finally { remoteLoad.disabled = false; }
+  });
   for (const id of ['loadSheetBtn', 'loadSettingsBtn']) {
-    byId(id).addEventListener('click', () => { void loadFromSheets({ silent: false, confirmReplace: true }); });
+    byId(id).addEventListener('click', async event => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await loadFromSheets({ silent: false, confirmReplace: true }); } finally { button.disabled = false; }
+    });
   }
   window.addEventListener('popstate', () => showPage(getPageFromUrl()));
   window.addEventListener('online', () => {
@@ -1268,12 +1362,16 @@ function initEvents() {
   window.addEventListener('offline', () => setConnection('بدون إنترنت — التغييرات محفوظة محلياً', 'bad'));
   window.addEventListener('focus', () => { if (navigator.onLine && readOutbox()) scheduleSync(250); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && navigator.onLine && readOutbox()) scheduleSync(250);
+    if (document.visibilityState !== 'visible') return;
+    if (navigator.onLine && readOutbox()) scheduleSync(250);
+    // رجعت للتطبيق: شوف الشيت على طول بدل ما تستنى الدورة الجاية.
+    if (navigator.onLine) { clearTimeout(remotePollTimer); void checkRemoteChange(); }
   });
   window.addEventListener('storage', event => {
     if (event.key === OUTBOX_KEY && event.newValue && !syncQueue?.isRunning() && navigator.onLine) scheduleSync(350);
   });
   window.addEventListener('pagehide', () => {
+    clearTimeout(remotePollTimer);
     syncQueue?.dispose();
     const pending = readOutbox();
     if (!pending || syncQueue?.isRunning() || !navigator.onLine) return;
@@ -1366,8 +1464,10 @@ async function init() {
       setConnection(formatSyncTime(last), 'good');
     }
   }
-  // Load remote state only on a genuinely empty browser; never replace local edits silently.
-  if (!hasLocalData() && !readOutbox() && navigator.onLine) void loadFromSheets({ silent: true, confirmReplace: false });
+  // متجر فاضي فعلاً بيجيب نسخة الشيت لوحده أول ما يفتح. أي بيانات محلية حقيقية بتمنع التحميل التلقائي،
+  // فمفيش نسخة شيت أقدم بتمسح شغل موجود على الجهاز.
+  if (!hasLocalData() && !readOutbox() && navigator.onLine) void loadFromSheets({ silent: false, confirmReplace: false });
+  startRemoteWatch();
 }
 
 init();

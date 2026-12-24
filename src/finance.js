@@ -229,6 +229,22 @@ export function calculateWeeklyBudgets({ transactions = [], weeklyBudgets = [], 
   });
 }
 
+/**
+ * هل فيه بيانات حقيقية محفوظة؟ الحقول الافتراضية الفاضية (weeklyBudget و dailyBudget) مش بيانات،
+ * عشان كده متجر جديد بيتعامل معاه كأنه فاضي ويجيب نسخة الشيت لوحده أول ما يفتح.
+ */
+export function hasMeaningfulData(state = {}, defaults = DEFAULT_STATE) {
+  const filled = value => Array.isArray(value) && value.length > 0;
+  if ([state.transactions, state.wallets, state.goals, state.investments, state.categories, state.budget,
+    state.weeklyBudgets, state.shoppingList, state.recurring, state.debts?.owe, state.debts?.lent].some(filled)) return true;
+  if (Object.values(state.coreBudget || {}).some(value => Number(value) > 0)) return true;
+  if (Object.keys(state.monthlyPlans || {}).length > 0) return true;
+  if (Number(state.weeklyBudget?.limit) > 0 || Number(state.dailyBudget?.limit) > 0 || Number(state.dailyBudget?.spentManual) > 0) return true;
+  if (String(state.profile?.name || '').trim()) return true;
+  return Object.keys(state).some(key => !(key in defaults) && state[key] != null &&
+    (Array.isArray(state[key]) ? state[key].length > 0 : typeof state[key] === 'object' ? Object.keys(state[key]).length > 0 : state[key] !== ''));
+}
+
 export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, investments = [], rates = {} } = {}) {
   const owe = Array.isArray(debts) ? debts.filter(debt => debt.dir === 'owe') : (debts?.owe || []);
   const lent = Array.isArray(debts) ? debts.filter(debt => debt.dir !== 'owe') : (debts?.lent || []);

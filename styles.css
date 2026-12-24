@@ -78,6 +78,8 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .sidebar-note p { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 1.7; }
 .note-spark { color: var(--mint); font-size: 17px; line-height: 1.15; }
 .connection-card { display: flex; align-items: center; gap: 8px; padding: 9px 10px; margin-bottom: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--muted); font-size: 10px; }
+.remote-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; margin-bottom: 12px; border: 1px solid rgba(121, 186, 231, .24); border-radius: 11px; background: rgba(121, 186, 231, .07); color: var(--text-soft); font-size: 10px; line-height: 1.6; }
+.remote-note .button { min-height: 30px; flex: 0 0 auto; padding: 5px 11px; border-radius: 9px; font-size: 10px; }
 .connection-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--amber); box-shadow: 0 0 9px rgba(234,189,117,.3); }
 .connection-dot.is-good { background: var(--mint); box-shadow: 0 0 8px rgba(124,224,179,.38); }
 .connection-dot.is-bad { background: var(--danger); box-shadow: 0 0 8px rgba(241,127,136,.4); }
@@ -96,6 +98,7 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .topbar-title-wrap .eyebrow { margin-bottom: 3px; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 .sync-label { margin-inline-end: 6px; color: var(--faint); font-size: 10px; white-space: nowrap; }
+.load-label-short { display: none; }
 .button { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 8px; padding: 8px 13px; border: 1px solid var(--line-strong); border-radius: 11px; background: rgba(255,255,255,.025); color: var(--text-soft); font-size: 11px; font-weight: 720; white-space: nowrap; cursor: pointer; transition: transform var(--ease), background var(--ease), border-color var(--ease), color var(--ease), box-shadow var(--ease); }
 .button svg { width: 16px; height: 16px; stroke-width: 1.9; }
 .button:hover { transform: translateY(-1px); background: rgba(255,255,255,.06); color: var(--text); border-color: rgba(255,255,255,.2); }
@@ -379,7 +382,9 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
   .topbar-title-wrap h1 { font-size: 14px; }
   .topbar-title-wrap .eyebrow { display: none; }
   .topbar-actions { gap: 5px; }
-  .sync-label, #loadSheetBtn { display: none; }
+  .sync-label { display: none; }
+  .load-label-full { display: none; }
+  .load-label-short { display: inline; }
   .topbar .button { min-height: 35px; padding: 7px 9px; border-radius: 10px; font-size: 10px; }
   .topbar .button svg { width: 15px; height: 15px; }
   .topbar #syncBtn span:not([data-icon]) { display: none; }

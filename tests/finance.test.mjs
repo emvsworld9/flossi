@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
+import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_STATE, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, hasMeaningfulData, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
 
 test('transaction category lookup keeps catKey, cat, and category-only records usable', () => {
   assert.equal(getTransactionCategoryKey({ catKey: 'gym', cat: 'قديم' }), 'gym');
@@ -146,6 +146,16 @@ test('net worth includes EGP-converted wallets and investments, receivables, les
   assert.equal(wealth.liabilities, 200);
   assert.equal(wealth.totalAssets, 12300);
   assert.equal(wealth.netWorth, 12100);
+});
+
+test('a fresh browser counts as empty even though the defaults ship non-empty objects', () => {
+  assert.equal(hasMeaningfulData(DEFAULT_STATE), false);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, weeklyBudget: { limit: 0, startDate: '' }, dailyBudget: { limit: 0, spentManual: 0, lastDate: '' } }), false);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, wallets: [{ balance: 61, currency: 'EGP' }] }), true);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, transactions: [{ amount: 17 }] }), true);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, debts: { owe: [{ amount: 5 }], lent: [] } }), true);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, coreBudget: { transport: 3100 } }), true);
+  assert.equal(hasMeaningfulData({ ...DEFAULT_STATE, profile: { name: 'ايمن اشرف', currency: 'EGP', monthlyExpensePlans: {} } }), true);
 });
 
 test('the dashboard wallet figure adds up EGP wallets only, with no USD conversion', () => {
