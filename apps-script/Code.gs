@@ -72,6 +72,7 @@ function doPost(e) {
       merged.hiddenCategories = cats.hiddenCategories;
       delete merged.restoreCategories;
     }
+    _pruneCategoryData(merged);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     _processData(ss, merged);
     var savedAt = new Date().toISOString();
@@ -157,6 +158,30 @@ function _mergeCategories(base, patch) {
   };
 }
 
+/**
+ * سقوف الفئات وصفوف الميزانية: مفتاح مش موجود في فئاته الحالية مش بيتحفظ.
+ * كده سقف فئة قديمة أو فئة اتمسحت مش بيفضل معلّق في البيانات للأبد.
+ */
+function _pruneCategoryData(data) {
+  if (!data || typeof data !== "object") return data;
+  var live = {};
+  (Array.isArray(data.categories) ? data.categories : []).forEach(function(c) {
+    if (c && c.key && !c.hidden) live[String(c.key)] = 1;
+  });
+  if (data.coreBudget && typeof data.coreBudget === "object") {
+    var core = {};
+    Object.keys(data.coreBudget).forEach(function(k) { if (live[String(k)]) core[String(k)] = data.coreBudget[k]; });
+    data.coreBudget = core;
+  }
+  if (Array.isArray(data.budget)) {
+    data.budget = data.budget.filter(function(row) {
+      var k = String((row && (row.catKey || row.cat || row.category)) || "");
+      return k && live[k];
+    });
+  }
+  return data;
+}
+
 function _loadRevisionMap(props) { try { return JSON.parse(props.getProperty("SYNC_REVISIONS") || "{}"); } catch(e) { return {}; } }
 function _deepMerge(base, patch) {
   if (Array.isArray(patch)) return JSON.parse(JSON.stringify(patch));
@@ -182,7 +207,7 @@ function doGet(e) {
   if (action === "restore") {
     var lock=LockService.getScriptLock(); try { lock.waitLock(30000); var saved2=_loadFromProperties(); if (!saved2) return _respJsonp({status:"empty",message:"لا توجد بيانات محفوظة"},callback); _processData(SpreadsheetApp.getActiveSpreadsheet(),saved2); return _respJsonp({status:"ok",data:saved2,message:"تم استعادة البيانات ✅"},callback); } catch(err2) { return _respJsonp({status:"error",message:err2.message},callback); } finally { try { lock.releaseLock(); } catch(ignore) {} }
   }
-  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
+  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } _pruneCategoryData(merged); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
   return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v10)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore</p>");
 }
 

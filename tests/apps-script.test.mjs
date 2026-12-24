@@ -102,3 +102,15 @@ test('an explicit restore is the only way a tombstoned key becomes live again', 
   assert.equal(merged.categories.map(row => row.key).join(','), 'اكل_1,مواصلات_2');
   assert.equal(merged.hiddenCategories.length, 0);
 });
+
+test('a cap or budget row for a category he no longer has is dropped on save', () => {
+  const data = {
+    categories: [{ key: 'اكل_1', name: 'اكل' }, { key: 'هديه_3', name: 'هديه', hidden: true }],
+    coreBudget: { 'اكل_1': 500, 'هديه_3': 200, transport: 1400 },
+    budget: [{ catKey: 'اكل_1', cat: 'اكل', limit: 500 }, { catKey: 'transport', cat: 'المواصلات', limit: 1400 }],
+  };
+  context._pruneCategoryData(data);
+  assert.equal(Object.keys(data.coreBudget).join(','), 'اكل_1');
+  assert.equal(data.budget.length, 1);
+  assert.equal(data.budget[0].catKey, 'اكل_1');
+});
