@@ -27,10 +27,10 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224z';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z';
-import { mountExtendedFeatures } from './extended.js?v=20261224z';
-import { mountDatePickers } from './datepicker.js?v=20261224z';
+} from './finance.js?v=20261224z2';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z2';
+import { mountExtendedFeatures } from './extended.js?v=20261224z2';
+import { mountDatePickers } from './datepicker.js?v=20261224z2';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -1167,7 +1167,7 @@ function openTransactionDialog(transaction = null) {
   // A new transaction starts on the first of his categories; an old one keeps whatever it was filed under.
   const categoryKey = transaction ? getTransactionCategoryKey(transaction) : '';
   byId('txCategory').innerHTML = categoryOptions(categoryKey);
-  byId('txCategory').value = categoryKey;
+  byId('txCategory').value = categoryKey || byId('txCategory').options[0]?.value || '';
   const selectedWallet = transaction?.wallet || defaultCashWalletKey();
   byId('txWallet').innerHTML = walletOptions(selectedWallet);
   byId('txToWallet').innerHTML = walletOptions(transaction?.toWallet || '');
