@@ -44,3 +44,31 @@ test('Apps Script keeps negative budget remainder and includes receivables in ne
   assert.match(source, /var left\s*=\s*lim\s*-\s*sp/);
   assert.match(source, /var netWorth\s*=\s*walT\s*\+\s*invT\s*\+\s*lent\s*-\s*owe/);
 });
+
+test('a device that is missing a week cannot delete it from the sheet', () => {
+  const stored = [
+    { start: '2026-12-22', end: '2026-12-28', limit: 600 },
+    { start: '2026-12-29', end: '2026-12-31', limit: 360 },
+    { start: '2026-07-22', end: '2026-07-28', limit: 1100 },
+  ];
+  // جهاز معاه أسبوع واحد بس، زي ما حصل فعلًا لما الموبايل مسح أسابيع ديسمبر.
+  const incoming = [{ start: '2026-07-22', end: '2026-07-28', limit: 1100 }];
+  const merged = context._mergeWeeklyBudgets(stored, incoming);
+  assert.equal(merged.map(row => row.start).sort().join(','), '2026-07-22,2026-12-22,2026-12-29');
+  assert.equal(merged.find(row => row.start === '2026-12-22').limit, 600);
+});
+
+test('the row that arrives wins, and clearing a cap is a zero row, not a missing one', () => {
+  const stored = [{ start: '2026-12-22', end: '2026-12-28', limit: 600 }];
+  const merged = context._mergeWeeklyBudgets(stored, [{ start: '2026-12-22', end: '2026-12-28', limit: 0 }]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].limit, 0, 'المسح المقصود بيوصل كصفر');
+  const raised = context._mergeWeeklyBudgets(merged, [{ start: '2026-12-22', end: '2026-12-28', limit: 700 }]);
+  assert.equal(raised[0].limit, 700, 'التعديل بيفوز على المحفوظ');
+});
+
+test('rows without a period are ignored instead of corrupting the list', () => {
+  const merged = context._mergeWeeklyBudgets([{ start: '2026-12-22', end: '2026-12-28', limit: 600 }], [{ limit: 900 }, null, { start: '', end: '' }]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].start, '2026-12-22');
+});

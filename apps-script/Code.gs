@@ -61,6 +61,10 @@ function doPost(e) {
     }
     var previous = _loadFromProperties() || {};
     var merged = _deepMerge(previous, incoming);
+    // ميزانيات الأسابيع بتتبعت كاملة من كل جهاز، والدمج العادي بيستبدل المصفوفة كلها —
+    // فجهاز ناقصه صف كان بيمسح صف جهاز تاني. هنا بنضم صفوف الطرفين بمفتاح (البداية والنهاية)،
+    // والصف اللي جاي في الطلب بيفوز، فمسح السقف بيتم بصف قيمته صفر مش بحذف الصف.
+    if (incoming.weeklyBudgets !== undefined) merged.weeklyBudgets = _mergeWeeklyBudgets(previous.weeklyBudgets, incoming.weeklyBudgets);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     _processData(ss, merged);
     var savedAt = new Date().toISOString();
@@ -92,6 +96,25 @@ function _requestMeta(data) {
   r=(r === undefined || r === null || r === "") ? null : Number(r);
   return {clientId:String(clientId || ""), revision:(r !== null && isFinite(r)) ? r : null, requestId:String(m.requestId || data.requestId || "")};
 }
+/** دمج صفوف ميزانية الأسابيع: صفوف الأساس اللي مش في الطلب بتفضل، وصف الطلب بيفوز لو نفس الفترة. */
+function _mergeWeeklyBudgets(base, patch) {
+  var key = function(row) { return String((row && row.start) || "") + "|" + String((row && row.end) || ""); };
+  var out = [], seen = {};
+  (Array.isArray(base) ? base : []).forEach(function(row) {
+    var k = key(row);
+    if (!row || k === "|") return;
+    seen[k] = out.length;
+    out.push(row);
+  });
+  (Array.isArray(patch) ? patch : []).forEach(function(row) {
+    var k = key(row);
+    if (!row || k === "|") return;
+    if (seen[k] !== undefined) out[seen[k]] = row;
+    else { seen[k] = out.length; out.push(row); }
+  });
+  return JSON.parse(JSON.stringify(out));
+}
+
 function _loadRevisionMap(props) { try { return JSON.parse(props.getProperty("SYNC_REVISIONS") || "{}"); } catch(e) { return {}; } }
 function _deepMerge(base, patch) {
   if (Array.isArray(patch)) return JSON.parse(JSON.stringify(patch));

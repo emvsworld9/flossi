@@ -14,7 +14,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224r';
+} from './finance.js?v=20261224s';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -543,7 +543,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const limit = field.value === '' ? 0 : Number(field.value);
       if (!Number.isFinite(limit) || limit < 0) { toast('اكتب سقفاً صحيحاً لكل أسبوع أو اتركه فارغاً.', 'error'); return; }
       const slot = slots.find(item => item.start === field.dataset.weekStart && item.end === field.dataset.weekEnd);
-      if (slot && field.value !== '') next.push({ start: slot.start, end: slot.end, limit });
+      // بنحفظ الصف حتى لو السقف صفر: كده مسح السقف بيبان للشيت كقيمة صفر بدل ما الصف يختفي،
+      // ودمج الشيت بيفهم إن ده مسح مقصود مش جهاز ناقصه بيانات.
+      if (slot) next.push({ start: slot.start, end: slot.end, limit });
     }
     state().weeklyBudgets = next;
     const currentSlot = slots.find(slot => today() >= slot.start && today() <= slot.end);

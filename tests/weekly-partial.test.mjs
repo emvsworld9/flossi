@@ -52,3 +52,9 @@ test('the carry still lands on the shorter slot, on top of its prorated cap', ()
   assert.equal(last.cap, 887, '٣٨٧ سقف الفترة + ٥٠٠ مرحّل');
   assert.equal(last.remaining, 887);
 });
+
+test('clearing a week cap keeps the row with zero, so a merge cannot resurrect it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const extended = readFileSync(new URL('../src/extended.js', import.meta.url), 'utf8');
+  assert.match(extended, /if \(slot\) next\.push\(\{ start: slot\.start, end: slot\.end, limit \}\)/, 'الصف بيتحفظ بقيمة صفر بدل ما يختفي');
+});
