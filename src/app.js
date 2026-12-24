@@ -19,9 +19,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js';
-import { mountExtendedFeatures } from './extended.js';
+} from './finance.js?v=20261224i';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224i';
+import { mountExtendedFeatures } from './extended.js?v=20261224i';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';

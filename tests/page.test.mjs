@@ -42,3 +42,12 @@ test('a newer sheet copy on another device is offered, never applied over unsync
   assert.match(app, /remotePollDelay \* 2/, 'a failed poll backs off');
   assert.match(app, /syncQueue\?\.isRunning\(\) \|\| sheetLoadInFlight/, 'no poll while a sync or load is in flight');
 });
+
+test('every module import carries the build stamp so a cached module cannot pair with a new app.js', () => {
+  for (const file of ['app.js', 'extended.js', 'finance.js', 'sync-queue.js']) {
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    for (const match of source.matchAll(/from '(\.[^']+)'/g)) {
+      assert.match(match[1], new RegExp(`\\.js\\?v=${version.build}$`), `${file} imports ${match[1]} without the current build stamp`);
+    }
+  }
+});
