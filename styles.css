@@ -900,7 +900,8 @@ body {
 .date-picker { width: min(100% - 24px, 380px); }
 .date-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
 .date-picker-title { font-size: 13px; font-weight: 800; color: var(--text); }
-.date-picker-nav { width: 33px; height: 33px; border: 1px solid var(--line-strong); border-radius: 9px; background: rgba(8,15,11,.28); color: var(--text); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.date-picker-nav { display: grid; place-items: center; width: 33px; height: 33px; border: 1px solid var(--line-strong); border-radius: 9px; background: rgba(8,15,11,.28); color: var(--text); cursor: pointer; }
+.date-picker-nav svg { width: 15px; height: 15px; }
 .date-picker-nav:active { background: rgba(124,224,179,.14); }
 .date-picker-weekdays, .date-picker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .date-picker-weekdays { margin-bottom: 5px; }
@@ -910,7 +911,7 @@ body {
 .date-picker-day.is-selected { border-color: rgba(124,224,179,.6); background: rgba(124,224,179,.22); color: #f3fff7; font-weight: 800; }
 
 @media (max-width: 720px) {
-  .date-picker { width: 100%; max-width: none; }
+  .date-picker { width: 100%; max-width: none; margin-block: auto 0; }
   .date-picker-day { min-height: 42px; font-size: 12px; }
-  .date-picker-weekdays span { font-size: 9px; }
+  .date-picker-weekdays span { font-size: 10px; }
 }

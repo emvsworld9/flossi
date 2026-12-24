@@ -49,7 +49,9 @@ export function mountDatePickers({ today = () => new Date().toISOString().slice(
     dialog.className = 'modal modal-narrow date-picker';
     dialog.dir = 'rtl';
     dialog.setAttribute('aria-label', 'اختيار التاريخ');
-    dialog.innerHTML = '<div class="date-picker-head"><button type="button" class="date-picker-nav" data-date-step="-1" aria-label="الشهر اللي فات">›</button><strong class="date-picker-title"></strong><button type="button" class="date-picker-nav" data-date-step="1" aria-label="الشهر الجاي">‹</button></div><div class="date-picker-weekdays">' +
+    // الأسهم SVG مش حروف: الحروف زي «›» بتنعكس في النص العربي، فاللي بيشاور لليمين بيتعرض شمال.
+    const arrow = path => `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    dialog.innerHTML = `<div class="date-picker-head"><button type="button" class="date-picker-nav" data-date-step="-1" aria-label="الشهر اللي فات">${arrow('m9 5 7 7-7 7')}</button><strong class="date-picker-title"></strong><button type="button" class="date-picker-nav" data-date-step="1" aria-label="الشهر الجاي">${arrow('m15 5-7 7 7 7')}</button></div><div class="date-picker-weekdays">` +
       WEEKDAYS.map(name => `<span>${name}</span>`).join('') +
       '</div><div class="date-picker-grid"></div><div class="modal-actions"><button type="button" class="button button-quiet" data-date-close>إلغاء</button><button type="button" class="button button-outline" data-date-today>النهارده</button></div>';
     dialog.addEventListener('click', event => {
