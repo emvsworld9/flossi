@@ -22,9 +22,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224m';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224m';
-import { mountExtendedFeatures } from './extended.js?v=20261224m';
+} from './finance.js?v=20261224n';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224n';
+import { mountExtendedFeatures } from './extended.js?v=20261224n';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -713,12 +713,15 @@ function clientId() {
 function updateLegacyBudgetRows() {
   const existing = Array.isArray(state.budget) ? state.budget : [];
   const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: existing, categories: state.categories });
+  const spent = categorySpendingMap(currentMonthKey());
   const keyOf = row => String(row?.catKey || row?.cat || row?.category || '');
   state.budget = getBudgetCategories(state.categories, values).map(category => {
     const old = existing.find(row => keyOf(row) === category.key) || {};
     const amount = Math.max(0, Number(values[category.key]) || 0);
+    // «المنصرف» بيروح للشيت كمان، عشان ملخص الشيت ميوريش صفر جنب الميزانية.
+    const used = Math.round((Number(spent[category.key]) || 0) * 100) / 100;
     return { ...old, catKey: category.key, cat: category.name, icon: category.icon || old.icon || '🧾',
-      color: category.color || old.color || '#7ce0b3', limit: amount, total: amount };
+      color: category.color || old.color || '#7ce0b3', limit: amount, total: amount, spent: used };
   });
 }
 
