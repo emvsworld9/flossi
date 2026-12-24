@@ -169,6 +169,41 @@ test('the dashboard wallet figure adds up EGP wallets only, with no USD conversi
   assert.equal(wealth.walletAssets, 68410.5, 'the converted figure keeps its old meaning for everything else');
 });
 
+test('the cash card adds up his cash wallets in EGP only, and ignores the bank ones', () => {
+  const wealth = calculateWealth({
+    rates: { USD: 50 },
+    wallets: [
+      { name: 'كاش', type: 'cash', balance: 53, currency: 'EGP' },
+      { name: 'بنك مصر eg', type: 'bank', balance: 13120, currency: 'EGP' },
+      { name: 'بنك مصر usd', type: 'bank', balance: 1101.81, currency: 'USD' },
+    ],
+  });
+  assert.equal(wealth.cashAssets, 53, 'only the cash wallet counts, and nothing is converted');
+  assert.equal(wealth.cashWalletCount, 1);
+  assert.equal(wealth.otherCashCount, 0);
+});
+
+test('a wallet named cash or typed cash both count, and a dollar cash wallet is left out of the figure', () => {
+  const wealth = calculateWealth({
+    rates: { USD: 50 },
+    wallets: [
+      { name: 'Cash', balance: 40 },
+      { name: 'كاش', type: 'cash', balance: 13, currency: 'EGP' },
+      { name: 'كاش دولار', type: 'cash', balance: 5, currency: 'USD' },
+      { name: 'بنك', type: 'bank', balance: 900, currency: 'EGP' },
+    ],
+  });
+  assert.equal(wealth.cashAssets, 53);
+  assert.equal(wealth.cashWalletCount, 3);
+  assert.equal(wealth.otherCashCount, 1, 'the dollar cash wallet is counted, just not converted into the figure');
+});
+
+test('no cash wallet means no cash figure to show, not a zero', () => {
+  const wealth = calculateWealth({ wallets: [{ name: 'بنك', type: 'bank', balance: 900, currency: 'EGP' }] });
+  assert.equal(wealth.cashWalletCount, 0);
+  assert.equal(wealth.cashAssets, 0);
+});
+
 test('the USD rate is whatever the user saved, and a blank or zero rate can never zero out amounts', () => {
   assert.equal(normalizeUsdRate('52.3'), 52.3);
   assert.equal(normalizeUsdRate(' 50 '), 50);

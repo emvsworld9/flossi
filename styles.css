@@ -512,21 +512,27 @@ body {
 }
 .wealth-strip { margin: 0 0 16px; }
 .wealth-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.wealth-cards.is-compact { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.wealth-cards.is-compact { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .wealth-card { display: grid; gap: 6px; min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 13px; background: linear-gradient(145deg, rgba(29,40,53,.96), rgba(21,30,41,.94)); animation: cardRise 360ms cubic-bezier(.2,.7,.25,1) both; }
 .wealth-card:nth-child(2) { animation-delay: 25ms; }
 .wealth-card:nth-child(3) { animation-delay: 50ms; }
 .wealth-card:nth-child(4) { animation-delay: 75ms; }
 .wealth-card:nth-child(5) { animation-delay: 100ms; }
 .wealth-card:nth-child(6) { animation-delay: 125ms; }
+.wealth-card:nth-child(7) { animation-delay: 150ms; }
 .wealth-card > span { color: var(--muted); font-size: 9px; }
 .wealth-card > strong { overflow: hidden; color: var(--text); font-size: clamp(13px, 1.35vw, 18px); font-weight: 820; text-overflow: ellipsis; white-space: nowrap; }
 .wealth-card.wealth-invest > strong { color: var(--violet); }
 .wealth-card.wealth-receivable > strong { color: var(--mint); }
 .wealth-card.wealth-liability > strong { color: var(--rose); }
 .wealth-card.wealth-assets { background: linear-gradient(135deg, rgba(55,91,94,.46), rgba(26,39,49,.96)); }
+/* الكاش اللي في إيده: كارت دافي مختلف عن المحافظ عشان يبان بسرعة. */
+.wealth-card.wealth-cash { border-color: rgba(234,189,117,.26); background: linear-gradient(135deg, rgba(234,189,117,.13), rgba(21,30,41,.94)); }
+.wealth-card.wealth-cash > strong { color: var(--amber); }
 /* الإجمالي هو الرقم الرئيسي، فبياخد عرض كارتين عشان سطر السيولة يبان كامل. */
 .wealth-cards:not(.is-compact) .wealth-card.wealth-assets { grid-column: span 2; }
+/* في نافذة «كام معايا؟» صافي الثروة بياخد سطر كامل، فمفيش خانة فاضية جنبه. */
+.wealth-cards:not(.is-compact) .wealth-card.wealth-net { grid-column: 1 / -1; }
 .wealth-card > .wealth-note { overflow: hidden; color: var(--blue); font-size: 8px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .wealth-card.wealth-net { border-color: rgba(121,226,192,.24); background: linear-gradient(135deg, rgba(44,105,83,.34), rgba(25,43,42,.96)); }
 .wealth-card.wealth-net > strong { color: var(--mint); }
@@ -649,7 +655,6 @@ body {
 @media (max-width: 1000px) {
   .wallet-grid, .investment-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .wealth-cards.is-compact { grid-template-columns: repeat(3, minmax(0,1fr)); }
-  .wealth-cards.is-compact .wealth-card.wealth-assets { grid-column: span 2; }
 }
 @media (max-width: 700px) {
   .wealth-cards { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 7px; }

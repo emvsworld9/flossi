@@ -14,7 +14,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224v';
+} from './finance.js?v=20261224w';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -279,8 +279,13 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const assetsCard = egpWalletsOnly
       ? ['مجموع المحافظ بالجنيه', wealth.egpWalletAssets, 'assets', wealth.otherWalletCount > 0 ? 'من غير محافظ الدولار' : '']
       : ['إجمالي الأصول', wealth.totalAssets, 'assets', showsLiquidity ? `السيولة في المحافظ ${money(wealth.walletAssets)}` : ''];
+    // كارت الكاش: فلوسه السائلة اللي في إيده، محافظ الكاش بالجنيه بس من غير تحويل.
+    const cashCard = wealth.cashWalletCount > 0
+      ? ['كاش معايا', wealth.cashAssets, 'cash', wealth.otherCashCount > 0 ? 'من غير الكاش بالدولار' : '']
+      : null;
     const cards = [
       assetsCard,
+      ...(cashCard ? [cashCard] : []),
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
       ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
       ['ديون عليّ', wealth.liabilities, 'liability', ''],

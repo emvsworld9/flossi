@@ -533,12 +533,18 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   // محافظ الجنيه بس: جمع مباشر من غير أي تحويل، عشان كارت الداشبورد يعرض فلوسه المصري بالظبط.
   const egpWallets = walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
   const egpWalletAssets = egpWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
+  // الكاش اللي في إيده: محافظ نوعها كاش (أو اسمها كاش)، وبالجنيه بس زي كارت المحافظ.
+  const isCash = wallet => String(wallet?.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(wallet?.name || ''));
+  const cashWallets = walletList.filter(isCash);
+  const egpCashWallets = cashWallets.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
+  const cashAssets = egpCashWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
   const investmentAssets = (Array.isArray(investments) ? investments : []).reduce((sum, investment) => sum + toEGP(investment.value, investment.currency, rates), 0);
   const receivables = lent.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
   const liabilities = owe.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
   const totalAssets = walletAssets + investmentAssets + receivables;
   return {
     walletAssets, egpWalletAssets, egpWalletCount: egpWallets.length, otherWalletCount: walletList.length - egpWallets.length,
+    cashAssets, cashWalletCount: cashWallets.length, otherCashCount: cashWallets.length - egpCashWallets.length,
     investmentAssets, receivables, liabilities, totalAssets, netWorth: totalAssets - liabilities,
   };
 }

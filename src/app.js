@@ -26,10 +26,10 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224v';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224v';
-import { mountExtendedFeatures } from './extended.js?v=20261224v';
-import { mountDatePickers } from './datepicker.js?v=20261224v';
+} from './finance.js?v=20261224w';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224w';
+import { mountExtendedFeatures } from './extended.js?v=20261224w';
+import { mountDatePickers } from './datepicker.js?v=20261224w';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
