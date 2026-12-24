@@ -2,10 +2,13 @@ import {
   CORE_CATEGORIES,
   DEFAULT_STATE,
   LEGACY_STORAGE_KEY,
+  calculateDailyRollover,
   calculateMonthMetrics,
+  calculateWeeklyRollover,
   categoryEmoji,
   categoryTotals,
   currentMonthKey,
+  getBudgetCategories,
   getCategories,
   getCategory,
   getCairoDate,
@@ -19,9 +22,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224i';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224i';
-import { mountExtendedFeatures } from './extended.js?v=20261224i';
+} from './finance.js?v=20261224j';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224j';
+import { mountExtendedFeatures } from './extended.js?v=20261224j';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -207,15 +210,22 @@ function monthMetrics(monthKey = currentMonthKey()) {
   });
 }
 
-function currentCoreSpending(monthKey = currentMonthKey(), todayOnly = false) {
-  const totals = Object.fromEntries(CORE_CATEGORIES.map(category => [category.key, 0]));
-  const today = getCairoDate();
-  for (const tx of state.transactions) {
-    if (tx.type !== 'expense' || !String(tx.date || '').startsWith(monthKey) || (todayOnly && tx.date !== today)) continue;
-    const key = resolveCoreCategory(tx.catKey || tx.cat || tx.category, state.categories);
-    if (key) totals[key] += toEGP(tx.amount, tx.currency, state.rates);
-  }
-  return totals;
+/** صرف كل فئة في الشهر، بالمفتاح، سواء كانت من الفئات الخمس القديمة أو فئة من فئاته. */
+function categorySpendingMap(monthKey = currentMonthKey()) {
+  return Object.fromEntries(categoryTotals(state.transactions, monthKey, state.categories, state.rates).map(item => [item.key, item.amount]));
+}
+
+function dailyRollover(monthKey = currentMonthKey()) {
+  return calculateDailyRollover({
+    transactions: state.transactions, monthKey, today: getCairoDate(),
+    categories: state.categories, coreBudget: state.coreBudget, budget: state.budget, rates: state.rates,
+  });
+}
+
+function weeklyRollover(monthKey = currentMonthKey()) {
+  return calculateWeeklyRollover({
+    transactions: state.transactions, weeklyBudgets: state.weeklyBudgets, monthKey, today: getCairoDate(), rates: state.rates,
+  });
 }
 
 function getCategoryName(value) {
@@ -351,33 +361,37 @@ function renderDashboard() {
   byId('dashboardMonth').textContent = formatMonth(month);
   if (document.activeElement !== byId('monthlyPlanInput')) byId('monthlyPlanInput').value = monthPlan ?? '';
 
-  byId('dailyLimit').textContent = metric.hasDailyBudget ? money(metric.dailyLimit) : 'غير محدد';
-  byId('dailySpent').textContent = money(metric.coreTodaySpent);
-  const dailyNegative = metric.hasDailyBudget && metric.dailyRemaining < 0;
-  byId('dailyRemaining').textContent = metric.hasDailyBudget ? money(metric.dailyRemaining) : '—';
+  const rollover = dailyRollover(month);
+  byId('dailyLimit').textContent = rollover.hasDailyBudget ? money(rollover.availableToday) : 'غير محدد';
+  byId('dailySpent').textContent = money(rollover.essentialSpentToday);
+  const dailyNegative = rollover.hasDailyBudget && rollover.remainingToday < 0;
+  byId('dailyRemaining').textContent = rollover.hasDailyBudget ? money(rollover.remainingToday) : '—';
   byId('dailyRemaining').classList.toggle('is-negative', dailyNegative);
-  byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن الحد اليومي' : 'المتاح لك اليوم';
+  byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن المتاح اليوم' : 'المتاح لك اليوم';
+  byId('dailyTotalSpent').textContent = money(rollover.allSpentToday);
   const dailyStatus = byId('dailyStatus');
   dailyStatus.className = 'status-pill';
-  if (!metric.hasDailyBudget) {
+  if (!rollover.hasDailyBudget) {
     dailyStatus.textContent = 'حدد المخصصات';
     dailyStatus.classList.add('status-neutral');
   } else if (dailyNegative) {
-    dailyStatus.textContent = 'تجاوزت الحد';
+    dailyStatus.textContent = 'تجاوزت المتاح';
     dailyStatus.classList.add('status-danger');
-  } else if (metric.todayProgress >= .8) {
-    dailyStatus.textContent = 'قربت من الحد';
+  } else if (rollover.todayProgress >= .8) {
+    dailyStatus.textContent = 'قربت من المتاح';
     dailyStatus.classList.add('status-warning');
   } else {
     dailyStatus.textContent = 'ماشي كويس';
     dailyStatus.classList.add('status-success');
   }
   const dailyBar = byId('dailyProgress');
-  dailyBar.style.width = `${Math.max(metric.hasDailyBudget ? 3 : 0, Math.min(100, metric.todayProgress * 100))}%`;
-  dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : metric.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
-  byId('dailyFormulaHint').textContent = metric.hasDailyBudget
-    ? `مخصصاتك الأساسية ${money(metric.coreMonthlyTotal)} ÷ ${metric.monthDays} يوم.`
-    : 'حدد مخصصات المواصلات والجيم والحلاق والأدوية ورصيد الهاتف.';
+  dailyBar.style.width = `${Math.max(rollover.hasDailyBudget ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
+  dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : rollover.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
+  byId('dailyFormulaHint').textContent = !rollover.hasDailyBudget
+    ? 'حدد مخصصات فئاتك الأساسية من صفحة الميزانية.'
+    : Math.round(rollover.carry) > 0 ? `الحد اليومي ${money(rollover.dailyAllowance)} + ${money(rollover.carry)} مرحّل من أيام سابقة.`
+      : Math.round(rollover.carry) < 0 ? `الحد اليومي ${money(rollover.dailyAllowance)} − ${money(Math.abs(rollover.carry))} زيادة من أيام سابقة.`
+        : `مخصصاتك الأساسية ${money(rollover.monthlyTotal)} ÷ ${rollover.monthDays} يوم.`;
 
   const remaining = byId('monthlyRemaining');
   remaining.textContent = metric.hasExpectedMonthly ? money(metric.monthlyRemaining) : '—';
@@ -509,18 +523,27 @@ function renderTransactions() {
 function renderBudget() {
   const month = currentMonthKey();
   const metric = monthMetrics(month);
+  const rollover = dailyRollover(month);
+  const week = weeklyRollover(month).current;
   const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
-  const spent = currentCoreSpending(month);
-  const visible = getCategories(state.categories).filter(category => category.isCore);
+  const rows = getBudgetCategories(state.categories, values);
+  const spent = categorySpendingMap(month);
   const list = byId('budgetCategoryList');
   if (list) {
-    list.innerHTML = visible.length
-      ? visible.map(category => `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span><span class="budget-category-copy"><strong>${escapeHTML(category.name)}</strong><small>المبلغ الشهري المخصص</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${escapeHTML(category.key)}" value="${Number(values[category.key]) || 0}" aria-label="مخصص ${escapeHTML(category.name)} الشهري"></label></div>`).join('')
-      : '<div class="category-empty">ضيف فئة أساسية من صفحة الفئات عشان تحدد مخصصها الشهري.</div>';
+    list.innerHTML = rows.length
+      ? rows.map(category => {
+        const limit = Number(values[category.key]) || 0;
+        const used = Number(spent[category.key]) || 0;
+        const remain = limit - used;
+        const tag = category.essential === true ? '' : '<span class="budget-tag">مش أساسية</span>';
+        const figures = `صرفت ${escapeHTML(money(used))} · ${limit > 0 ? (remain >= 0 ? `باقي ${escapeHTML(money(remain))}` : `زيادة ${escapeHTML(money(Math.abs(remain)))}`) : 'من غير مخصص'}`;
+        return `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span><span class="budget-category-copy"><strong>${escapeHTML(category.name)}${tag}</strong><small class="${remain < 0 ? 'is-danger' : ''}">${figures}</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${escapeHTML(category.key)}" value="${limit}" aria-label="مخصص ${escapeHTML(category.name)} الشهري"></label></div>`;
+      }).join('')
+      : '<div class="category-empty">ضيف فئة من صفحة الفئات وحددها كأساسية عشان تحدد مخصصها الشهري.</div>';
   }
-  const total = visible.reduce((sum, category) => sum + (Number(values[category.key]) || 0), 0);
+  const total = rollover.monthlyTotal;
   byId('coreBudgetTotal').textContent = money(total);
-  byId('budgetDailyPreview').textContent = total > 0 ? money(total / metric.monthDays) : '—';
+  byId('budgetDailyPreview').textContent = total > 0 ? money(rollover.dailyAllowance) : '—';
   byId('budgetMonthLabel').textContent = formatMonth(month);
   const planInput = byId('budgetMonthlyPlanInput');
   if (document.activeElement !== planInput) planInput.value = getMonthlyPlan(month) ?? '';
@@ -528,22 +551,30 @@ function renderBudget() {
   byId('budgetMonthlyRemaining').textContent = hasPlan ? money(metric.monthlyRemaining) : '—';
   byId('budgetMonthlyRemaining').classList.toggle('is-negative', hasPlan && metric.monthlyRemaining < 0);
   byId('budgetMonthlySpent').textContent = money(metric.expenses);
-  byId('budgetDailyRemaining').textContent = metric.hasDailyBudget ? money(metric.dailyRemaining) : '—';
-  byId('budgetDailyRemaining').classList.toggle('is-negative', metric.hasDailyBudget && metric.dailyRemaining < 0);
-  byId('budgetDailyDetail').textContent = !metric.hasDailyBudget
+  byId('budgetDailyRemaining').textContent = rollover.hasDailyBudget ? money(rollover.remainingToday) : '—';
+  byId('budgetDailyRemaining').classList.toggle('is-negative', rollover.hasDailyBudget && rollover.remainingToday < 0);
+  byId('budgetDailyDetail').textContent = !rollover.hasDailyBudget
     ? 'أدخل مخصصاً لفئة أساسية واحدة على الأقل لتظهر ميزانيتك اليومية.'
-    : metric.dailyRemaining < 0 ? `تجاوزت الحد اليومي بـ ${money(Math.abs(metric.dailyRemaining))}.`
-      : `المتبقي بعد صرف ${money(metric.coreTodaySpent)} من الفئات الأساسية.`;
+    : rollover.remainingToday < 0 ? `تجاوزت المتاح اليوم بـ ${money(Math.abs(rollover.remainingToday))}.`
+      : `المتبقي بعد صرف ${money(rollover.essentialSpentToday)} من الفئات الأساسية.`;
+  byId('budgetDailyAllowance').textContent = money(rollover.dailyAllowance);
+  byId('budgetDailyCarry').textContent = money(rollover.carry, { sign: true });
+  byId('budgetDailyAvailable').textContent = money(rollover.availableToday);
+  byId('budgetDailySpentToday').textContent = money(rollover.essentialSpentToday);
+  byId('budgetDailyAllToday').textContent = money(rollover.allSpentToday);
+  byId('budgetWeekLine').textContent = week && week.hasLimit
+    ? `سقف الأسبوع ${money(week.cap)}${week.hasCarry ? ` (منهم ${money(week.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(week.remaining)} · حصة اليوم ${money(week.dailyShare)}`
+    : 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.';
   const todayRatio = byId('budgetTodayProgress');
-  todayRatio.style.width = `${Math.max(metric.todayProgress > 0 ? 3 : 0, Math.min(100, metric.todayProgress * 100))}%`;
-  todayRatio.style.background = metric.dailyRemaining < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
+  todayRatio.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
+  todayRatio.style.background = rollover.remainingToday < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
   renderBudgetSpending(month, spent, values);
 }
 
 function renderBudgetSpending(month, spent, limits) {
   const target = byId('budgetSpentList');
   if (!target) return;
-  target.innerHTML = getCategories(state.categories).filter(category => category.isCore).map(category => {
+  target.innerHTML = getBudgetCategories(state.categories, limits).filter(category => category.essential === true).map(category => {
     const limit = Number(limits[category.key]) || 0;
     const amount = Number(spent[category.key]) || 0;
     const ratio = limit > 0 ? amount / limit : 0;

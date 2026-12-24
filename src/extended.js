@@ -1,5 +1,5 @@
 import {
-  calculateWeeklyBudgets,
+  calculateWeeklyRollover,
   calculateWealth,
   currentMonthKey,
   daysInMonth,
@@ -10,7 +10,7 @@ import {
   getTransactionCategoryKey,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224i';
+} from './finance.js?v=20261224j';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -465,14 +465,21 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const input = $('weeklyMonthPicker'); if (!input) return;
     if (!input.value) input.value = currentMonthKey();
     const month = input.value || currentMonthKey();
-    const weeks = calculateWeeklyBudgets({ transactions: state().transactions, weeklyBudgets: state().weeklyBudgets, monthKey: month, rates: state().rates });
+    const { weeks } = calculateWeeklyRollover({ transactions: state().transactions, weeklyBudgets: state().weeklyBudgets, monthKey: month, today: today(), rates: state().rates });
     const target = $('weeklyBudgetList'); if (!target) return;
-    target.innerHTML = weeks.map(week => `<article class="weekly-card"><div class="weekly-card-heading"><span>الأسبوع ${week.index}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small></div><div class="weekly-stats"><div><small>المتوقع</small><strong>${week.limit ? escapeHTML(money(week.limit)) : '—'}</strong></div><div><small>المصروف الفعلي</small><strong>${escapeHTML(money(week.spent))}</strong></div><div><small>المتبقي</small><strong class="${week.remaining < 0 ? 'is-danger' : ''}">${week.hasLimit ? escapeHTML(money(week.remaining, { sign: week.remaining < 0 })) : 'حدد السقف'}</strong></div></div><label class="weekly-limit-field">سقف الأسبوع (ج.م)<input type="number" min="0" step="50" inputmode="decimal" data-week-start="${week.start}" data-week-end="${week.end}" value="${week.limit || ''}" placeholder="المبلغ المتوقع"></label></article>`).join('');
+    target.innerHTML = weeks.map(week => {
+      const carryNote = week.hasCarry
+        ? `<small class="weekly-carry">${week.carriedIn > 0 ? 'مرحّل من الأسبوع اللي فات' : 'عليك من الأسبوع اللي فات'} ${escapeHTML(money(Math.abs(week.carriedIn)))}</small>`
+        : '';
+      const shareNote = week.isCurrent && week.hasLimit
+        ? `<small class="weekly-share">حصة اليوم من الأسبوع ${escapeHTML(money(week.dailyShare))}</small>`
+        : '';
+      return `<article class="weekly-card${week.isCurrent ? ' is-current' : ''}"><div class="weekly-card-heading"><span>الأسبوع ${week.index}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small></div><div class="weekly-stats"><div><small>السقف</small><strong>${week.hasLimit ? escapeHTML(money(week.cap)) : '—'}</strong></div><div><small>المصروف الفعلي</small><strong>${escapeHTML(money(week.spent))}</strong></div><div><small>المتبقي</small><strong class="${week.remaining < 0 ? 'is-danger' : ''}">${week.hasLimit ? escapeHTML(money(week.remaining, { sign: week.remaining < 0 })) : 'حدد السقف'}</strong></div></div>${carryNote}${shareNote}<label class="weekly-limit-field">سقف الأسبوع (ج.م)<input type="number" min="0" step="50" inputmode="decimal" data-week-start="${week.start}" data-week-end="${week.end}" value="${week.limit || ''}" placeholder="المبلغ المتوقع"></label></article>`;
+    }).join('');
     renderWeeklyComparison(weeks);
     const total = weeks.reduce((sum, week) => sum + week.limit, 0);
     $('weeklyBudgetTotal').textContent = `إجمالي السقوف المدخلة: ${money(total)}`;
   }
-
   function renderWeeklyComparison(weeks) {
     const target = $('weeklyComparison');
     if (!target) return;

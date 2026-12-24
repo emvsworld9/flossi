@@ -262,6 +262,91 @@ export function calculateMonthMetrics({
   };
 }
 
+/**
+ * الفئات اللي بتظهر في صفحة الميزانية: الأساسية اللي هو حددها، وأي فئة ليها مخصص محفوظ.
+ * الفئات الأساسية بس هي اللي بتدخل في حساب ميزانية اليوم.
+ */
+export function getBudgetCategories(categories = [], budgetMap = {}) {
+  return getCategories(categories).filter(category =>
+    category.essential === true || (Number(budgetMap?.[category.key]) || 0) > 0);
+}
+
+/**
+ * ترحيل ميزانية اليوم جوه الشهر:
+ * المتاح النهارده = الحد اليومي + (اللي فضل من الأيام اللي فاتت في نفس الشهر).
+ * اللي فضل = مجموع (الحد اليومي − صرف الفئات الأساسية) لكل يوم سابق. لو صرف أكتر من حده،
+ * الفرق بيبقى بالسالب وبيتخصم من الأيام اللي بعده. أول الشهر الترحيل بيبدأ من صفر.
+ * صرف الفئات غير الأساسية مش بيدخل في الحساب ده خالص.
+ */
+export function calculateDailyRollover({
+  transactions = [], monthKey = currentMonthKey(), today = getCairoDate(),
+  categories = [], coreBudget = {}, budget = [], rates = {},
+} = {}) {
+  const monthDays = daysInMonth(monthKey);
+  const budgetMap = getCoreBudgetMap({ coreBudget, budget, categories });
+  const essentialKeys = new Set(getEssentialCategories(categories).map(category => category.key));
+  const monthlyTotal = [...essentialKeys].reduce((sum, key) => sum + (Number(budgetMap[key]) || 0), 0);
+  const dailyAllowance = monthDays > 0 ? monthlyTotal / monthDays : 0;
+  const inMonth = today.slice(0, 7) === monthKey;
+  const dayOfMonth = inMonth ? Math.max(1, Math.min(monthDays, Number(today.slice(8, 10)) || 1)) : monthDays;
+  const essentialByDay = new Map();
+  let allSpentToday = 0;
+  for (const tx of Array.isArray(transactions) ? transactions : []) {
+    if (tx?.type !== 'expense') continue;
+    const date = String(tx?.date || '');
+    if (date.slice(0, 7) !== monthKey) continue;
+    const amount = transactionAmount(tx, rates);
+    if (inMonth && date === today) allSpentToday += amount;
+    if (!essentialKeys.has(categoryKey(tx.catKey || tx.cat || tx.category, categories))) continue;
+    essentialByDay.set(date, (essentialByDay.get(date) || 0) + amount);
+  }
+  let carry = 0;
+  for (let day = 1; day < dayOfMonth; day += 1) {
+    const date = `${monthKey}-${String(day).padStart(2, '0')}`;
+    carry += dailyAllowance - (essentialByDay.get(date) || 0);
+  }
+  const essentialSpentToday = inMonth ? (essentialByDay.get(today) || 0) : 0;
+  const availableToday = dailyAllowance + carry;
+  const remainingToday = availableToday - essentialSpentToday;
+  return {
+    inMonth, monthKey, monthDays, dayOfMonth, dailyAllowance, carry, availableToday,
+    essentialSpentToday, allSpentToday, remainingToday, monthlyTotal,
+    hasDailyBudget: monthlyTotal > 0,
+    todayProgress: availableToday > 0 ? essentialSpentToday / availableToday : (essentialSpentToday > 0 ? 1 : 0),
+  };
+}
+
+/**
+ * ترحيل ميزانية الأسبوع جوه الشهر: المتبقي من أسبوع بيزيد سقف الأسبوع اللي بعده،
+ * والأسبوع اللي من غير سقف بيعدّي الترحيل زي ما هو من غير ما يشيل معاه حاجة.
+ * تجاوز أسبوع بيقلل سقف اللي بعده. الأسابيع كلها جوه الشهر، فأول الشهر الترحيل بيبدأ من صفر.
+ * حصة اليوم من الأسبوع = المتبقي ÷ الأيام الباقية فيه (بما فيها النهارده).
+ */
+export function calculateWeeklyRollover({ transactions = [], weeklyBudgets = [], monthKey = currentMonthKey(), today = getCairoDate(), rates = {} } = {}) {
+  const saved = Array.isArray(weeklyBudgets) ? weeklyBudgets : [];
+  const inMonth = today.slice(0, 7) === monthKey;
+  let carry = 0;
+  const weeks = getMonthWeekSlots(monthKey).map(slot => {
+    const plan = saved.find(item => item.start === slot.start && item.end === slot.end);
+    const limit = Math.max(0, Number(plan?.limit) || 0);
+    const spent = (Array.isArray(transactions) ? transactions : [])
+      .filter(tx => tx?.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
+      .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+    const carriedIn = limit > 0 ? carry : 0;
+    const cap = limit + carriedIn;
+    const remaining = cap - spent;
+    const isCurrent = inMonth && today >= slot.start && today <= slot.end;
+    const daysLeft = isCurrent ? Math.max(1, Math.round((new Date(`${slot.end}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 86400000) + 1) : 0;
+    if (limit > 0) carry = remaining;
+    return {
+      ...slot, limit, carriedIn, cap, spent, remaining, isCurrent, daysLeft,
+      dailyShare: isCurrent && daysLeft > 0 ? remaining / daysLeft : 0,
+      hasLimit: limit > 0, hasCarry: Math.round(carriedIn * 100) !== 0,
+    };
+  });
+  return { weeks, current: weeks.find(week => week.isCurrent) || null };
+}
+
 export function categoryTotals(transactions = [], monthKey = currentMonthKey(), categories = [], rates = {}) {
   const totals = new Map();
   for (const tx of Array.isArray(transactions) ? transactions : []) {
