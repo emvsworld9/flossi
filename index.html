@@ -13,7 +13,7 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261224s">
+  <link rel="stylesheet" href="styles.css?v=20261224t">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -168,11 +168,11 @@
             </article>
             <aside class="budget-side-column">
               <article class="panel monthly-plan-panel"><div class="panel-heading"><div><p class="eyebrow">منك أنت</p><h3>المتوقع هذا الشهر</h3></div><span class="metric-symbol symbol-mint" data-icon="calendar"></span></div><p class="muted small-copy">اكتب إجمالي المصروفات التي تتوقعها للشهر كله. الرقم ده لا يدخل في حساب الميزانية اليومية.</p><div class="plan-input-row plan-input-stacked"><input id="budgetMonthlyPlanInput" type="number" min="0" step="50" inputmode="decimal" placeholder="المبلغ بالجنيه" aria-label="إجمالي المصاريف المتوقعة للشهر"><button class="button button-mint" id="saveBudgetMonthlyPlanBtn" type="button">حفظ المتوقع</button></div><div class="side-stat"><span>المتبقي من الخطة</span><strong id="budgetMonthlyRemaining">—</strong></div><div class="side-stat"><span>المصروف الفعلي</span><strong id="budgetMonthlySpent">—</strong></div></article>
-              <article class="panel daily-result-panel"><p class="eyebrow">النتيجة اليومية</p><div class="daily-result-value" id="budgetDailyRemaining">—</div><p class="muted small-copy" id="budgetDailyDetail">المتبقي لك اليوم بعد مصروف الفئات الأساسية.</p><div class="rollover-facts"><div><span>الحد اليومي الأساسي</span><strong id="budgetDailyAllowance">—</strong></div><div><span>مرحّل من أيام سابقة</span><strong id="budgetDailyCarry">—</strong></div><div><span>المتاح اليوم</span><strong id="budgetDailyAvailable">—</strong></div><div><span>صرف الأساسية اليوم</span><strong id="budgetDailySpentToday">—</strong></div><div><span>الصرف اليومي ككل</span><strong id="budgetDailyAllToday">—</strong></div></div><div class="meter-track"><span id="budgetTodayProgress"></span></div><p class="muted small-copy week-line" id="budgetWeekLine">—</p></article>
+              <article class="panel daily-result-panel"><p class="eyebrow">النتيجة اليومية</p><div class="daily-result-value" id="budgetDailyRemaining">—</div><p class="muted small-copy" id="budgetDailyDetail">المتبقي لك اليوم بعد مصروف الفئات الأساسية.</p><div class="rollover-facts"><div><span>الحد اليومي الأساسي</span><strong id="budgetDailyAllowance">—</strong></div><div><span>صرف الأساسية اليوم</span><strong id="budgetDailySpentToday">—</strong></div><div><span>الصرف اليومي ككل</span><strong id="budgetDailyAllToday">—</strong></div></div><div class="meter-track"><span id="budgetTodayProgress"></span></div><p class="muted small-copy week-line" id="budgetWeekLine">—</p></article>
             </aside>
           </div>
           <article class="panel budget-progress-panel"><div class="panel-heading"><div><p class="eyebrow">خليك على المسار</p><h3>استهلاك الفئات هذا الشهر</h3></div><span class="subtle-tag" id="budgetMonthLabel">—</span></div><div class="category-list" id="budgetSpentList"></div></article>
-          <article class="panel rollover-panel"><div class="panel-heading"><div><p class="eyebrow">قاعدة الترحيل</p><h3>اللي مش بتصرفه بيستناك</h3></div></div><ul class="rollover-rules"><li><strong>ميزانية اليوم:</strong> الحد اليومي + اللي فضل من أيام الشهر اللي فاتت. لو صرفت أكتر من المتاح، الزيادة بتتخصم من بكرة.</li><li><strong>ميزانية الأسبوع:</strong> اللي فضل من سقف الأسبوع بيتضاف لسقف الأسبوع اللي بعده، وحصة اليوم من الأسبوع = الباقي ÷ الأيام الباقية فيه.</li><li><strong>بداية الحساب:</strong> الترحيل بيبدأ من أول يوم بتسجّل فيه حركة في الشهر، مش من أول الشهر — الأيام اللي قبلها مش أيام وفّرتها.</li><li><strong>أول الشهر:</strong> الترحيل بيبدأ من صفر، وتدخل مخصصات الشهر الجديد بنفسك.</li><li><strong>خطة الشهر:</strong> المتوقع اللي بتكتبه مابيدخلش في ميزانية اليوم ولا في الترحيل، ومجموع مصروف الشهر والتحليلات زي ما هي.</li></ul></article>
+          <article class="panel rollover-panel"><div class="panel-heading"><div><p class="eyebrow">قاعدة الترحيل</p><h3>الأسبوع بس هو اللي بيتنقل</h3></div></div><ul class="rollover-rules"><li><strong>ميزانية اليوم:</strong> الحد اليومي ناقص اللي اتصرف النهارده من الفئات الأساسية. مفيش ترحيل من يوم ليوم: اللي مش بتصرفه النهارده مابيستناش بكرة، والزيادة مابتتخصمش من بكرة.</li><li><strong>ميزانية الأسبوع:</strong> اللي فضل من سقف الأسبوع بيتضاف لسقف الأسبوع اللي بعده، والتجاوز بيتخصم من اللي بعده، وحصة اليوم من الأسبوع = الباقي ÷ الأيام الباقية فيه.</li><li><strong>آخر أسبوع ناقص:</strong> لو الأسبوع الأخير في الشهر أيامه أقل من ٧، سقفه بيتحسب بنسبة أيامه من الأسبوع.</li><li><strong>أول الشهر:</strong> مفيش حاجة بتعدّي من شهر لشهر: كل شهر بيبدأ من صفر وتدخل مخصصات الشهر الجديد بنفسك.</li><li><strong>خطة الشهر:</strong> المتوقع اللي بتكتبه مابيدخلش في ميزانية اليوم ولا في الترحيل، ومجموع مصروف الشهر والتحليلات زي ما هي.</li></ul></article>
         </section>
 
         <section class="page-view" id="page-weekly" data-view="weekly">
@@ -323,7 +323,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261224s';
+      var BUILD = '20261224t';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -337,6 +337,6 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261224s"></script>
+  <script type="module" src="src/app.js?v=20261224t"></script>
 </body>
 </html>

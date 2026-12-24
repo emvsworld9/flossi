@@ -890,3 +890,27 @@ body {
 
 /* حركة اتسجلت لوحدها من قالب متكرر: علامة صغيرة تقول إنها تلقائية. */
 .auto-tag { padding: 1px 6px; border: 1px solid rgba(124,224,179,.3); border-radius: 99px; color: var(--mint); font-size: 8px; font-weight: 700; }
+
+/* تقويم التاريخ: خانة التاريخ بتفضل زي ما هي (type=date) وبتاخد أيقونة تقويم جواها،
+   والدوسة على الخانة أو الأيقونة بتفتح شهر كامل بالعربي من اليمين للشمال. */
+.date-field { position: relative; display: block; }
+.date-field input[type="date"] { padding-inline-end: 36px; }
+.date-field-btn { position: absolute; inset-inline-end: 5px; top: 50%; display: grid; place-items: center; width: 27px; height: 27px; padding: 0; transform: translateY(-50%); border: 1px solid var(--line); border-radius: 8px; background: rgba(124,224,179,.09); color: var(--mint); cursor: pointer; }
+.date-field-btn svg { width: 15px; height: 15px; }
+.date-picker { width: min(100% - 24px, 380px); }
+.date-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
+.date-picker-title { font-size: 13px; font-weight: 800; color: var(--text); }
+.date-picker-nav { width: 33px; height: 33px; border: 1px solid var(--line-strong); border-radius: 9px; background: rgba(8,15,11,.28); color: var(--text); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.date-picker-nav:active { background: rgba(124,224,179,.14); }
+.date-picker-weekdays, .date-picker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.date-picker-weekdays { margin-bottom: 5px; }
+.date-picker-weekdays span { padding: 3px 0; color: var(--faint); font-size: 8px; font-weight: 700; text-align: center; }
+.date-picker-day { display: grid; place-items: center; min-height: 37px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: rgba(8,15,11,.24); color: var(--text); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.date-picker-day.is-today { border-color: rgba(124,224,179,.45); color: var(--mint); font-weight: 800; }
+.date-picker-day.is-selected { border-color: rgba(124,224,179,.6); background: rgba(124,224,179,.22); color: #f3fff7; font-weight: 800; }
+
+@media (max-width: 720px) {
+  .date-picker { width: 100%; max-width: none; }
+  .date-picker-day { min-height: 42px; font-size: 12px; }
+  .date-picker-weekdays span { font-size: 9px; }
+}

@@ -44,10 +44,32 @@ test('a newer sheet copy on another device is offered, never applied over unsync
 });
 
 test('every module import carries the build stamp so a cached module cannot pair with a new app.js', () => {
-  for (const file of ['app.js', 'extended.js', 'finance.js', 'sync-queue.js']) {
+  for (const file of ['app.js', 'extended.js', 'finance.js', 'sync-queue.js', 'datepicker.js']) {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     for (const match of source.matchAll(/from '(\.[^']+)'/g)) {
       assert.match(match[1], new RegExp(`\\.js\\?v=${version.build}$`), `${file} imports ${match[1]} without the current build stamp`);
     }
   }
+});
+
+test('the carry rules on the budget page describe what the app actually does', () => {
+  const start = html.indexOf('<ul class="rollover-rules">');
+  const end = html.indexOf('</ul>', start);
+  assert.ok(start > -1 && end > start, 'the rules box ships with the page');
+  const rules = html.slice(start, end);
+  assert.equal(rules.includes('مفيش ترحيل من يوم ليوم'), true, 'the daily carry is gone and the box says so');
+  assert.equal(rules.includes('مرحّل من أيام سابقة'), false, 'no line still promises a daily carry');
+  assert.equal(rules.includes('بيتضاف لسقف الأسبوع اللي بعده'), true, 'the weekly carry stays');
+  assert.equal(rules.includes('مفيش حاجة بتعدّي من شهر لشهر'), true, 'nothing crosses the month line');
+  assert.equal(html.includes('id="budgetDailyCarry"'), false, 'the carry row is gone from the daily facts');
+});
+
+test('every date field opens the month calendar and stays typeable', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const picker = readFileSync(new URL('../src/datepicker.js', import.meta.url), 'utf8');
+  assert.equal(html.includes('id="quickDate" type="date"'), true, 'quick add keeps its date field');
+  assert.equal(html.includes('id="txDate" type="date"'), true, 'the add form and the edit form share this field');
+  assert.match(app, /mountDatePickers\(\{ today: getCairoDate \}\)/, 'init wires the calendar up');
+  assert.match(picker, /querySelectorAll\('input\[type="date"\]'\)/, 'every date field on the page is picked up');
+  assert.equal(picker.includes('readOnly'), false, 'the field is never locked, so he can still type the date');
 });

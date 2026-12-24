@@ -26,9 +26,10 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224s';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224s';
-import { mountExtendedFeatures } from './extended.js?v=20261224s';
+} from './finance.js?v=20261224t';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224t';
+import { mountExtendedFeatures } from './extended.js?v=20261224t';
+import { mountDatePickers } from './datepicker.js?v=20261224t';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -443,9 +444,7 @@ function renderDashboard() {
   dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : rollover.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
   byId('dailyFormulaHint').textContent = !rollover.hasDailyBudget
     ? 'حدد مخصصات فئاتك الأساسية من صفحة الميزانية.'
-    : Math.round(rollover.carry) > 0 ? `الحد اليومي ${money(rollover.dailyAllowance)} + ${money(rollover.carry)} مرحّل من أيام سابقة.`
-      : Math.round(rollover.carry) < 0 ? `الحد اليومي ${money(rollover.dailyAllowance)} − ${money(Math.abs(rollover.carry))} زيادة من أيام سابقة.`
-        : `مخصصاتك الأساسية ${money(rollover.monthlyTotal)} ÷ ${rollover.monthDays} يوم.`;
+    : `مخصصاتك الأساسية ${money(rollover.monthlyTotal)} ÷ ${rollover.monthDays} يوم، ومفيش ترحيل من يوم ليوم.`;
 
   const remaining = byId('monthlyRemaining');
   remaining.textContent = metric.hasExpectedMonthly ? money(metric.monthlyRemaining) : '—';
@@ -616,8 +615,6 @@ function renderBudget() {
     : rollover.remainingToday < 0 ? `تجاوزت المتاح اليوم بـ ${money(Math.abs(rollover.remainingToday))}.`
       : `المتبقي بعد صرف ${money(rollover.essentialSpentToday)} من الفئات الأساسية.`;
   byId('budgetDailyAllowance').textContent = money(rollover.dailyAllowance);
-  byId('budgetDailyCarry').textContent = money(rollover.carry, { sign: true });
-  byId('budgetDailyAvailable').textContent = money(rollover.availableToday);
   byId('budgetDailySpentToday').textContent = money(rollover.essentialSpentToday);
   byId('budgetDailyAllToday').textContent = money(rollover.allSpentToday);
   byId('budgetWeekLine').textContent = week && week.hasLimit
@@ -1576,6 +1573,7 @@ async function init() {
   injectIcons();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
   initEvents();
+  mountDatePickers({ today: getCairoDate });
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());

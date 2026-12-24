@@ -392,14 +392,10 @@ export function planRecurringDue({ recurring = [], transactions = [], monthKey =
 }
 
 /**
- * ترحيل ميزانية اليوم جوه الشهر:
- * المتاح النهارده = الحد اليومي + (اللي فضل من الأيام اللي فاتت في نفس الشهر).
- * اللي فضل = مجموع (الحد اليومي − صرف الفئات الأساسية) لكل يوم سابق. لو صرف أكتر من حده،
- * الفرق بيبقى بالسالب وبيتخصم من الأيام اللي بعده.
- * الترحيل بيبدأ من أول يوم في الشهر فيه حركة مسجّلة، مش من أول الشهر: الأيام اللي قبل ما يبدأ
- * يسجّل مش أيام وفّرها، فمش بتتحسب. ولو الشهر لسه مفيهوش أي حركة، مفيش ترحيل خالص.
- * أول الشهر الترحيل بيبدأ من صفر، ومفيش حاجة بتعدّي من شهر لشهر.
- * صرف الفئات غير الأساسية مش بيدخل في الحساب ده خالص.
+ * ميزانية اليوم: الحد اليومي ناقص اللي اتصرف النهارده من الفئات الأساسية.
+ * مفيش ترحيل من يوم ليوم: اللي مش بتصرفه النهارده مابيستناش بكرة، والزيادة مابتتخصمش من بكرة.
+ * الترحيل بس في ميزانية الأسبوع (شوف calculateWeeklyRollover)، ومفيش أي حاجة بتعدّي من شهر لشهر.
+ * صرف الفئات غير الأساسية مش بيدخل في الحساب ده خالص، وبيتحسب لوحده في allSpentToday.
  */
 export function calculateDailyRollover({
   transactions = [], monthKey = currentMonthKey(), today = getCairoDate(),
@@ -414,31 +410,20 @@ export function calculateDailyRollover({
   const dayOfMonth = inMonth ? Math.max(1, Math.min(monthDays, Number(today.slice(8, 10)) || 1)) : monthDays;
   const essentialByDay = new Map();
   let allSpentToday = 0;
-  let firstRecordDay = 0;
   for (const tx of Array.isArray(transactions) ? transactions : []) {
     const date = String(tx?.date || '');
     if (date.slice(0, 7) !== monthKey) continue;
-    // أول يوم في الشهر فيه حركة حقيقية (دخل أو مصروف) هو بداية الترحيل.
-    const recordDay = Number(date.slice(8, 10)) || 0;
-    if (recordDay > 0 && (firstRecordDay === 0 || recordDay < firstRecordDay)) firstRecordDay = recordDay;
     if (tx?.type !== 'expense') continue;
     const amount = transactionAmount(tx, rates);
     if (inMonth && date === today) allSpentToday += amount;
     if (!essentialKeys.has(categoryKey(tx.catKey || tx.cat || tx.category, categories))) continue;
     essentialByDay.set(date, (essentialByDay.get(date) || 0) + amount);
   }
-  const carryStartDay = Math.min(dayOfMonth, firstRecordDay || dayOfMonth);
-  let carry = 0;
-  for (let day = carryStartDay; day < dayOfMonth; day += 1) {
-    const date = `${monthKey}-${String(day).padStart(2, '0')}`;
-    carry += dailyAllowance - (essentialByDay.get(date) || 0);
-  }
   const essentialSpentToday = inMonth ? (essentialByDay.get(today) || 0) : 0;
-  const availableToday = dailyAllowance + carry;
+  const availableToday = dailyAllowance;
   const remainingToday = availableToday - essentialSpentToday;
   return {
-    inMonth, monthKey, monthDays, dayOfMonth, dailyAllowance, carry, availableToday,
-    carryStartDay, carryStartDate: `${monthKey}-${String(carryStartDay).padStart(2, '0')}`,
+    inMonth, monthKey, monthDays, dayOfMonth, dailyAllowance, availableToday,
     essentialSpentToday, allSpentToday, remainingToday, monthlyTotal,
     hasDailyBudget: monthlyTotal > 0,
     todayProgress: availableToday > 0 ? essentialSpentToday / availableToday : (essentialSpentToday > 0 ? 1 : 0),

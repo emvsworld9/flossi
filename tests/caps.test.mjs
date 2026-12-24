@@ -97,7 +97,7 @@ test('a cap on هديه، سنيما، اكل or خدمات never touches the da
   assert.equal(after.dailyAllowance, before.dailyAllowance);
   assert.equal(after.availableToday, before.availableToday);
   assert.equal(after.remainingToday, before.remainingToday);
-  assert.equal(after.carry, before.carry);
+  assert.equal(after.availableToday, after.dailyAllowance, 'ميزانية اليوم هي الحد اليومي بالظبط');
   assert.equal(after.essentialSpentToday, before.essentialSpentToday);
   assert.equal(after.monthlyTotal, 1700, 'the monthly total stays the essential caps only');
   // الصرف اليومي ككل بيفضل شامل كل الفئات زي ما هو.

@@ -41,16 +41,16 @@ test('a category with an allocation but not marked essential is listed and kept 
   assert.deepEqual(listed, ['مواصلات', 'مشتريات', 'جيم'], 'both essentials are listed even with a zero allocation, and so is the category with money set aside');
 });
 
-test('an unspent day carries into the next day', () => {
+test('what he does not spend in a day stays in that day and never moves to the next one', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-03', categories: CATEGORIES,
     coreBudget: { مواصلات_1: 3100 }, // 100 في اليوم
     transactions: [expense('2026-12-01', 'مواصلات_1', 40), expense('2026-12-02', 'مواصلات_1', 0)],
   });
   assert.equal(rollover.dailyAllowance, 100);
-  assert.equal(rollover.carry, 60 + 100, 'day one left 60, day two left the whole 100');
-  assert.equal(rollover.availableToday, 260);
-  assert.equal(rollover.remainingToday, 260);
+  assert.equal(rollover.availableToday, 100, 'كل يوم بيبدأ بحدّه هو، مش بحدّ النهارده زايد اللي فاضل من قبله');
+  assert.equal(rollover.remainingToday, 100);
+  assert.equal('carry' in rollover, false, 'مفيش ترحيل يومي في الحساب خالص');
 });
 
 test('today\'s essential spending comes off the available amount, and everything today is counted separately', () => {
@@ -63,31 +63,30 @@ test('today\'s essential spending comes off the available amount, and everything
       expense('2026-12-02', 'خروج_4', 250),
     ],
   });
-  assert.equal(rollover.availableToday, 100, 'day one spent its whole allowance, so nothing carried');
+  assert.equal(rollover.availableToday, 100, 'المتاح النهارده هو الحد اليومي زي ما هو');
   assert.equal(rollover.essentialSpentToday, 30);
   assert.equal(rollover.remainingToday, 70);
   assert.equal(rollover.allSpentToday, 280, 'كل الفئات');
 });
 
-test('overspending a day takes the difference off the next day instead of vanishing', () => {
+test('overspending a day is not taken off the next day', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-02', categories: CATEGORIES,
     coreBudget: { مواصلات_1: 3100 },
     transactions: [expense('2026-12-01', 'مواصلات_1', 150)],
   });
-  assert.equal(rollover.carry, -50);
-  assert.equal(rollover.availableToday, 50);
-  assert.equal(rollover.remainingToday, 50);
+  assert.equal(rollover.availableToday, 100, 'زيادة أمس مابتقلّلش حدّ النهارده');
+  assert.equal(rollover.remainingToday, 100);
 });
 
-test('non-essential spending never touches the carry', () => {
+test('non-essential spending never touches the daily number', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-02', categories: CATEGORIES,
     coreBudget: { مواصلات_1: 3100 },
     transactions: [expense('2026-12-01', 'خروج_4', 900), expense('2026-12-01', 'مشتريات_2', 400)],
   });
-  assert.equal(rollover.carry, 100);
-  assert.equal(rollover.availableToday, 200);
+  assert.equal(rollover.availableToday, 100);
+  assert.equal(rollover.remainingToday, 100);
   assert.equal(rollover.allSpentToday, 0);
 });
 
@@ -97,38 +96,37 @@ test('a new month starts from zero: nothing carries across the month line', () =
     coreBudget: { مواصلات_1: 3100 },
     transactions: [expense('2026-12-30', 'مواصلات_1', 500), expense('2026-12-31', 'مواصلات_1', 500), expense('2027-01-01', 'مواصلات_1', 0)],
   });
-  assert.equal(rollover.carry, 100, 'only January 1 counts, December days never carry across');
-  assert.equal(rollover.availableToday, 200);
+  assert.equal(rollover.availableToday, 100, 'الشهر الجديد بيبدأ بحدّه اليومي هو، مش بحاجة من ديسمبر');
   assert.equal(rollover.monthDays, 31);
   const firstDay = calculateDailyRollover({
     monthKey: '2027-01', today: '2027-01-01', categories: CATEGORIES,
     coreBudget: { مواصلات_1: 3100 },
     transactions: [expense('2026-12-31', 'مواصلات_1', 500)],
   });
-  assert.equal(firstDay.carry, 0);
+  assert.equal(firstDay.availableToday, 100);
+  assert.equal(firstDay.remainingToday, 100);
 });
 
-test('the carry starts from the first day he recorded something in the month, not from the 1st', () => {
+test('the daily number is the same on the 24th as on the 1st: nothing is added up from earlier days', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-24', categories: CATEGORIES,
     coreBudget: { مواصلات_1: 2600 }, // 2600 على 31 يوم = 83.87 في اليوم
     transactions: [expense('2026-12-14', 'مواصلات_1', 7), expense('2026-12-24', 'مواصلات_1', 57)],
   });
-  assert.equal(rollover.carryStartDay, 14, '14 ديسمبر أول يوم فيه حركة، فمنه بدأ الترحيل');
-  assert.equal(rollover.carryStartDate, '2026-12-14');
   const allowance = 2600 / 31;
-  assert.ok(Math.abs(rollover.carry - (10 * allowance - 7)) < 1e-6, 'عشرة أيام من 14 لـ 23، ناقص اللي صرفه');
-  assert.ok(Math.abs(rollover.availableToday - (11 * allowance - 7)) < 1e-6);
-  assert.ok(Math.abs(rollover.remainingToday - (11 * allowance - 7 - 57)) < 1e-6);
+  assert.ok(Math.abs(rollover.dailyAllowance - allowance) < 1e-6);
+  assert.ok(Math.abs(rollover.availableToday - allowance) < 1e-6, 'المتاح النهارده = الحد اليومي، من غير أي ترحيل من ١٤ ديسمبر');
+  assert.equal(rollover.essentialSpentToday, 57);
+  assert.ok(Math.abs(rollover.remainingToday - (allowance - 57)) < 1e-6);
 });
 
-test('a month with no records yet has nothing to carry over', () => {
+test('a month with no records yet shows the plain daily allowance', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: { مواصلات_1: 3100 },
   });
-  assert.equal(rollover.carryStartDay, 5, 'لسه مفيش حركة، فمفيش أيام تتحسب');
-  assert.equal(rollover.carry, 0);
+  assert.equal(rollover.essentialSpentToday, 0);
   assert.equal(rollover.availableToday, rollover.dailyAllowance);
+  assert.equal(rollover.remainingToday, rollover.dailyAllowance);
 });
 
 test('the budget rows sent to the sheet keep every allocation when they come back', () => {
@@ -140,12 +138,12 @@ test('the budget rows sent to the sheet keep every allocation when they come bac
   assert.deepEqual(getCoreBudgetMap({ coreBudget, budget: rows, categories: CATEGORIES }), values, 'الرجوع من الشيت مبيغيّرش أي مخصص');
 });
 
-test('the first day of the month has no carry at all', () => {
+test('the first day of the month is the plain allowance too', () => {
   const rollover = calculateDailyRollover({
     monthKey: '2026-12', today: '2026-12-01', categories: CATEGORIES, coreBudget: { مواصلات_1: 3100 },
   });
-  assert.equal(rollover.carry, 0);
   assert.equal(rollover.availableToday, 100);
+  assert.equal(rollover.remainingToday, 100);
 });
 
 test('an unspent week raises the next week\'s cap, and its daily share follows the days left', () => {
@@ -200,7 +198,7 @@ test('the month total of allowances still equals the essential allocations', () 
     transactions: [expense('2026-12-10', 'مواصلات_1', 200)],
   });
   assert.ok(Math.abs(rollover.dailyAllowance * rollover.monthDays - 1800) < 1e-6);
-  const allowance = 1800 / 31;
-  // الترحيل بيبدأ من 10 ديسمبر (أول حركة)، فبيحسب 10 → 30 ناقص اللي صرفه، زايد allowance النهارده.
-  assert.ok(Math.abs(rollover.availableToday - (22 * allowance - 200)) < 1e-6, 'allowance from his first day minus what was spent');
+  // النهارده 31، فمفيش صرف أساسي النهارده، والمتاح هو الحد اليومي زي ما هو مهما كان اللي اتصرف قبله.
+  assert.ok(Math.abs(rollover.availableToday - 1800 / 31) < 1e-6, 'the plain daily allowance, nothing carried from the 10th');
+  assert.equal(rollover.essentialSpentToday, 0);
 });
