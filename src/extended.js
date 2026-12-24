@@ -2,6 +2,7 @@ import {
   calculateWeeklyRollover,
   calculateWealth,
   categoryMonthSpent,
+  categoryPickerChoices,
   currentMonthKey,
   daysInMonth,
   describeCategoryCap,
@@ -13,9 +14,8 @@ import {
   getTransactionCategoryKey,
   planRecurringDue,
   normalizeUsdRate,
-  orderCategoryChoices,
   toEGP,
-} from './finance.js?v=20261224x';
+} from './finance.js?v=20261224y';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -100,17 +100,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function categoryOptions(selected = '') {
-    const categories = categoryList();
-    const known = new Map(categories.map(category => [String(category.key), `${category.icon || '🧾'} ${category.name}`]));
-    for (const tx of list(state().transactions)) {
-      const raw = getTransactionCategoryKey(tx, '');
-      if (raw && !known.has(raw)) known.set(raw, `${tx.icon || '🧾'} ${tx.cat || tx.category || raw}`);
-    }
-    if (selected && !known.has(String(selected))) known.set(String(selected), String(selected));
-    if (!known.has('other')) known.set('other', '🧾 أخرى');
-    // «أخرى» is always the last option, so anything outside his categories is one scroll away.
-    const entries = orderCategoryChoices([...known].map(([key, label]) => ({ key, label })));
-    return entries.map(({ key, label }) => `<option value="${escapeHTML(key)}">${escapeHTML(label)}</option>`).join('');
+    return categoryPickerChoices({ categories: state().categories, current: selected })
+      .map(entry => `<option value="${escapeHTML(entry.key)}"${entry.hidden ? ' hidden' : ''}>${escapeHTML(entry.label)}</option>`)
+      .join('');
   }
 
   function walletOptions(selected = '', { blank = true } = {}) {

@@ -163,21 +163,28 @@ export function getTransactionCategoryKey(transaction, fallback = 'transport') {
 }
 
 /**
- * The order of a category picker: his own categories as they come, then any category an older
- * transaction still carries, and «أخرى» (key `other`) last — so a one-off purchase is always the
- * option at the bottom of the list, never buried in the middle.
+ * The options of a category picker: his own categories in their order, and «أخرى» (key `other`)
+ * always last, so anything outside his categories is the option at the bottom of the list.
+ * A transaction from a category he deleted already reports under «أخرى», so it never adds a second
+ * «أخرى» row; when one is the current value it comes back as a hidden option that keeps its own key.
  */
-export function orderCategoryChoices(entries = []) {
-  const ordered = [];
-  let fallback = null;
-  for (const entry of Array.isArray(entries) ? entries : []) {
-    const key = String(entry?.key ?? '');
-    if (!key) continue;
-    if (key === 'other') { fallback = { ...entry, key }; continue; }
-    ordered.push({ ...entry, key });
+export function categoryPickerChoices({ categories = [], current = '', otherLabel = '🧾 أخرى' } = {}) {
+  const choices = new Map();
+  for (const category of getCategories(categories)) choices.set(String(category.key), `${category.icon || '🧾'} ${category.name}`);
+  for (const category of Array.isArray(categories) ? categories : []) {
+    if (category?.hidden || !category?.key || !category?.name) continue;
+    choices.set(String(category.key), `${category.icon || '🧾'} ${category.name}`);
   }
-  if (fallback) ordered.push(fallback);
-  return ordered;
+  if (!choices.has('other')) choices.set('other', otherLabel);
+  const entries = [];
+  let fallback = null;
+  for (const [key, label] of choices) {
+    if (key === 'other') { fallback = { key, label }; continue; }
+    entries.push({ key, label });
+  }
+  if (fallback) entries.push(fallback);
+  if (current && !choices.has(String(current))) entries.push({ key: String(current), label: otherLabel, hidden: true });
+  return entries;
 }
 
 export function getEssentialCategories(categories = []) {
