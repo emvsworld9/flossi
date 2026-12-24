@@ -32,10 +32,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224ze';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224ze';
-import { mountExtendedFeatures } from './extended.js?v=20261224ze';
-import { mountDatePickers } from './datepicker.js?v=20261224ze';
+} from './finance.js?v=20261224zf';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zf';
+import { mountExtendedFeatures } from './extended.js?v=20261224zf';
+import { mountDatePickers } from './datepicker.js?v=20261224zf';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -222,18 +222,11 @@ function injectIcons(root = document) {
   });
 }
 
-function getMonthlyPlan(monthKey = currentMonthKey()) {
-  if (Object.prototype.hasOwnProperty.call(state.monthlyPlans || {}, monthKey)) return state.monthlyPlans[monthKey];
-  const profilePlans = state.profile?.monthlyExpensePlans || {};
-  return Object.prototype.hasOwnProperty.call(profilePlans, monthKey) ? profilePlans[monthKey] : null;
-}
-
 function monthMetrics(monthKey = currentMonthKey()) {
   return calculateMonthMetrics({
     transactions: state.transactions,
     monthKey,
     today: getCairoDate(),
-    expectedMonthly: getMonthlyPlan(monthKey),
     coreBudget: state.coreBudget,
     budget: state.budget,
     categories: state.categories,
@@ -434,13 +427,11 @@ function renderDashboard() {
   const month = currentMonthKey();
   const today = getCairoDate();
   const metric = monthMetrics(month);
-  const monthPlan = getMonthlyPlan(month);
   byId('todayLabel').textContent = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${today}T12:00:00Z`));
   byId('heroDate').textContent = formatDate(today);
   const name = String(state.profile?.name || '').trim();
   byId('welcomeTitle').textContent = name ? `أهلاً ${name}، دي صورتك النهارده` : 'أهلاً بيك في فلوسي';
   byId('dashboardMonth').textContent = formatMonth(month);
-  if (document.activeElement !== byId('monthlyPlanInput')) byId('monthlyPlanInput').value = monthPlan ?? '';
 
   const rollover = dailyRollover(month);
   const todayWeek = weeklyRollover(month).current;
@@ -482,14 +473,15 @@ function renderDashboard() {
   const remaining = byId('monthlyRemaining');
   remaining.textContent = metric.hasExpectedMonthly ? money(metric.monthlyRemaining) : '—';
   remaining.classList.toggle('is-negative', metric.hasExpectedMonthly && metric.monthlyRemaining < 0);
-  byId('monthlyRemainingCaption').textContent = !metric.hasExpectedMonthly ? 'اكتب المتوقع للشهر' : metric.monthlyRemaining < 0 ? 'التجاوز عن خطتك' : 'المتبقي من خطتك';
+  byId('monthlyRemainingCaption').textContent = !metric.hasExpectedMonthly ? 'حدد سقوف فئاتك' : metric.monthlyRemaining < 0 ? 'التجاوز عن خطتك' : 'المتبقي من خطتك';
+  byId('monthlyPlanTotal').textContent = metric.hasExpectedMonthly ? money(metric.expectedMonthly) : '—';
   byId('monthSpent').textContent = money(metric.expenses);
   const monthBar = byId('monthProgress');
   const monthRatio = metric.hasExpectedMonthly ? (metric.expectedMonthly > 0 ? metric.expenses / metric.expectedMonthly : metric.expenses > 0 ? 1 : 0) : 0;
   monthBar.style.width = `${Math.max(monthRatio > 0 ? 2 : 0, Math.min(100, monthRatio * 100))}%`;
   monthBar.style.background = metric.monthlyRemaining < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
   if (!metric.hasExpectedMonthly) {
-    byId('monthForecast').textContent = 'اكتب خطتك الشهرية عشان تتابع المتبقي والتوقع.';
+    byId('monthForecast').textContent = 'حدد سقوف فئاتك من صفحة الميزانية عشان تتابع المتبقي والتوقع.';
   } else if (metric.projectedMonthExpenses > metric.expectedMonthly) {
     byId('monthForecast').textContent = `على إيقاع الصرف الحالي، المتوقع ${money(metric.projectedMonthExpenses)} — أعلى من الخطة.`;
   } else {
@@ -520,7 +512,12 @@ function renderTodayExpectation() {
   });
   const input = byId('todayExpectInput');
   if (input && document.activeElement !== input) input.value = summary.hasExpectation ? String(summary.expected) : '';
-  byId('todayExpectTag').textContent = formatDate(today);
+  const tag = formatDate(today);
+  byId('todayExpectTag').textContent = tag;
+  const budgetTag = byId('budgetTodayExpectTag');
+  if (budgetTag) budgetTag.textContent = tag;
+  const budgetValue = byId('budgetTodayExpectValue');
+  if (budgetValue) budgetValue.textContent = summary.hasExpectation ? money(summary.expected) : 'مش محدد';
   byId('todayExpectValue').textContent = summary.hasExpectation ? money(summary.expected) : 'مش محدد';
   byId('todaySpentValue').textContent = money(summary.spent);
   const diff = byId('todayDiffValue');
@@ -660,8 +657,7 @@ function renderBudget() {
   byId('allBudgetTotal').textContent = money(totalBudgetedCaps(values));
   byId('budgetDailyPreview').textContent = total > 0 ? money(rollover.dailyAllowance) : '—';
   byId('budgetMonthLabel').textContent = formatMonth(month);
-  const planInput = byId('budgetMonthlyPlanInput');
-  if (document.activeElement !== planInput) planInput.value = getMonthlyPlan(month) ?? '';
+  byId('budgetMonthlyPlan').textContent = metric.hasExpectedMonthly ? money(metric.expectedMonthly) : '—';
   const hasPlan = metric.hasExpectedMonthly;
   byId('budgetMonthlyRemaining').textContent = hasPlan ? money(metric.monthlyRemaining) : '—';
   byId('budgetMonthlyRemaining').classList.toggle('is-negative', hasPlan && metric.monthlyRemaining < 0);
@@ -677,6 +673,7 @@ function renderBudget() {
   todayRatio.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
   todayRatio.style.background = rollover.remainingToday < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
   renderBudgetSpending(month, spent, values);
+  renderTodayExpectation();
 }
 
 function renderBudgetSpending(month, spent, limits) {
@@ -739,7 +736,7 @@ function renderAnalytics() {
   byId('analysisDaysLeft').textContent = String(metric.daysRemaining);
   byId('analysisForecastNote').textContent = metric.hasExpectedMonthly
     ? `الخطة ${money(metric.expectedMonthly)} · المتوقع ${metric.projectedMonthExpenses > metric.expectedMonthly ? 'يتجاوزها' : 'داخلها'}`
-    : 'أدخل الخطة الشهرية لمقارنة أدق';
+    : 'حدد سقوف فئاتك لمقارنة أدق';
   byId('analysisMonthLabel').textContent = formatMonth(month);
   renderMonthWeekChart(byId('monthWeekChart'), month);
   renderCategoryBreakdown(byId('analysisCategories'), month, 8);
@@ -750,7 +747,7 @@ function renderAnalytics() {
     text.textContent = 'سجّل أول معاملة في الشهر عشان تشوف اتجاه مصاريفك بصورة أدق.';
   } else if (metric.hasExpectedMonthly && metric.monthlyRemaining < 0) {
     title.textContent = 'مصاريفك عدّت الخطة';
-    text.textContent = `التجاوز الحالي ${money(Math.abs(metric.monthlyRemaining))}. راجع أعلى فئة صرف وحدّث الخطة لو تغيرت أولوياتك.`;
+    text.textContent = `التجاوز الحالي ${money(Math.abs(metric.monthlyRemaining))}. راجع أعلى فئة صرف وعدّل سقوف فئاتك لو أولوياتك اتغيرت.`;
   } else if (metric.hasExpectedMonthly && metric.projectedMonthExpenses > metric.expectedMonthly) {
     title.textContent = 'خفّف الإيقاع شوية';
     text.textContent = `لو استمر الصرف بنفس المعدل، ممكن توصل إلى ${money(metric.projectedMonthExpenses)} قبل نهاية الشهر.`;
@@ -1331,20 +1328,6 @@ function saveTodayExpectation() {
   commitChanges(value > 0 ? 'اتحفظ متوقع النهارده.' : 'اتشال متوقع النهارده.');
 }
 
-function saveMonthlyPlan(inputId = 'monthlyPlanInput') {
-  const raw = byId(inputId).value.trim();
-  const month = currentMonthKey();
-  if (raw === '') {
-    delete state.monthlyPlans[month];
-  } else {
-    const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0) { toast('اكتب مبلغاً صحيحاً موجباً أو صفراً.', 'error'); return; }
-    state.monthlyPlans[month] = value;
-  }
-  state.profile.monthlyExpensePlans = { ...state.monthlyPlans };
-  commitChanges(raw === '' ? 'تم مسح الخطة الشهرية.' : 'تم حفظ توقعات الشهر.');
-}
-
 function saveCoreBudget() {
   const next = {};
   for (const field of document.querySelectorAll('[data-budget-key]')) {
@@ -1642,8 +1625,6 @@ function initEvents() {
     const field = byId(id);
     if (field) field.addEventListener(id === 'txAmount' ? 'input' : 'change', renderTxCapWarning);
   }
-  byId('saveMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('monthlyPlanInput'));
-  byId('saveBudgetMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('budgetMonthlyPlanInput'));
   const saveTodayExpectBtn = byId('saveTodayExpectBtn');
   if (saveTodayExpectBtn) saveTodayExpectBtn.addEventListener('click', saveTodayExpectation);
   const todayExpectInput = byId('todayExpectInput');

@@ -38,7 +38,7 @@ test('من غير متوقع، الرقم مش بيتخترع والصرف ال�
   assert.equal(summary.expected, 0);
   assert.equal(summary.spent, 40);
   assert.equal(summary.remaining, -40);
-  assert.match(dailyExpectationCopy(summary), /اكتب متوقع صرفك النهارده/);
+  assert.match(dailyExpectationCopy(summary), /حدد متوقع صرفك النهارده من صفحة الميزانية/);
 });
 
 test('متوقع يوم تاني مش بيأثر على النهارده، والصفر معناه مفيش متوقع', () => {
@@ -55,9 +55,20 @@ test('الجملة بتقول فاضل كام، وبتقول الزيادة لم
   assert.match(dailyExpectationCopy(over, value => `${Math.round(value)}ج`), /عدّيت متوقعك النهارده بـ 60ج/);
 });
 
-test('خانة متوقع النهارده موجودة في الداشبورد وجنبها الأرقام', () => {
-  for (const id of ['todayExpectInput', 'saveTodayExpectBtn', 'todayExpectValue', 'todaySpentValue', 'todayDiffValue', 'todayExpectProgress', 'todayExpectCopy']) {
-    assert.equal(html.includes(`id="${id}"`), true, `العنصر ${id} لازم يكون في الصفحة`);
+test('خانة متوقع النهارده في صفحة الميزانية، والمقارنة في الداشبورد', () => {
+  const budgetStart = html.indexOf('id="page-budget"');
+  const budgetEnd = html.indexOf('</section>', budgetStart);
+  const budgetPage = html.slice(budgetStart, budgetEnd);
+  assert.equal(budgetPage.includes('id="todayExpectInput"'), true, 'الخانة اتقالت لصفحة الميزانية');
+  assert.equal(budgetPage.includes('id="saveTodayExpectBtn"'), true, 'وزرار الحفظ معاها');
+  assert.equal(budgetPage.includes('id="budgetTodayExpectValue"'), true, 'والصفحة بتوري المحفوظ');
+  const cardStart = html.indexOf('<article class="panel today-expect">');
+  const cardEnd = html.indexOf('</article>', cardStart);
+  const card = html.slice(cardStart, cardEnd);
+  assert.ok(cardStart > -1 && cardEnd > cardStart, 'كارت تحليل اليوم فضل في الداشبورد');
+  assert.equal(card.includes('id="todayExpectInput"'), false, 'مفيش خانة كتابة جوه كارت الداشبورد');
+  for (const id of ['todayExpectValue', 'todaySpentValue', 'todayDiffValue', 'todayExpectProgress', 'todayExpectCopy']) {
+    assert.equal(card.includes(`id="${id}"`), true, `العنصر ${id} لازم يكون في كارت الداشبورد`);
   }
   assert.match(html, /id="todayExpectInput" type="number"[^>]*inputmode="decimal"/, 'الخانة أرقام على الموبايل');
   assert.equal(css.includes('.today-expect-facts'), true, 'التحليل ليه ستايل زي باقي الكروت');

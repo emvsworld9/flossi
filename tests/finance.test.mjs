@@ -19,13 +19,12 @@ const HIS_CATEGORIES = [
   { key: 'food', name: 'اكل', essential: false },
 ];
 
-test('daily allowance uses only the essential categories he set, not the monthly expected plan', () => {
+test('daily allowance uses only the essential categories he set, while the month plan is every cap summed', () => {
   const metrics = calculateMonthMetrics({
     monthKey: '2025-03',
     today: '2025-03-05',
-    expectedMonthly: 90000,
     categories: HIS_CATEGORIES,
-    coreBudget: { transport: 3000, gym: 1500, barber: 0, medicine: 0, credit: 0 },
+    coreBudget: { transport: 3000, gym: 1500, barber: 0, medicine: 0, credit: 0, food: 2000 },
     transactions: [
       { type: 'expense', cat: 'transport', amount: 100, currency: 'EGP', date: '2025-03-05' },
       { type: 'expense', cat: 'gym', amount: 25, currency: 'EGP', date: '2025-03-05' },
@@ -37,7 +36,8 @@ test('daily allowance uses only the essential categories he set, not the monthly
   assert.equal(metrics.coreTodaySpent, 125);
   assert.equal(metrics.dailyRemaining, (4500 / 31) - 125);
   assert.equal(metrics.expenses, 725, 'all expenses still count against the monthly plan');
-  assert.equal(metrics.monthlyRemaining, 90000 - 725);
+  assert.equal(metrics.monthlyExpected, 6500, 'خطة الشهر = مجموع سقوف فئاته، الأساسية وغير الأساسية');
+  assert.equal(metrics.monthlyRemaining, 6500 - 725);
 });
 
 test('daily remaining can go below zero when essential spending exceeds its daily limit', () => {
@@ -114,12 +114,25 @@ test('USD transaction values convert to EGP when calculating monthly totals', ()
   assert.equal(metrics.savings, 400);
 });
 
-test('a saved zero monthly plan is distinct from a missing plan', () => {
-  const empty = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-01' });
-  const zero = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-01', expectedMonthly: 0 });
-  assert.equal(empty.hasExpectedMonthly, false);
-  assert.equal(zero.hasExpectedMonthly, true);
-  assert.equal(zero.monthlyRemaining, 0);
+test('خطة الشهر بتتكوّن من مجموع سقوف فئاته، ومن غير سقوف مفيش خطة', () => {
+  const none = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-01', categories: HIS_CATEGORIES, coreBudget: {} });
+  assert.equal(none.monthlyExpected, 0);
+  assert.equal(none.hasExpectedMonthly, false);
+  assert.equal(none.expectedMonthly, null);
+  assert.equal(none.monthlyRemaining, null);
+  assert.equal(none.monthProgress, 0);
+  const withCaps = calculateMonthMetrics({
+    monthKey: '2025-06', today: '2025-06-10', categories: HIS_CATEGORIES,
+    coreBudget: { transport: 1400, gym: 400, food: 900 },
+    transactions: [{ type: 'expense', cat: 'food', amount: 150, currency: 'EGP', date: '2025-06-03' }],
+  });
+  assert.equal(withCaps.monthlyExpected, 2700, 'فئة غير أساسية ليها سقف داخلة في خطة الشهر');
+  assert.equal(withCaps.hasExpectedMonthly, true);
+  assert.equal(withCaps.monthlyRemaining, 2550);
+  assert.equal(withCaps.monthProgress, 150 / 2700);
+  // تغيير سقف فئة بيغيّر الخطة على طول، مفيش رقم قديم بيفضل معلّق
+  const raised = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-10', categories: HIS_CATEGORIES, coreBudget: { transport: 1400, gym: 400, food: 1900 } });
+  assert.equal(raised.monthlyExpected, 3700);
 });
 
 test('custom essential categories are included in daily allowance, while discretionary ones are not', () => {

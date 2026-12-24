@@ -20,7 +20,7 @@
 - تطبيق static من HTML/CSS/JavaScript عادي، بلا framework أو CDN أو فونت أو مكتبات رسوم خارجية. المسارات النسبية تحافظ على العمل في GitHub Pages على النطاق الجذري وداخل subpath.
 - `index.html` هي نقطة الدخول؛ `styles.css` للتصميم؛ `src/finance.js` للحسابات النقية والتواريخ وتصنيف الفئات والقيم المالية؛ `src/app.js` لربط الصفحات والحالة؛ `src/sync-queue.js` لطابور المزامنة الدائم.
 - يستمر مفتاح `localStorage` `floosi_v3` ونموذج المعاملات القديم. تندمج الفئات الثابتة القديمة والفئات المخصصة من دون تغيير مفاتيح المعاملات التاريخية. تصنيف `essential` للفئة يحدد فقط دخول مخصصها الشهري في معادلة اليوم.
-- تحفظ مخصصات الفئات في `coreBudget`، وخطة الشهر في `monthlyPlans` مع نسخة متوافقة في `profile.monthlyExpensePlans`، وخطط الأسابيع في `weeklyBudgets` بصيغة `start/end/limit/spent` المعروفة لدى النسخة القديمة.
+- تحفظ مخصصات الفئات في `coreBudget`، وخطة الشهر تُحسب من مجموع هذه السقوف (`totalBudgetedCaps` على خريطة المخصصات) بدل رقم يدوي؛ تبقى `monthlyPlans` و`profile.monthlyExpensePlans` في البيانات للتوافق مع النسخ القديمة فقط، وخطط الأسابيع في `weeklyBudgets` بصيغة `start/end/limit/spent` المعروفة لدى النسخة القديمة.
 - يحسب صافي الثروة في وحدة الحسابات من المحافظ المحوّلة إلى EGP والاستثمارات الحالية والمبالغ المقرضة ناقص الديون المستحقة؛ لا تُجمع القيم المخمّنة أو غير المتاحة.
 - قبل الشبكة يحفظ العميل snapshot كاملاً في outbox. يرسل طلباً واحداً في الوقت نفسه، ويدمج التعديلات أثناءه، ولا يمسح outbox إلا بعد تأكيد `clientId` و`revision` و`requestId` من `action=getdata`. `sendBeacon` محاولة إضافية فقط.
 - نسخة Apps Script تستخدم `LockService` لتسلسل الكتابة إلى الشيت وPropertiesService، وmap revisions لكل `clientId` لمعالجة التكرار والطلبات الأقدم، وتعيد `savedAt` و`requestId` وmetadata المزامنة. تبقى الدوال القديمة لكتابة Sheets كاملة.

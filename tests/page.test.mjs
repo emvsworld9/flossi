@@ -119,3 +119,22 @@ test('الإجمالي الكلي sits directly under إجمالي الأساس�
   assert.equal(footer.indexOf('id="budgetDailyPreview"') > grand, true, 'the daily limit stays beside them');
   assert.match(app, /byId\('allBudgetTotal'\)\.textContent = money\(totalBudgetedCaps\(values\)\)/, 'the grand total is the sum of every cap');
 });
+
+test('خطة الشهر بقت مجموع سقوف الفئات، ومفيش خانة متوقع شهري في أي صفحة', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const finance = readFileSync(new URL('../src/finance.js', import.meta.url), 'utf8');
+  for (const id of ['monthlyPlanInput', 'saveMonthlyPlanBtn', 'budgetMonthlyPlanInput', 'saveBudgetMonthlyPlanBtn']) {
+    assert.equal(html.includes(`id="${id}"`), false, `${id} اتشالت من الصفحة`);
+  }
+  assert.equal(app.includes('saveMonthlyPlan'), false, 'ومفيش دالة بتحفظ خطة مكتوبة');
+  const heroStart = html.indexOf('<article class="monthly-hero">');
+  const heroEnd = html.indexOf('</article>', heroStart);
+  const hero = html.slice(heroStart, heroEnd);
+  assert.ok(heroStart > -1 && heroEnd > heroStart, 'كارت خطة الشهر فضل في الداشبورد');
+  assert.equal(hero.includes('<input'), false, 'ومفيش خانة كتابة جواه');
+  assert.equal(hero.includes('id="monthlyPlanTotal"'), true, 'وبيوري الخطة المحسوبة');
+  assert.match(finance, /const monthlyExpected = totalBudgetedCaps\(budgetMap\)/, 'الخطة = مجموع سقوف فئاته');
+  assert.match(finance, /hasExpectedMonthly = monthlyExpected > 0/, 'ومن غير سقوف مفيش خطة');
+  const budgetPanel = html.slice(html.indexOf('id="budgetMonthlyPlan"'), html.indexOf('id="budgetMonthlyRemaining"'));
+  assert.equal(budgetPanel.includes('<input'), false, 'صفحة الميزانية بتعرض الخطة المحسوبة من غير خانة');
+});

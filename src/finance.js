@@ -290,7 +290,7 @@ export function totalBudgetedCaps(budgetMap = {}) {
 function transactionAmount(transaction, rates) { return toEGP(transaction?.amount, transaction?.currency, rates); }
 
 export function calculateMonthMetrics({
-  transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), expectedMonthly = null,
+  transactions = [], monthKey = currentMonthKey(), today = getCairoDate(),
   coreBudget = {}, budget = [], categories = [], rates = {},
 } = {}) {
   const monthDays = daysInMonth(monthKey);
@@ -299,10 +299,12 @@ export function calculateMonthMetrics({
   const income = monthTransactions.filter(tx => tx.type === 'income');
   const expenseTotal = expenses.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const incomeTotal = income.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
-  const planValue = Number(expectedMonthly);
-  const hasExpectedMonthly = expectedMonthly !== null && expectedMonthly !== undefined && expectedMonthly !== '' && Number.isFinite(planValue);
-  const monthlyRemaining = hasExpectedMonthly ? planValue - expenseTotal : null;
   const budgetMap = getCoreBudgetMap({ coreBudget, budget, categories });
+  // خطة الشهر = مجموع سقوف فئاته، الأساسية وغير الأساسية. مفيش رقم بيتكتب بإيده،
+  // عشان الخطة ما تتعارضش أبداً مع السقوف اللي هو محدّدها بنفسه.
+  const monthlyExpected = totalBudgetedCaps(budgetMap);
+  const hasExpectedMonthly = monthlyExpected > 0;
+  const monthlyRemaining = hasExpectedMonthly ? monthlyExpected - expenseTotal : null;
   const essentialKeys = new Set(getEssentialCategories(categories).map(category => category.key));
   const coreMonthlyTotal = Object.entries(budgetMap).reduce((sum, [key, amount]) => sum + (essentialKeys.has(key) ? Number(amount) || 0 : 0), 0);
   const dailyLimit = coreMonthlyTotal / monthDays;
@@ -314,8 +316,8 @@ export function calculateMonthMetrics({
   return {
     monthKey, monthDays, elapsedDays, daysRemaining: Math.max(0, monthDays - elapsedDays), income: incomeTotal,
     expenses: expenseTotal, savings, savingRate: incomeTotal > 0 ? (savings / incomeTotal) * 100 : 0,
-    hasExpectedMonthly, expectedMonthly: hasExpectedMonthly ? planValue : null, monthlyRemaining,
-    monthProgress: hasExpectedMonthly && planValue > 0 ? Math.min(1, expenseTotal / planValue) : 0,
+    hasExpectedMonthly, expectedMonthly: hasExpectedMonthly ? monthlyExpected : null, monthlyExpected, monthlyRemaining,
+    monthProgress: hasExpectedMonthly ? Math.min(1, expenseTotal / monthlyExpected) : 0,
     projectedMonthExpenses, budgetMap, essentialKeys: [...essentialKeys], coreMonthlyTotal,
     hasDailyBudget: coreMonthlyTotal > 0, dailyLimit, coreTodaySpent, dailyRemaining: dailyLimit - coreTodaySpent,
     todayProgress: dailyLimit > 0 ? coreTodaySpent / dailyLimit : 0,
@@ -520,7 +522,7 @@ export function dailyExpectationSummary({ transactions = [], expectations = {}, 
 
 /** جملة تحليل اليوم: نفس الأرقام اللي فوق في كلمات. */
 export function dailyExpectationCopy(summary = {}, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
-  if (!summary?.hasExpectation) return 'اكتب متوقع صرفك النهارده عشان تشوف إنت ماشي إزاي قبل ما اليوم يخلص.';
+  if (!summary?.hasExpectation) return 'حدد متوقع صرفك النهارده من صفحة الميزانية عشان تشوف إنت ماشي إزاي قبل ما اليوم يخلص.';
   const remaining = Number(summary.remaining) || 0;
   if (remaining < 0) return `عدّيت متوقعك النهارده بـ ${formatMoney(Math.abs(remaining))}.`;
   return `فاضل ${formatMoney(remaining)} من متوقعك النهارده.`;
