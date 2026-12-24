@@ -148,6 +148,17 @@ test('net worth includes EGP-converted wallets and investments, receivables, les
   assert.equal(wealth.netWorth, 12100);
 });
 
+test('the dashboard wallet figure adds up EGP wallets only, with no USD conversion', () => {
+  const wealth = calculateWealth({
+    rates: { USD: 50 },
+    wallets: [{ balance: 61, currency: 'EGP' }, { balance: 13220, currency: 'EGP' }, { balance: 39 }, { balance: 1101.81, currency: 'USD' }],
+  });
+  assert.equal(wealth.egpWalletAssets, 13320, 'a wallet with no currency counts as EGP');
+  assert.equal(wealth.egpWalletCount, 3);
+  assert.equal(wealth.otherWalletCount, 1);
+  assert.equal(wealth.walletAssets, 68410.5, 'the converted figure keeps its old meaning for everything else');
+});
+
 test('the USD rate is whatever the user saved, and a blank or zero rate can never zero out amounts', () => {
   assert.equal(normalizeUsdRate('52.3'), 52.3);
   assert.equal(normalizeUsdRate(' 50 '), 50);

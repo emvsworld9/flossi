@@ -232,10 +232,17 @@ export function calculateWeeklyBudgets({ transactions = [], weeklyBudgets = [], 
 export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, investments = [], rates = {} } = {}) {
   const owe = Array.isArray(debts) ? debts.filter(debt => debt.dir === 'owe') : (debts?.owe || []);
   const lent = Array.isArray(debts) ? debts.filter(debt => debt.dir !== 'owe') : (debts?.lent || []);
-  const walletAssets = (Array.isArray(wallets) ? wallets : []).reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, rates), 0);
+  const walletList = Array.isArray(wallets) ? wallets : [];
+  const walletAssets = walletList.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, rates), 0);
+  // محافظ الجنيه بس: جمع مباشر من غير أي تحويل، عشان كارت الداشبورد يعرض فلوسه المصري بالظبط.
+  const egpWallets = walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
+  const egpWalletAssets = egpWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
   const investmentAssets = (Array.isArray(investments) ? investments : []).reduce((sum, investment) => sum + toEGP(investment.value, investment.currency, rates), 0);
   const receivables = lent.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
   const liabilities = owe.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
   const totalAssets = walletAssets + investmentAssets + receivables;
-  return { walletAssets, investmentAssets, receivables, liabilities, totalAssets, netWorth: totalAssets - liabilities };
+  return {
+    walletAssets, egpWalletAssets, egpWalletCount: egpWallets.length, otherWalletCount: walletList.length - egpWallets.length,
+    investmentAssets, receivables, liabilities, totalAssets, netWorth: totalAssets - liabilities,
+  };
 }

@@ -236,13 +236,16 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     return calculateWealth({ wallets: state().wallets, debts: state().debts, investments: state().investments, rates: state().rates });
   }
 
-  function wealthMarkup({ compact = false } = {}) {
+  function wealthMarkup({ compact = false, egpWalletsOnly = false } = {}) {
     const wealth = currentWealth();
-    // إجمالي الأصول = السيولة في المحافظ + الاستثمارات + المستحقات، فطول ما التانيين صفر الرقمين بيبقوا واحد.
-    // بنعرض كارت واحد بالإجمالي، والسيولة بتظهر كسطر صغير جواه بس لما تختلف عنه.
+    // كارت الداشبورد = مجموع المحافظ بالجنيه بس، من غير ما يتحسب أو يتحول أي دولار.
+    // باقي الكروت (الاستثمارات، المستحقات، الديون، صافي الثروة) زي ما هي.
     const showsLiquidity = Math.abs(wealth.totalAssets - wealth.walletAssets) >= 0.01;
+    const assetsCard = egpWalletsOnly
+      ? ['مجموع المحافظ بالجنيه', wealth.egpWalletAssets, 'assets', wealth.otherWalletCount > 0 ? 'من غير محافظ الدولار' : '']
+      : ['إجمالي الأصول', wealth.totalAssets, 'assets', showsLiquidity ? `السيولة في المحافظ ${money(wealth.walletAssets)}` : ''];
     const cards = [
-      ['إجمالي الأصول', wealth.totalAssets, 'assets', showsLiquidity ? `السيولة في المحافظ ${money(wealth.walletAssets)}` : ''],
+      assetsCard,
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
       ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
       ['ديون عليّ', wealth.liabilities, 'liability', ''],
@@ -681,7 +684,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function renderDashboardWealth() {
-    const target = $('dashboardWealth'); if (target) target.innerHTML = wealthMarkup({ compact: true });
+    const target = $('dashboardWealth'); if (target) target.innerHTML = wealthMarkup({ compact: true, egpWalletsOnly: true });
   }
 
   function renderAll() {
