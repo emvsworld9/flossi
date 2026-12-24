@@ -28,10 +28,10 @@ import {
   resolveCoreCategory,
   totalBudgetedCaps,
   toEGP,
-} from './finance.js?v=20261224z3';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z3';
-import { mountExtendedFeatures } from './extended.js?v=20261224z3';
-import { mountDatePickers } from './datepicker.js?v=20261224z3';
+} from './finance.js?v=20261224z4';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z4';
+import { mountExtendedFeatures } from './extended.js?v=20261224z4';
+import { mountDatePickers } from './datepicker.js?v=20261224z4';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -428,9 +428,10 @@ function renderDashboard() {
   byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن ميزانية اليوم' : 'المتبقي من ميزانية اليوم';
   byId('dailyTotalSpent').textContent = money(rollover.allSpentToday);
   // النتيجة اليومية من صفحة الميزانية بقت جوه نفس الكارت: نفس الأرقام + سطر الأسبوع.
-  byId('dailyWeekLine').textContent = todayWeek && todayWeek.hasLimit
-    ? `سقف الأسبوع ${money(todayWeek.cap)}${todayWeek.hasCarry ? ` (منهم ${money(todayWeek.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(todayWeek.remaining)} · حصة اليوم ${money(todayWeek.dailyShare)}`
-    : 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.';
+  // السطر بيظهر بس لما يكون فيه سقف أسبوع، عشان الكارت مايبقاش فيه دعوة تروح لصفحة تانية.
+  const weekLine = byId('dailyWeekLine');
+  weekLine.hidden = !(todayWeek && todayWeek.hasLimit);
+  weekLine.textContent = weekLine.hidden ? '' : `سقف الأسبوع ${money(todayWeek.cap)}${todayWeek.hasCarry ? ` (منهم ${money(todayWeek.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(todayWeek.remaining)} · حصة اليوم ${money(todayWeek.dailyShare)}`;
   const dailyStatus = byId('dailyStatus');
   dailyStatus.className = 'status-pill';
   if (!rollover.hasDailyBudget) {

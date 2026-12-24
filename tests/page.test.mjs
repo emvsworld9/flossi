@@ -89,7 +89,8 @@ test('the dashboard card mixes ميزانية اليوم with the النتيجة
   for (const id of ['dailyRemaining', 'dailySpent', 'dailyLimit', 'dailyTotalSpent', 'dailyProgress']) {
     assert.equal(hero.includes(`id="${id}"`), true, `${id} stays in the merged card`);
   }
-  assert.match(app, /byId\('dailyWeekLine'\)\.textContent = todayWeek && todayWeek\.hasLimit/, 'the weekly line is fed from the same weekly rollover the budget page uses');
+  assert.match(app, /const weekLine = byId\('dailyWeekLine'\);/, 'the weekly line is fed from the same weekly rollover the budget page uses');
+  assert.match(app, /weekLine\.hidden = !\(todayWeek && todayWeek\.hasLimit\);/, 'no weekly cap means no weekly line, not a prompt to go elsewhere');
   assert.match(app, /const todayWeek = weeklyRollover\(month\)\.current;/, 'the dashboard reads the current week');
   assert.equal(html.includes('id="budgetDailyRemaining"'), true, 'the budget page keeps its own daily result');
 });
