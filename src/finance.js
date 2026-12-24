@@ -1,5 +1,8 @@
 export const LEGACY_STORAGE_KEY = 'floosi_v3';
 
+/** Editable in Settings; every USD→EGP conversion reads state.rates.USD. */
+export const DEFAULT_USD_RATE = 49.15;
+
 export const CORE_CATEGORIES = [
   { key: 'transport', label: 'المواصلات', icon: '🚌', color: '#70cdb8', aliases: ['مواصلات', 'مواصلات عامة', 'تنقل', 'بنزين', 'وقود', 'transport', 'transportation', 'commute', 'transit', 'fuel', 'taxi', 'uber'] },
   { key: 'gym', label: 'الجيم', icon: '🏋️', color: '#9b8af4', aliases: ['جيم', 'gym', 'fitness', 'fitness club'] },
@@ -12,7 +15,7 @@ export const DEFAULT_STATE = {
   profile: { name: '', currency: 'EGP', monthlyExpensePlans: {} },
   transactions: [], debts: { owe: [], lent: [] }, goals: [], investments: [], wallets: [],
   budget: [], coreBudget: {}, monthlyPlans: {}, categories: [], weeklyBudget: { limit: 0, startDate: '' },
-  weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: 49.15 },
+  weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: DEFAULT_USD_RATE },
   sheets: { url: '' }, recurring: [], shoppingList: [],
 };
 
@@ -40,14 +43,23 @@ export function resolveCoreCategory(value, categories = []) {
   const raw = String(value ?? '');
   const direct = matchCoreKey(raw);
   if (direct) return direct;
-  const category = (Array.isArray(categories) ? categories : []).find(item => String(item.key) === raw || normalizeText(item.name) === normalizeText(raw));
+  const category = (Array.isArray(categories) ? categories : []).filter(item => item && !item.hidden)
+    .find(item => String(item.key) === raw || normalizeText(item.name) === normalizeText(raw));
   return category ? (matchCoreKey(category.key) || matchCoreKey(category.name)) : '';
+}
+
+/** A deleted category keeps a tombstone record so its transactions stay identifiable. */
+export function isDeletedCategory(value, categories = []) {
+  const key = String(value ?? '');
+  if (!key) return false;
+  return (Array.isArray(categories) ? categories : []).some(item => item?.hidden && String(item?.key) === key);
 }
 
 /** Base categories are virtual for old accounts; custom records override their metadata/classification. */
 export function getCategories(categories = []) {
-  const saved = Array.isArray(categories) ? categories : [];
-  const result = CORE_CATEGORIES.map(base => {
+  const saved = (Array.isArray(categories) ? categories : []).filter(item => item && !item.hidden);
+  const deleted = new Set((Array.isArray(categories) ? categories : []).filter(item => item?.hidden).map(item => String(item.key)));
+  const result = CORE_CATEGORIES.filter(base => !deleted.has(base.key)).map(base => {
     const override = saved.find(item => String(item?.key) === base.key || normalizeText(item?.name) === normalizeText(base.label));
     return { ...base, ...(override || {}), key: base.key, name: override?.name || base.label, essential: override?.essential ?? true, isCore: true };
   });
@@ -97,20 +109,30 @@ export function daysInMonth(monthKey) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+/** Keeps a hand-typed rate usable: anything empty, zero, negative or non-numeric falls back. */
+export function normalizeUsdRate(value, fallback = DEFAULT_USD_RATE) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return fallback;
+  return Math.round(numeric * 10000) / 10000;
+}
+
 export function toEGP(amount, currency = 'EGP', rates = {}) {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return 0;
-  if (String(currency).toUpperCase() === 'USD') return numeric * (Number(rates?.USD) || 49.15);
+  if (String(currency).toUpperCase() === 'USD') return numeric * normalizeUsdRate(rates?.USD);
   return numeric;
 }
 
 function budgetAmount(row) { return Math.max(0, Number(row?.total ?? row?.limit ?? row?.amount ?? 0) || 0); }
 
+/** Transactions of a deleted category keep their data but report under «أخرى». */
 function categoryKey(value, categories = []) {
   const meta = getCategory(value, categories);
   if (meta) return meta.key;
   const raw = String(value ?? '');
-  return resolveCoreCategory(raw, categories) || raw;
+  if (isDeletedCategory(raw, categories)) return 'other';
+  const key = resolveCoreCategory(raw, categories) || raw;
+  return isDeletedCategory(key, categories) ? 'other' : key;
 }
 
 /** Keeps allocations for inactive/non-essential categories so changing their type never loses a cap. */
@@ -118,11 +140,14 @@ export function getCoreBudgetMap({ coreBudget = {}, budget = [], categories = []
   const result = Object.fromEntries(getCategories(categories).map(category => [category.key, 0]));
   for (const row of Array.isArray(budget) ? budget : []) {
     const raw = row?.catKey || row?.cat || row?.category;
+    if (isDeletedCategory(resolveCoreCategory(raw, categories) || String(raw ?? ''), categories)) continue;
     const key = categoryKey(raw, categories);
     if (key) result[key] = (Number(result[key]) || 0) + budgetAmount(row);
   }
   for (const [key, value] of Object.entries(coreBudget || {})) {
-    if (value !== undefined && value !== null && value !== '') result[key] = Math.max(0, Number(value) || 0);
+    if (value === undefined || value === null || value === '') continue;
+    if (isDeletedCategory(key, categories)) continue;
+    result[key] = Math.max(0, Number(value) || 0);
   }
   return result;
 }

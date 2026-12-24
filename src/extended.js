@@ -8,6 +8,7 @@ import {
   getCategory,
   getMonthWeekSlots,
   getTransactionCategoryKey,
+  normalizeUsdRate,
   toEGP,
 } from './finance.js';
 
@@ -87,7 +88,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   function converted(amount, fromCurrency, toCurrency) {
     const value = Number(amount) || 0;
     if (String(fromCurrency || 'EGP').toUpperCase() === String(toCurrency || 'EGP').toUpperCase()) return value;
-    const rate = Number(state().rates?.USD) || 49.15;
+    const rate = normalizeUsdRate(state().rates?.USD);
     if (String(fromCurrency).toUpperCase() === 'USD' && String(toCurrency).toUpperCase() === 'EGP') return value * rate;
     if (String(fromCurrency).toUpperCase() === 'EGP' && String(toCurrency).toUpperCase() === 'USD') return value / rate;
     return value;
@@ -252,7 +253,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const wallets = list(state().wallets);
     const total = wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state().rates), 0);
     const summary = $('walletSummary');
-    if (summary) summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(Number(state().rates?.USD) || 49.15))} / USD</strong></div>`;
+    if (summary) summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} / USD</strong></div>`;
     const container = $('walletList');
     if (!container) return;
     if (!wallets.length) { container.innerHTML = '<div class="empty-state">لسه مفيش محافظ. أضف حساب البنك أو الكاش عشان تبدأ تسجيل الحركة.</div>'; return; }
@@ -410,7 +411,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   function renderCategories() {
     const target = $('managedCategoryList'); if (!target) return;
     const categories = categoryList();
-    target.innerHTML = categories.map(category => `<div class="managed-category-row"><span class="category-color-dot" style="--category-color:${escapeHTML(category.color || '#7ce0b3')}">${escapeHTML(category.icon || '🧾')}</span><div class="managed-category-copy"><strong>${escapeHTML(category.name)}</strong><small>${category.essential ? 'أساسية — تدخل في حد اليوم' : 'ترفيهية / أخرى — لا تدخل في حد اليوم'}</small></div><label class="category-essential-inline"><input type="checkbox" data-action="toggle-category-essential" data-key="${escapeHTML(category.key)}"${category.essential ? ' checked' : ''}><span>أساسية</span></label><span class="row-actions"><button class="tx-action" type="button" data-action="edit-category" data-key="${escapeHTML(category.key)}" aria-label="تعديل الفئة">✎</button>${category.isCore ? '' : `<button class="tx-action danger" type="button" data-action="delete-category" data-key="${escapeHTML(category.key)}" aria-label="حذف الفئة">×</button>`}</span></div>`).join('');
+    target.innerHTML = categories.map(category => `<div class="managed-category-row"><span class="category-color-dot" style="--category-color:${escapeHTML(category.color || '#7ce0b3')}">${escapeHTML(category.icon || '🧾')}</span><div class="managed-category-copy"><strong>${escapeHTML(category.name)}</strong><small>${category.essential ? 'أساسية — تدخل في حد اليوم' : 'ترفيهية / أخرى — لا تدخل في حد اليوم'}</small></div><label class="category-essential-inline"><input type="checkbox" data-action="toggle-category-essential" data-key="${escapeHTML(category.key)}"${category.essential ? ' checked' : ''}><span>أساسية</span></label><span class="row-actions"><button class="tx-action" type="button" data-action="edit-category" data-key="${escapeHTML(category.key)}" aria-label="تعديل الفئة">✎</button><button class="tx-action danger" type="button" data-action="delete-category" data-key="${escapeHTML(category.key)}" aria-label="حذف الفئة">×</button></span></div>`).join('');
   }
 
   function openCategory(category = null) {
@@ -440,12 +441,19 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     commitChanges(essential ? 'الفئة بقت أساسية وتدخل في حد اليوم.' : 'الفئة بقت ترفيهية، ومخصصها محفوظ لو رجعتها أساسية.');
   }
 
+  /** Deleting any category keeps its transactions: they stay saved and show under «أخرى». */
   function deleteCategory(key) {
-    const category = categoryList().find(item => item.key === key);
-    if (!category || category.isCore) return;
-    if (!confirm(`حذف الفئة «${category.name}»؟ المعاملات القديمة هتفضل محفوظة.`)) return;
-    state().categories = list(state().categories).filter(item => String(item.key) !== String(key));
-    commitChanges('تم حذف الفئة مع الاحتفاظ بالحركات المرتبطة بها.');
+    const category = categoryList().find(item => item.key === String(key));
+    if (!category) return;
+    const related = list(state().transactions)
+      .filter(tx => getCategory(getTransactionCategoryKey(tx, ''), state().categories)?.key === String(key)).length;
+    const note = related ? ` ${related} حركة مرتبطة بيها هتفضل محفوظة وتظهر تحت «أخرى».` : '';
+    if (!confirm(`حذف الفئة «${category.name}»؟${note}`)) return;
+    const old = list(state().categories).find(item => String(item.key) === String(key));
+    const record = { ...(old || {}), key: String(key), name: old?.name || category.name, icon: old?.icon || category.icon, color: old?.color || category.color, essential: old?.essential ?? category.essential, hidden: true };
+    if (old) state().categories[state().categories.indexOf(old)] = record;
+    else state().categories.push(record);
+    commitChanges('تم حذف الفئة. الحركات المرتبطة بيها لسه محفوظة وبتظهر تحت «أخرى».');
   }
 
   function renderWeekly() {
@@ -647,7 +655,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function openWealth() {
     const wealth = currentWealth();
-    $('wealthDialogContent').innerHTML = `${wealthMarkup()}<div class="wealth-caveat">القيم بالدولار اتحولت بسعر ${escapeHTML(money(Number(state().rates?.USD) || 49.15))} لكل دولار. غيّر السعر من البيانات عند الحاجة؛ ده تقدير مش سعر سوق لحظي.</div>`;
+    $('wealthDialogContent').innerHTML = `${wealthMarkup()}<div class="wealth-caveat">القيم بالدولار اتحولت بسعر ${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} لكل دولار. غيّر السعر من صفحة الإعدادات عند الحاجة؛ ده تقدير مش سعر سوق لحظي.</div>`;
     show('wealthDialog');
   }
 

@@ -10,6 +10,8 @@ import {
   getCairoDate,
   getCoreBudgetMap,
   getTransactionCategoryKey,
+  isDeletedCategory,
+  normalizeUsdRate,
   resolveCoreCategory,
   toEGP,
 } from './finance.js';
@@ -100,7 +102,7 @@ function loadState() {
     debts: Array.isArray(saved.debts)
       ? { owe: saved.debts.filter(debt => debt.dir === 'owe').map(({ dir, ...rest }) => rest), lent: saved.debts.filter(debt => debt.dir !== 'owe').map(({ dir, ...rest }) => rest) }
       : saved.debts || { owe: [], lent: [] },
-    rates: { ...DEFAULT_STATE.rates, ...(saved.rates || {}) },
+    rates: { ...DEFAULT_STATE.rates, USD: normalizeUsdRate(saved.rates?.USD) },
     sheets: { ...DEFAULT_STATE.sheets, ...(saved.sheets || {}) },
     monthlyPlans: plans,
     coreBudget: getCoreBudgetMap({ coreBudget: saved.coreBudget || {}, budget: saved.budget || [], categories: saved.categories || [] }),
@@ -205,6 +207,7 @@ function currentCoreSpending(monthKey = currentMonthKey(), todayOnly = false) {
 }
 
 function getCategoryName(value) {
+  if (isDeletedCategory(value, state.categories)) return 'أخرى';
   const stored = getCategory(value, state.categories);
   if (stored) return stored.name;
   const key = resolveCoreCategory(value, state.categories);
@@ -214,6 +217,7 @@ function getCategoryName(value) {
 }
 
 function getCategoryIcon(value) {
+  if (isDeletedCategory(value, state.categories)) return '🧾';
   const stored = getCategory(value, state.categories);
   if (stored?.icon) return stored.icon;
   const key = resolveCoreCategory(value, state.categories);
@@ -226,18 +230,58 @@ function getPageFromUrl() {
   return PAGE_META[value] ? value : 'dashboard';
 }
 
+function setMoreMenuOpen(open) {
+  const menu = byId('mobileMoreMenu');
+  const toggle = byId('mobileMoreToggle');
+  if (!menu) return;
+  menu.hidden = !open;
+  menu.classList.toggle('is-open', open);
+  if (toggle) toggle.setAttribute('aria-expanded', String(open));
+}
+
+function moreMenuIsOpen() {
+  const menu = byId('mobileMoreMenu');
+  return Boolean(menu) && !menu.hidden;
+}
+
+/**
+ * «المزيد» sits in the fixed bottom bar, so the toggle is driven from pointerdown with a
+ * click fallback: on a phone the tap can arrive as touch only, and a handler delegated to
+ * the document also keeps working if the bar is ever re-rendered. Tapping anywhere outside
+ * the menu closes it again.
+ */
+function setupMoreMenu() {
+  const toggle = byId('mobileMoreToggle');
+  let handledByPointer = 0;
+  if (toggle) {
+    toggle.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      handledByPointer = Date.now();
+      setMoreMenuOpen(!moreMenuIsOpen());
+    });
+    toggle.addEventListener('click', () => {
+      if (Date.now() - handledByPointer < 800) return;
+      setMoreMenuOpen(!moreMenuIsOpen());
+    });
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!moreMenuIsOpen()) return;
+    if (event.target.closest('#mobileMoreMenu') || event.target.closest('#mobileMoreToggle')) return;
+    setMoreMenuOpen(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && moreMenuIsOpen()) setMoreMenuOpen(false);
+  });
+}
+
 function showPage(page, { push = false } = {}) {
   if (!PAGE_META[page]) page = 'dashboard';
   activePage = page;
   document.querySelectorAll('.page-view').forEach(view => view.classList.toggle('is-active', view.dataset.view === page));
   document.querySelectorAll('.nav-link[data-page]').forEach(button => button.classList.toggle('is-active', button.dataset.page === page));
-  const moreMenu = byId('mobileMoreMenu');
+  setMoreMenuOpen(false);
   const moreToggle = byId('mobileMoreToggle');
-  if (moreMenu) moreMenu.hidden = true;
-  if (moreToggle) {
-    moreToggle.setAttribute('aria-expanded', 'false');
-    moreToggle.classList.toggle('is-active', ['weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
-  }
+  if (moreToggle) moreToggle.classList.toggle('is-active', ['weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
   byId('pageTitle').textContent = PAGE_META[page][0];
   byId('topbarEyebrow').textContent = PAGE_META[page][1];
   if (push) {
@@ -453,11 +497,14 @@ function renderBudget() {
   const metric = monthMetrics(month);
   const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
   const spent = currentCoreSpending(month);
+  const visible = getCategories(state.categories).filter(category => category.isCore);
   const list = byId('budgetCategoryList');
   if (list) {
-    list.innerHTML = CORE_CATEGORIES.map(category => `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${category.icon}</span><span class="budget-category-copy"><strong>${escapeHTML(category.label)}</strong><small>المبلغ الشهري المخصص</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${category.key}" value="${Number(values[category.key]) || 0}" aria-label="مخصص ${escapeHTML(category.label)} الشهري"></label></div>`).join('');
+    list.innerHTML = visible.length
+      ? visible.map(category => `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span><span class="budget-category-copy"><strong>${escapeHTML(category.name)}</strong><small>المبلغ الشهري المخصص</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${escapeHTML(category.key)}" value="${Number(values[category.key]) || 0}" aria-label="مخصص ${escapeHTML(category.name)} الشهري"></label></div>`).join('')
+      : '<div class="category-empty">ضيف فئة أساسية من صفحة الفئات عشان تحدد مخصصها الشهري.</div>';
   }
-  const total = Object.values(values).reduce((sum, value) => sum + value, 0);
+  const total = visible.reduce((sum, category) => sum + (Number(values[category.key]) || 0), 0);
   byId('coreBudgetTotal').textContent = money(total);
   byId('budgetDailyPreview').textContent = total > 0 ? money(total / metric.monthDays) : '—';
   byId('budgetMonthLabel').textContent = formatMonth(month);
@@ -482,13 +529,13 @@ function renderBudget() {
 function renderBudgetSpending(month, spent, limits) {
   const target = byId('budgetSpentList');
   if (!target) return;
-  target.innerHTML = CORE_CATEGORIES.map(category => {
+  target.innerHTML = getCategories(state.categories).filter(category => category.isCore).map(category => {
     const limit = Number(limits[category.key]) || 0;
     const amount = Number(spent[category.key]) || 0;
     const ratio = limit > 0 ? amount / limit : 0;
     const color = ratio > 1 ? '#ee8992' : category.color;
     const remain = limit - amount;
-    return `<div class="budget-spent-row"><span class="budget-spent-name"><span class="category-emoji">${category.icon}</span>${escapeHTML(category.label)}</span><span class="category-meter"><span style="width:${Math.max(amount > 0 ? 3 : 0, Math.min(100, ratio * 100))}%;--category-color:${color}"></span></span><span class="budget-spent-values"><strong>${escapeHTML(money(amount))}</strong> / ${limit > 0 ? escapeHTML(money(limit)) : 'بدون حد'}${limit > 0 ? ` · ${remain >= 0 ? 'باقي' : 'زيادة'} ${escapeHTML(money(Math.abs(remain)))}` : ''}</span></div>`;
+    return `<div class="budget-spent-row"><span class="budget-spent-name"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span>${escapeHTML(category.name)}</span><span class="category-meter"><span style="width:${Math.max(amount > 0 ? 3 : 0, Math.min(100, ratio * 100))}%;--category-color:${escapeHTML(color)}"></span></span><span class="budget-spent-values"><strong>${escapeHTML(money(amount))}</strong> / ${limit > 0 ? escapeHTML(money(limit)) : 'بدون حد'}${limit > 0 ? ` · ${remain >= 0 ? 'باقي' : 'زيادة'} ${escapeHTML(money(Math.abs(remain)))}` : ''}</span></div>`;
   }).join('');
 }
 
@@ -573,6 +620,10 @@ function renderSettings() {
   byId('profileNameSide').textContent = name || 'دفترك المالي';
   if (document.activeElement !== byId('sheetsUrlInput')) byId('sheetsUrlInput').value = state.sheets?.url || SHEETS_HARDCODED_URL;
   byId('localDataCount').textContent = `${state.transactions.length} معاملة · ${state.goals.length} هدف`;
+  const rateInput = byId('usdRateInput');
+  if (rateInput && document.activeElement !== rateInput) rateInput.value = String(normalizeUsdRate(state.rates?.USD));
+  const rateStatus = byId('usdRateStatus');
+  if (rateStatus) rateStatus.textContent = `الدولار = ${money(normalizeUsdRate(state.rates?.USD), { precise: true })} في كل التحويلات`;
   const last = localStorage.getItem(LAST_SYNC_KEY);
   byId('syncSettingsStatus').textContent = last ? formatSyncTime(last) : (readOutbox() ? 'في انتظار الإرسال' : 'لم تتم المزامنة بعد');
 }
@@ -639,7 +690,7 @@ function buildPayload(revision = null) {
     weeklyBudgets: state.weeklyBudgets || [],
     budget: state.budget || [],
     profile: { ...(state.profile || {}), monthlyExpensePlans: { ...(state.monthlyPlans || {}) } },
-    rates: state.rates || { USD: 49.15 },
+    rates: { ...(state.rates || {}), USD: normalizeUsdRate(state.rates?.USD) },
     categories: state.categories || [],
     shoppingList: state.shoppingList || [],
     monthlyPlans: { ...(state.monthlyPlans || {}) },
@@ -803,7 +854,7 @@ function applyLoadedData(rawData, { fromRemote = false } = {}) {
         lent: Array.isArray(data.debts.lent) ? data.debts.lent : [] };
     }
   }
-  next.rates = { ...DEFAULT_STATE.rates, ...(data.rates || {}) };
+  next.rates = { ...DEFAULT_STATE.rates, ...(data.rates || {}), USD: normalizeUsdRate(data.rates?.USD) };
   next.sheets = { ...DEFAULT_STATE.sheets, ...(state.sheets || {}), ...(data.sheets || {}) };
   const hasPlans = Object.prototype.hasOwnProperty.call(data, 'monthlyPlans') || Object.prototype.hasOwnProperty.call(data.profile || {}, 'monthlyExpensePlans');
   next.monthlyPlans = hasPlans ? { ...(data.monthlyPlans || {}), ...(data.profile?.monthlyExpensePlans || {}) } : clone(DEFAULT_STATE.monthlyPlans);
@@ -896,9 +947,10 @@ function saveCoreBudget() {
 
 function categoryOptions(current = '') {
   const choices = new Map();
-  CORE_CATEGORIES.forEach(category => choices.set(category.key, `${category.icon} ${category.label}`));
+  getCategories(state.categories).forEach(category => choices.set(category.key, `${category.icon || '🧾'} ${category.name}`));
   choices.set('other', '🧾 أخرى');
   state.categories.forEach(category => {
+    if (category?.hidden) return;
     if (category?.key && category?.name) choices.set(String(category.key), `${category.icon || '🧾'} ${category.name}`);
   });
   for (const tx of state.transactions) {
@@ -957,7 +1009,7 @@ function toggleTransactionFields() {
 
 function getWalletAmount(amount, transactionCurrency, walletCurrency) {
   if (!walletCurrency || transactionCurrency === walletCurrency) return Number(amount) || 0;
-  const rate = Number(state.rates?.USD) || 49.15;
+  const rate = normalizeUsdRate(state.rates?.USD);
   if (transactionCurrency === 'USD' && walletCurrency === 'EGP') return (Number(amount) || 0) * rate;
   if (transactionCurrency === 'EGP' && walletCurrency === 'USD') return (Number(amount) || 0) / rate;
   return Number(amount) || 0;
@@ -1100,6 +1152,22 @@ function saveProfile() {
   toast('تم حفظ اسمك.');
 }
 
+function saveUsdRate() {
+  const input = byId('usdRateInput');
+  const typed = String(input?.value ?? '').trim();
+  const value = Number(typed);
+  if (!typed || !Number.isFinite(value) || value <= 0 || value > 999) {
+    if (input) input.value = String(normalizeUsdRate(state.rates?.USD));
+    toast('اكتب سعر للدولار أكبر من صفر. السعر القديم لسه شغال.', 'error');
+    return;
+  }
+  state.rates = { ...(state.rates || {}), USD: normalizeUsdRate(value) };
+  if (!saveLocalState()) return;
+  renderAll();
+  queueSync();
+  toast(`اتحفظ سعر الدولار: ${money(normalizeUsdRate(value), { precise: true })} للدولار.`);
+}
+
 function saveSheetsUrl() {
   const value = byId('sheetsUrlInput').value.trim();
   if (value && !/^https:\/\/script\.google\.com\/macros\/s\//i.test(value)) {
@@ -1160,13 +1228,8 @@ function initEvents() {
     if (closeButton) byId(closeButton.dataset.close)?.close();
   });
   byId('addTxHeader').addEventListener('click', () => extended?.openQuickAdd());
-  byId('mobileMoreToggle')?.addEventListener('click', event => {
-    const button = event.currentTarget;
-    const menu = byId('mobileMoreMenu');
-    if (!menu) return;
-    menu.hidden = !menu.hidden;
-    button.setAttribute('aria-expanded', String(!menu.hidden));
-  });
+  byId('saveUsdRateBtn').addEventListener('click', saveUsdRate);
+  setupMoreMenu();
   byId('transactionForm').addEventListener('submit', saveTransaction);
   byId('goalForm').addEventListener('submit', saveGoal);
   byId('txType').addEventListener('change', toggleTransactionFields);

@@ -7,7 +7,7 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261224b">
 </head>
 <body>
   <div class="app-shell">
@@ -212,6 +212,7 @@
           <div class="page-intro"><div><p class="eyebrow">بياناتك تحت سيطرتك</p><h2>الإعدادات</h2><p class="muted">تخصيص بسيط وحفظ سريع، مع الاحتفاظ بمزامنتك الحالية.</p></div></div>
           <div class="settings-grid">
             <article class="panel settings-panel"><div class="panel-heading"><div><p class="eyebrow">حسابك</p><h3>الملف الشخصي</h3></div><span class="metric-symbol symbol-violet" data-icon="user"></span></div><label class="form-label" for="profileNameInput">اسمك (اختياري)</label><div class="input-action-row"><input id="profileNameInput" type="text" maxlength="40" placeholder="اكتب اسمك"><button class="button button-outline" id="saveProfileBtn" type="button">حفظ</button></div></article>
+            <article class="panel settings-panel settings-wide"><div class="panel-heading"><div><p class="eyebrow">التحويل للجنيه</p><h3>سعر الدولار</h3></div><span class="metric-symbol symbol-violet" data-icon="sliders"></span></div><p class="muted small-copy">الأرقام بالدولار (المحافظ والديون والاستثمارات والحركات) بتتحول للجنيه بالسعر اللي تكتبه هنا. الافتراضي ٤٩٫١٥.</p><label class="form-label" for="usdRateInput">دولار واحد = كام جنيه؟</label><div class="input-action-row"><input id="usdRateInput" type="number" min="0.01" max="999" step="0.05" inputmode="decimal" placeholder="49.15"><button class="button button-outline" id="saveUsdRateBtn" type="button">حفظ السعر</button></div><p class="settings-status" id="usdRateStatus">—</p></article>
             <article class="panel settings-panel settings-wide"><div class="panel-heading"><div><p class="eyebrow">المزامنة بين أجهزتك</p><h3>Google Sheets — Apps Script</h3></div><span class="metric-symbol symbol-green" data-icon="cloud"></span></div><p class="muted small-copy">نفس رابط الويب آب الموجود في نسختك الحالية. احفظ محلياً أولاً؛ المزامنة تشتغل في الخلفية بعد التعديل.</p><label class="form-label" for="sheetsUrlInput">رابط Apps Script</label><div class="input-action-row url-row"><input id="sheetsUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false"><button class="button button-outline" id="saveSheetsUrlBtn" type="button">حفظ الرابط</button></div><div class="settings-actions"><button class="button button-quiet" id="loadSettingsBtn" type="button"><span data-icon="download"></span> تحميل من الشيت</button><button class="button button-mint" id="syncSettingsBtn" type="button"><span data-icon="sync"></span> إرسال التغييرات</button><span class="settings-status" id="syncSettingsStatus">—</span></div><p class="privacy-note">بعد الإرسال، التطبيق يقرأ revision المحفوظة من Apps Script قبل ما يعتبر المزامنة مكتملة؛ ولو ماوصلش التأكيد، التغييرات تفضل محفوظة في قائمة الإرسال على الجهاز.</p></article>
             <article class="panel settings-panel settings-wide"><div class="panel-heading"><div><p class="eyebrow">نسخة احتياطية</p><h3>استيراد وتصدير بياناتك</h3></div><span class="metric-symbol symbol-mint" data-icon="backup"></span></div><p class="muted small-copy">نزّل نسخة JSON كاملة أو استعد نسخة محفوظة سابقاً. الاستيراد يستبدل البيانات المحلية.</p><div class="settings-actions"><button class="button button-outline" id="exportBtn" type="button"><span data-icon="download"></span> تصدير نسخة JSON</button><label class="button button-outline file-button"><span data-icon="upload"></span> استيراد نسخة<input id="importFileInput" type="file" accept="application/json,.json" hidden></label></div></article>
             <article class="panel settings-panel settings-wide"><div class="panel-heading"><div><p class="eyebrow">الخصوصية</p><h3>أين تُحفظ بياناتك؟</h3></div><span class="metric-symbol symbol-rose" data-icon="shield"></span></div><p class="muted small-copy">الحفظ السريع يتم على هذا الجهاز. عشان تفتح نفس البيانات على اللابتوب والموبايل، استخدم «تحميل من الشيت» ثم «مزامنة» بعد التعديلات. احتفظ بنسخة JSON احتياطية من وقت للتاني.</p><div class="local-storage-status"><span class="connection-dot is-good"></span><strong>الحفظ المحلي نشط</strong><span id="localDataCount">—</span></div></article>
@@ -299,6 +300,25 @@
 
   <button class="mobile-quick-fab" id="quickFab" type="button" data-action="quick-add" aria-label="إضافة حركة"><span data-icon="plus"></span></button>
   <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="src/app.js"></script>
+  <script>
+    // A phone can keep serving a cached copy of this page for ten minutes after a deploy.
+    // Compare the running build with version.json (fetched fresh every load) and reload once
+    // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
+    (function () {
+      var BUILD = '20261224b';
+      if (!('fetch' in window)) return;
+      fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (info) {
+          if (!info || !info.build || info.build === BUILD) return;
+          var url = new URL(location.href);
+          if (url.searchParams.get('v') === info.build) return;
+          url.searchParams.set('v', info.build);
+          location.replace(url.toString());
+        })
+        .catch(function () {});
+    })();
+  </script>
+  <script type="module" src="src/app.js?v=20261224b"></script>
 </body>
 </html>

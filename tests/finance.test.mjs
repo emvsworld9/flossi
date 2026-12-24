@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, daysInMonth, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, resolveCoreCategory } from '../src/finance.js';
+import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
 
 test('transaction category lookup keeps catKey, cat, and category-only records usable', () => {
   assert.equal(getTransactionCategoryKey({ catKey: 'gym', cat: 'قديم' }), 'gym');
@@ -146,4 +146,61 @@ test('net worth includes EGP-converted wallets and investments, receivables, les
   assert.equal(wealth.liabilities, 200);
   assert.equal(wealth.totalAssets, 12300);
   assert.equal(wealth.netWorth, 12100);
+});
+
+test('the USD rate is whatever the user saved, and a blank or zero rate can never zero out amounts', () => {
+  assert.equal(normalizeUsdRate('52.3'), 52.3);
+  assert.equal(normalizeUsdRate(' 50 '), 50);
+  assert.equal(toEGP(10, 'USD', { USD: 52.3 }), 523);
+  assert.equal(toEGP(10, 'USD', { USD: 0 }), 10 * DEFAULT_USD_RATE);
+  assert.equal(toEGP(10, 'USD', { USD: '' }), 10 * DEFAULT_USD_RATE);
+  assert.equal(normalizeUsdRate('abc'), DEFAULT_USD_RATE);
+  assert.equal(normalizeUsdRate(-5), DEFAULT_USD_RATE);
+  assert.equal(normalizeUsdRate(undefined, 50), 50);
+});
+
+test('a deleted category disappears from the lists but keeps a tombstone record', () => {
+  const categories = [{ key: 'gym', name: 'الجيم', icon: '🏋️', essential: true, hidden: true }];
+  assert.equal(isDeletedCategory('gym', categories), true);
+  assert.equal(isDeletedCategory('transport', categories), false);
+  assert.equal(getCategories(categories).some(category => category.key === 'gym'), false);
+  assert.equal(getCategories(categories).length, 4);
+  assert.deepEqual(getEssentialCategories(categories).map(category => category.key), ['transport', 'barber', 'medicine', 'credit']);
+});
+
+test('transactions of a deleted category survive and report under «أخرى»', () => {
+  const categories = [
+    { key: 'gym', name: 'الجيم', essential: true, hidden: true },
+    { key: 'home', name: 'البيت', essential: false, hidden: true },
+  ];
+  const transactions = [
+    { type: 'expense', amount: 200, cat: 'gym', catKey: 'gym', date: '2025-05-04' },
+    { type: 'expense', amount: 500, cat: 'البيت', catKey: 'home', date: '2025-05-05' },
+    { type: 'expense', amount: 100, cat: 'transport', catKey: 'transport', date: '2025-05-06' },
+  ];
+  const totals = categoryTotals(transactions, '2025-05', categories);
+  const other = totals.find(row => row.key === 'other');
+  assert.equal(other.amount, 700, 'both deleted categories roll up under أخرى');
+  assert.equal(other.name, 'أخرى');
+  assert.equal(transactions.length, 3, 'nothing is removed from the saved transactions');
+  assert.equal(totals.find(row => row.key === 'gym'), undefined);
+});
+
+test('a deleted essential category stops feeding the daily limit and the budget map', () => {
+  const categories = [{ key: 'gym', name: 'الجيم', essential: true, hidden: true }];
+  const map = getCoreBudgetMap({
+    categories,
+    coreBudget: { transport: 3100, gym: 1500 },
+    budget: [{ catKey: 'gym', cat: 'الجيم', total: 1500 }],
+  });
+  assert.equal(map.gym, undefined);
+  assert.equal(map.transport, 3100);
+  assert.equal(map.other, undefined, 'a deleted allocation must not leak into أخرى');
+  const metrics = calculateMonthMetrics({
+    monthKey: '2025-06', today: '2025-06-02', categories, coreBudget: map,
+    transactions: [{ type: 'expense', amount: 200, cat: 'gym', date: '2025-06-02' }],
+  });
+  assert.equal(metrics.coreMonthlyTotal, 3100);
+  assert.equal(metrics.coreTodaySpent, 0, 'deleted category spending no longer counts as essential');
+  assert.equal(metrics.expenses, 200, 'but it still counts in the month total');
 });
