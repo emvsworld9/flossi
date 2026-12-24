@@ -80,4 +80,5 @@ test('the welcome page keeps the existing behaviour: test, then save, then resum
   assert.match(app, /keyGateReveal\.addEventListener\('click'/, 'the reveal button works');
   assert.match(app, /byId\('keyGateInput'\)\.addEventListener\('input', \(\) => setKeyGateStatus\(''\)\)/, 'typing clears the last refusal');
   assert.match(app, /input\.type = 'password';/, 'each opening starts hidden');
+  assert.match(app, /if \(gate\.hidden\) return;[\s\S]{0,220}active === input \|\| \(active && gate\.contains\(active\)\)[\s\S]{0,160}input\.focus\(\{ preventScroll: true \}\)/, 'focuses the field without stealing focus from gate controls or scrolling');
 });

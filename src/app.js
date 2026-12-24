@@ -955,7 +955,13 @@ function openKeyGate(note) {
   if (input) {
     input.type = 'password';
     input.value = '';
-    setTimeout(() => { try { input.focus(); } catch { /* مش مهم */ } }, 80);
+    setTimeout(() => {
+      if (gate.hidden) return;
+      const active = document.activeElement;
+      if (active === input || (active && gate.contains(active))) return;
+      try { input.focus({ preventScroll: true }); }
+      catch { try { input.focus(); } catch { /* مش مهم */ } }
+    }, 80);
   }
   renderSettings();
 }
