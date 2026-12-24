@@ -37,17 +37,6 @@
       </nav>
 
       <button class="mobile-more-toggle" id="mobileMoreToggle" type="button" aria-controls="mobileMoreMenu" aria-expanded="false"><span class="nav-icon" data-icon="sliders"></span><span>المزيد</span></button>
-      <div class="mobile-more-menu" id="mobileMoreMenu" hidden>
-        <p class="more-menu-title">مساحات تانية في فلوسي</p>
-        <button type="button" data-page="weekly"><span data-icon="calendar"></span><span>ميزانية الأسابيع</span></button>
-        <button type="button" data-page="debts"><span data-icon="expense"></span><span>الديون</span></button>
-        <button type="button" data-page="investments"><span data-icon="insights"></span><span>الاستثمارات</span></button>
-        <button type="button" data-page="insights"><span data-icon="insights"></span><span>التحليلات</span></button>
-        <button type="button" data-page="categories"><span data-icon="sliders"></span><span>الفئات</span></button>
-        <button type="button" data-page="shopping"><span data-icon="backup"></span><span>سلة المشتريات</span></button>
-        <button type="button" data-page="recurring"><span data-icon="sync"></span><span>المتكرر</span></button>
-        <button type="button" data-page="settings"><span data-icon="settings"></span><span>الإعدادات</span></button>
-      </div>
 
       <div class="sidebar-spacer"></div>
       <div class="sidebar-note">
@@ -295,6 +284,18 @@
   <dialog class="modal modal-narrow" id="shoppingDialog" aria-labelledby="shoppingDialogTitle"><form id="shoppingForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">خطط قبل الشراء</p><h2 id="shoppingDialogTitle">إضافة للسلة</h2></div><button class="mini-icon-btn" type="button" data-close="shoppingDialog" aria-label="إغلاق">×</button></div><input id="shoppingEditId" type="hidden"><label class="form-label">اسم الحاجة<input id="shoppingName" maxlength="70" required></label><div class="form-grid"><label class="form-label">السعر المتوقع<input id="shoppingPrice" type="number" min="0" step="0.01"></label><label class="form-label">تاريخ مستهدف<input id="shoppingDate" type="date"></label></div><label class="form-label">ملاحظة<input id="shoppingNote" maxlength="160"></label><div class="modal-actions"><button class="button button-quiet" type="button" data-close="shoppingDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ في السلة</button></div></form></dialog>
 
   <dialog class="modal modal-narrow" id="recurringDialog" aria-labelledby="recurringDialogTitle"><form id="recurringForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">قالب بدون خصم تلقائي</p><h2 id="recurringDialogTitle">مصروف متكرر</h2></div><button class="mini-icon-btn" type="button" data-close="recurringDialog" aria-label="إغلاق">×</button></div><input id="recurringEditIndex" type="hidden"><label class="form-label">الوصف<input id="recurringDesc" maxlength="70" required></label><div class="form-grid"><label class="form-label">المبلغ<input id="recurringAmount" type="number" min="0.01" step="0.01" required></label><label class="form-label">يوم الشهر<input id="recurringDay" type="number" min="1" max="31" value="1" required></label></div><div class="form-grid"><label class="form-label">الفئة<select id="recurringCategory"></select></label><label class="form-label">المحفظة<select id="recurringWallet"></select></label></div><div class="modal-actions"><button class="button button-quiet" type="button" data-close="recurringDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ القالب</button></div></form></dialog>
+
+  <div class="mobile-more-menu" id="mobileMoreMenu" hidden>
+    <p class="more-menu-title">مساحات تانية في فلوسي</p>
+    <button type="button" data-page="weekly"><span data-icon="calendar"></span><span>ميزانية الأسابيع</span></button>
+    <button type="button" data-page="debts"><span data-icon="expense"></span><span>الديون</span></button>
+    <button type="button" data-page="investments"><span data-icon="insights"></span><span>الاستثمارات</span></button>
+    <button type="button" data-page="insights"><span data-icon="insights"></span><span>التحليلات</span></button>
+    <button type="button" data-page="categories"><span data-icon="sliders"></span><span>الفئات</span></button>
+    <button type="button" data-page="shopping"><span data-icon="backup"></span><span>سلة المشتريات</span></button>
+    <button type="button" data-page="recurring"><span data-icon="sync"></span><span>المتكرر</span></button>
+    <button type="button" data-page="settings"><span data-icon="settings"></span><span>الإعدادات</span></button>
+  </div>
 
   <button class="mobile-quick-fab" id="quickFab" type="button" data-action="quick-add" aria-label="إضافة حركة"><span data-icon="plus"></span></button>
   <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
