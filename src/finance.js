@@ -162,6 +162,24 @@ export function getTransactionCategoryKey(transaction, fallback = 'transport') {
   return String(value || fallback);
 }
 
+/**
+ * The order of a category picker: his own categories as they come, then any category an older
+ * transaction still carries, and «أخرى» (key `other`) last — so a one-off purchase is always the
+ * option at the bottom of the list, never buried in the middle.
+ */
+export function orderCategoryChoices(entries = []) {
+  const ordered = [];
+  let fallback = null;
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const key = String(entry?.key ?? '');
+    if (!key) continue;
+    if (key === 'other') { fallback = { ...entry, key }; continue; }
+    ordered.push({ ...entry, key });
+  }
+  if (fallback) ordered.push(fallback);
+  return ordered;
+}
+
 export function getEssentialCategories(categories = []) {
   return getCategories(categories).filter(category => category.essential === true);
 }

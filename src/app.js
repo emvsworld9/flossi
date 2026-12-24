@@ -23,13 +23,14 @@ import {
   mergeCategoriesFromSheet,
   normalizeCategoryIcons,
   normalizeUsdRate,
+  orderCategoryChoices,
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224w';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224w';
-import { mountExtendedFeatures } from './extended.js?v=20261224w';
-import { mountDatePickers } from './datepicker.js?v=20261224w';
+} from './finance.js?v=20261224x';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224x';
+import { mountExtendedFeatures } from './extended.js?v=20261224x';
+import { mountDatePickers } from './datepicker.js?v=20261224x';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -1135,7 +1136,6 @@ function saveCoreBudget() {
 function categoryOptions(current = '') {
   const choices = new Map();
   getCategories(state.categories).forEach(category => choices.set(category.key, `${category.icon || '🧾'} ${category.name}`));
-  choices.set('other', '🧾 أخرى');
   state.categories.forEach(category => {
     if (category?.hidden) return;
     if (category?.key && category?.name) choices.set(String(category.key), `${category.icon || '🧾'} ${category.name}`);
@@ -1145,7 +1145,10 @@ function categoryOptions(current = '') {
     if (raw && !choices.has(raw)) choices.set(raw, `${getCategoryIcon(raw)} ${getCategoryName(raw)}`);
   }
   if (current && !choices.has(String(current))) choices.set(String(current), `${getCategoryIcon(current)} ${getCategoryName(current)}`);
-  return [...choices.entries()].map(([key, label]) => `<option value="${escapeHTML(key)}">${escapeHTML(label)}</option>`).join('');
+  if (!choices.has('other')) choices.set('other', '🧾 أخرى');
+  // «أخرى» is always the last option, so anything outside his categories is one scroll away.
+  const entries = orderCategoryChoices([...choices].map(([key, label]) => ({ key, label })));
+  return entries.map(({ key, label }) => `<option value="${escapeHTML(key)}">${escapeHTML(label)}</option>`).join('');
 }
 
 function walletOptions(selected = '') {
