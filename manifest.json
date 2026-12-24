@@ -1,0 +1,18 @@
+{
+  "name": "فلوسي — قرارات أهدى لفلوسك",
+  "short_name": "فلوسي",
+  "description": "متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./?page=dashboard",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101714",
+  "theme_color": "#101714",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

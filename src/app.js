@@ -26,9 +26,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224p';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224p';
-import { mountExtendedFeatures } from './extended.js?v=20261224p';
+} from './finance.js?v=20261224q';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224q';
+import { mountExtendedFeatures } from './extended.js?v=20261224q';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -1561,7 +1561,17 @@ function initPullToRefresh() {
   document.addEventListener('touchcancel', () => { if (!busy) reset(); }, { passive: true });
 }
 
+/* عامل الخدمة: بيخلي التطبيق يتثبت على الشاشة ويشتغل زي تطبيق. الكاش مش بيخدم نسخة قديمة
+   لأن الصفحة نفسها بتتقري من الشبكة الأول. */
+function initServiceWorker() {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+
 async function init() {
+  initServiceWorker();
   initializeSyncQueue();
   injectIcons();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
