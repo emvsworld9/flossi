@@ -129,10 +129,11 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .hero-kicker { display: flex; align-items: center; gap: 7px; }
 .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px rgba(124,224,179,.75); }
 .hero-date { margin-inline-start: auto; color: rgba(224,244,232,.51); font-size: 10px; }
-.daily-number-row { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 25px 0 19px; }
+.daily-number-row { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 25px 0 9px; }
 .hero-caption { margin: 0 0 5px; color: rgba(223,239,229,.68); font-size: 11px; }
 .hero-number { color: #f3fff7; font-size: clamp(34px, 4vw, 47px); font-weight: 830; letter-spacing: -1.5px; line-height: 1.1; }
 .hero-number.is-negative { color: var(--danger); }
+.hero-detail { position: relative; z-index: 1; margin: 0 0 16px; color: rgba(224,244,232,.74); font-size: 10.5px; line-height: 1.65; }
 .status-pill { display: inline-flex; min-height: 27px; align-items: center; justify-content: center; padding: 4px 9px; margin-bottom: 4px; border: 1px solid rgba(255,255,255,.09); border-radius: 99px; background: rgba(255,255,255,.055); color: var(--text-soft); font-size: 9px; font-weight: 750; white-space: nowrap; }
 .status-success { border-color: rgba(124,224,179,.18); background: rgba(124,224,179,.11); color: var(--mint); }
 .status-warning { border-color: rgba(234,189,117,.2); background: rgba(234,189,117,.11); color: var(--amber); }
@@ -400,7 +401,8 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
   .welcome-row > .button { display: none; }
   .hero-grid { grid-template-columns: 1fr; gap: 10px; margin-bottom: 10px; }
   .daily-hero, .monthly-hero { min-height: 215px; padding: 18px; border-radius: 18px; }
-  .daily-number-row { margin: 20px 0 16px; }
+  .daily-number-row { margin: 20px 0 7px; }
+  .hero-detail { margin-bottom: 14px; font-size: 10px; }
   .hero-number { font-size: 38px; }
   .monthly-hero { min-height: 212px; }
   .metrics-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 10px; }

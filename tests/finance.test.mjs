@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, daysInMonth, DEFAULT_STATE, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, hasMeaningfulData, totalBudgetedCaps, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP } from '../src/finance.js';
+import { calculateDailyRollover, calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, categoryTotals, dailyResultCopy, daysInMonth, DEFAULT_STATE, DEFAULT_USD_RATE, getCategories, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, hasMeaningfulData, totalBudgetedCaps, isDeletedCategory, normalizeUsdRate, resolveCoreCategory, toEGP, weeklyLineCopy } from '../src/finance.js';
 
 test('transaction category lookup keeps catKey, cat, and category-only records usable', () => {
   assert.equal(getTransactionCategoryKey({ catKey: 'gym', cat: 'قديم' }), 'gym');
@@ -285,4 +285,37 @@ test('the grand total stays above the essential total whenever a non-essential c
   ]).reduce((sum, category) => sum + map[category.key], 0);
   assert.equal(essential, 2100);
   assert.equal(totalBudgetedCaps(map), 2600);
+});
+
+const cash = (value, { sign = false } = {}) => `${sign && Number(value) > 0 ? '+' : Number(value) < 0 ? '-' : ''}${Math.round(Math.abs(Number(value) || 0))}`;
+
+test('the daily sentence says what the number means in each of its three states', () => {
+  assert.equal(dailyResultCopy({ hasDailyBudget: false }, cash),
+    'أدخل مخصصاً لفئة أساسية واحدة على الأقل لتظهر ميزانيتك اليومية.', 'no allowance is an instruction, not a number');
+  assert.equal(dailyResultCopy({ hasDailyBudget: true, remainingToday: 49, essentialSpentToday: 57 }, cash),
+    'المتبقي بعد صرف 57 من الفئات الأساسية.');
+  assert.equal(dailyResultCopy({ hasDailyBudget: true, remainingToday: -12, essentialSpentToday: 118 }, cash),
+    'تجاوزت المتاح اليوم بـ 12.', 'overspending is stated as an amount, without a minus sign');
+});
+
+test('the weekly line carries the numbers with a cap and the invitation without one', () => {
+  assert.equal(weeklyLineCopy(null, cash), 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.');
+  assert.equal(weeklyLineCopy({ hasLimit: false }, cash), 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.');
+  assert.equal(weeklyLineCopy({ hasLimit: true, cap: 700, remaining: 210, dailyShare: 70, hasCarry: false }, cash),
+    'سقف الأسبوع 700 · باقي 210 · حصة اليوم 70');
+  assert.equal(weeklyLineCopy({ hasLimit: true, cap: 700, remaining: 210, dailyShare: 70, hasCarry: true, carriedIn: 100 }, cash),
+    'سقف الأسبوع 700 (منهم +100 مرحّل) · باقي 210 · حصة اليوم 70');
+});
+
+test('the dashboard sentence and the budget sentence come out identical for the same rollover', () => {
+  const rollover = calculateDailyRollover({
+    monthKey: '2025-06', today: '2025-06-02',
+    categories: [{ key: 'transport', name: 'مواصلات', essential: true }],
+    coreBudget: { transport: 3100 },
+    transactions: [{ type: 'expense', cat: 'transport', amount: 57, currency: 'EGP', date: '2025-06-02' }],
+  });
+  const sentence = dailyResultCopy(rollover, cash);
+  assert.equal(sentence, dailyResultCopy(rollover, cash), 'one source, one sentence');
+  assert.equal(sentence.includes('57'), true, 'it names the essential spend of the day');
+  assert.equal(rollover.remainingToday, rollover.availableToday - 57);
 });

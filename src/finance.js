@@ -461,7 +461,18 @@ export function calculateDailyRollover({
 }
 
 /**
- * ترحيل ميزانية الأسبوع جوه الشهر: المتبقي من أسبوع بيزيد سقف الأسبوع اللي بعده،
+ * جملة النتيجة اليومية اللي تحت الرقم: نفس الكلام بالحرف في صفحة الميزانية وفي كارت
+ * ميزانية اليوم في الداشبورد، عشان الرقمين ما يتعارضوش في الوصف.
+ */
+export function dailyResultCopy(rollover = {}, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
+  if (!rollover?.hasDailyBudget) return 'أدخل مخصصاً لفئة أساسية واحدة على الأقل لتظهر ميزانيتك اليومية.';
+  const remaining = Number(rollover.remainingToday) || 0;
+  if (remaining < 0) return `تجاوزت المتاح اليوم بـ ${formatMoney(Math.abs(remaining))}.`;
+  return `المتبقي بعد صرف ${formatMoney(Number(rollover.essentialSpentToday) || 0)} من الفئات الأساسية.`;
+}
+
+/**
+ * ترحيل ميزانية الأسبوع جوه الشهر: المتبقي من أسبوع بيزيد سقف الأسبوع اللي بعده,
  * والأسبوع اللي من غير سقف بيعدّي الترحيل زي ما هو من غير ما يشيل معاه حاجة.
  * تجاوز أسبوع بيقلل سقف اللي بعده. الأسابيع كلها جوه الشهر، فأول الشهر الترحيل بيبدأ من صفر.
  * حصة اليوم من الأسبوع = المتبقي ÷ الأيام الباقية فيه (بما فيها النهارده).
@@ -493,6 +504,15 @@ export function calculateWeeklyRollover({ transactions = [], weeklyBudgets = [],
     };
   });
   return { weeks, current: weeks.find(week => week.isCurrent) || null };
+}
+
+/**
+ * سطر الأسبوع: الأرقام لما يكون فيه سقف، والدعوة لتحديده لما مفيش. نفس السطر في المكانين.
+ */
+export function weeklyLineCopy(week = null, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
+  if (!week || !week.hasLimit) return 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.';
+  const carry = week.hasCarry ? ` (منهم ${formatMoney(week.carriedIn, { sign: true })} مرحّل)` : '';
+  return `سقف الأسبوع ${formatMoney(week.cap)}${carry} · باقي ${formatMoney(week.remaining)} · حصة اليوم ${formatMoney(week.dailyShare)}`;
 }
 
 export function categoryTotals(transactions = [], monthKey = currentMonthKey(), categories = [], rates = {}) {

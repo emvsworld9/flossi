@@ -78,21 +78,32 @@ test('every date field opens the month calendar and stays typeable', () => {
   assert.equal(picker.includes('readOnly'), false, 'the field is never locked, so he can still type the date');
 });
 
-test('the dashboard card mixes ميزانية اليوم with the النتيجة اليومية facts in one place', () => {
+test('every item of النتيجة اليومية is inside the dashboard card, word for word', () => {
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const start = html.indexOf('<article class="daily-hero">');
   const end = html.indexOf('</article>', start);
   const hero = html.slice(start, end);
   assert.ok(start > -1 && end > start, 'the daily card ships with the page');
   assert.equal(hero.includes('ميزانية اليوم · النتيجة اليومية'), true, 'the card names both figures');
-  assert.equal(hero.includes('id="dailyWeekLine"'), true, 'the weekly line that lived on the budget page is inside the dashboard card');
-  for (const id of ['dailyRemaining', 'dailySpent', 'dailyLimit', 'dailyTotalSpent', 'dailyProgress']) {
-    assert.equal(hero.includes(`id="${id}"`), true, `${id} stays in the merged card`);
+  // كل عنصر في لوحة النتيجة اليومية له نفس العنصر جوه الكارت
+  const pairs = [
+    ['budgetDailyRemaining', 'dailyRemaining'], ['budgetDailyDetail', 'dailyDetail'],
+    ['budgetDailyAllowance', 'dailyLimit'], ['budgetDailySpentToday', 'dailySpent'],
+    ['budgetDailyAllToday', 'dailyTotalSpent'], ['budgetTodayProgress', 'dailyProgress'],
+    ['budgetWeekLine', 'dailyWeekLine'],
+  ];
+  for (const [budget, dashboard] of pairs) {
+    assert.equal(html.includes(`id="${budget}"`), true, `${budget} stays on the budget page`);
+    assert.equal(hero.includes(`id="${dashboard}"`), true, `${dashboard} carries ${budget} into the card`);
   }
-  assert.match(app, /const weekLine = byId\('dailyWeekLine'\);/, 'the weekly line is fed from the same weekly rollover the budget page uses');
-  assert.match(app, /weekLine\.hidden = !\(todayWeek && todayWeek\.hasLimit\);/, 'no weekly cap means no weekly line, not a prompt to go elsewhere');
+  assert.equal(hero.includes('hidden'), false, 'nothing in the card is hidden by default');
+  // نفس الجملة بالحرف: الكارت وصفحة الميزانية بياخدوها من نفس الدالة
+  assert.match(app, /byId\('dailyDetail'\)\.textContent = dailyResultCopy\(rollover, money\);/, 'the card takes the daily sentence from the shared helper');
+  assert.match(app, /byId\('budgetDailyDetail'\)\.textContent = dailyResultCopy\(rollover, money\);/, 'and the budget page takes the same sentence from it');
+  assert.match(app, /weekLine\.textContent = weeklyLineCopy\(todayWeek, money\);/, 'the card takes the weekly line from the shared helper too');
+  assert.match(app, /byId\('budgetWeekLine'\)\.textContent = weeklyLineCopy\(week, money\);/, 'so does the budget page');
+  assert.equal(app.includes('weekLine.hidden = !'), false, 'the card no longer drops the weekly line when there is no cap');
   assert.match(app, /const todayWeek = weeklyRollover\(month\)\.current;/, 'the dashboard reads the current week');
-  assert.equal(html.includes('id="budgetDailyRemaining"'), true, 'the budget page keeps its own daily result');
 });
 
 test('الإجمالي الكلي sits directly under إجمالي الأساسية on the budget page', () => {

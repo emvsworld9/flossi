@@ -11,6 +11,7 @@ import {
   categoryMonthSpent,
   categoryTotals,
   currentMonthKey,
+  dailyResultCopy,
   describeCategoryCap,
   getBudgetCategories,
   getCategories,
@@ -28,10 +29,11 @@ import {
   resolveCoreCategory,
   totalBudgetedCaps,
   toEGP,
-} from './finance.js?v=20261224z4';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z4';
-import { mountExtendedFeatures } from './extended.js?v=20261224z4';
-import { mountDatePickers } from './datepicker.js?v=20261224z4';
+  weeklyLineCopy,
+} from './finance.js?v=20261224z5';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z5';
+import { mountExtendedFeatures } from './extended.js?v=20261224z5';
+import { mountDatePickers } from './datepicker.js?v=20261224z5';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -427,11 +429,12 @@ function renderDashboard() {
   byId('dailyRemaining').classList.toggle('is-negative', dailyNegative);
   byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن ميزانية اليوم' : 'المتبقي من ميزانية اليوم';
   byId('dailyTotalSpent').textContent = money(rollover.allSpentToday);
-  // النتيجة اليومية من صفحة الميزانية بقت جوه نفس الكارت: نفس الأرقام + سطر الأسبوع.
-  // السطر بيظهر بس لما يكون فيه سقف أسبوع، عشان الكارت مايبقاش فيه دعوة تروح لصفحة تانية.
+  // الكارت ده هو نفسه النتيجة اليومية: نفس جملة الوصف ونفس سطر الأسبوع اللي في صفحة الميزانية،
+  // من دالة واحدة (dailyResultCopy / weeklyLineCopy) عشان الكلمتين ما يختلفوش أبداً.
+  byId('dailyDetail').textContent = dailyResultCopy(rollover, money);
   const weekLine = byId('dailyWeekLine');
-  weekLine.hidden = !(todayWeek && todayWeek.hasLimit);
-  weekLine.textContent = weekLine.hidden ? '' : `سقف الأسبوع ${money(todayWeek.cap)}${todayWeek.hasCarry ? ` (منهم ${money(todayWeek.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(todayWeek.remaining)} · حصة اليوم ${money(todayWeek.dailyShare)}`;
+  weekLine.hidden = false;
+  weekLine.textContent = weeklyLineCopy(todayWeek, money);
   const dailyStatus = byId('dailyStatus');
   dailyStatus.className = 'status-pill';
   if (!rollover.hasDailyBudget) {
@@ -448,7 +451,7 @@ function renderDashboard() {
     dailyStatus.classList.add('status-success');
   }
   const dailyBar = byId('dailyProgress');
-  dailyBar.style.width = `${Math.max(rollover.hasDailyBudget ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
+  dailyBar.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
   dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : rollover.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
   byId('dailyFormulaHint').textContent = !rollover.hasDailyBudget
     ? 'حدد مخصصات فئاتك الأساسية من صفحة الميزانية.'
@@ -619,16 +622,11 @@ function renderBudget() {
   byId('budgetMonthlySpent').textContent = money(metric.expenses);
   byId('budgetDailyRemaining').textContent = rollover.hasDailyBudget ? money(rollover.remainingToday) : '—';
   byId('budgetDailyRemaining').classList.toggle('is-negative', rollover.hasDailyBudget && rollover.remainingToday < 0);
-  byId('budgetDailyDetail').textContent = !rollover.hasDailyBudget
-    ? 'أدخل مخصصاً لفئة أساسية واحدة على الأقل لتظهر ميزانيتك اليومية.'
-    : rollover.remainingToday < 0 ? `تجاوزت المتاح اليوم بـ ${money(Math.abs(rollover.remainingToday))}.`
-      : `المتبقي بعد صرف ${money(rollover.essentialSpentToday)} من الفئات الأساسية.`;
+  byId('budgetDailyDetail').textContent = dailyResultCopy(rollover, money);
   byId('budgetDailyAllowance').textContent = money(rollover.dailyAllowance);
   byId('budgetDailySpentToday').textContent = money(rollover.essentialSpentToday);
   byId('budgetDailyAllToday').textContent = money(rollover.allSpentToday);
-  byId('budgetWeekLine').textContent = week && week.hasLimit
-    ? `سقف الأسبوع ${money(week.cap)}${week.hasCarry ? ` (منهم ${money(week.carriedIn, { sign: true })} مرحّل)` : ''} · باقي ${money(week.remaining)} · حصة اليوم ${money(week.dailyShare)}`
-    : 'حدد سقف الأسبوع من صفحة ميزانية الأسابيع عشان تشوف حصته اليومية.';
+  byId('budgetWeekLine').textContent = weeklyLineCopy(week, money);
   const todayRatio = byId('budgetTodayProgress');
   todayRatio.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
   todayRatio.style.background = rollover.remainingToday < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
