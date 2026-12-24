@@ -363,6 +363,35 @@ export function describeCategoryCap({ name = '', cap = 0, spent = 0, amount = 0 
 }
 
 /**
+ * المصروفات المتكررة اللي لازم تتسجل لوحدها أول ما يفتح التطبيق:
+ * - بتتسجل في يومها في الشهر الحالي بس. يوم عدّى في نفس الشهر بيتسجل بتاريخه،
+ *   وشهر عدّى خالص مش بيتسجل أبداً.
+ * - متتسجلش مرتين لنفس الشهر، سواء اتسجلت تلقائي أو بالزرار.
+ * - لو هو سجل نفس المصروف بإيده في الشهر ده (نفس الفئة ونفس المبلغ تقريباً)، مش بتتسجل تاني.
+ * - قالب من غير مبلغ صحيح مش بيتسجل.
+ */
+export function planRecurringDue({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
+  // شهر عدّى مش بيتسجل، حتى لو الشهر اللي فات فيه قوالب ما اتسجلتش.
+  if (String(monthKey) !== String(today).slice(0, 7)) return [];
+  const lastDay = daysInMonth(monthKey);
+  const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
+  return (Array.isArray(recurring) ? recurring : []).filter(item => {
+    if (!item || !item.id) return false;
+    const day = Math.min(Math.max(1, Number(item.day) || 1), lastDay);
+    const dueDate = `${monthKey}-${String(day).padStart(2, '0')}`;
+    if (dueDate > today) return false;
+    const amount = toEGP(item.amount, item.currency || 'EGP', rates);
+    if (!(amount > 0)) return false;
+    if (posted.some(tx => String(tx.recurringId || '') === String(item.id))) return false;
+    const key = categoryKey(item.catKey || item.cat || 'other', categories);
+    const byHand = posted.some(tx => !tx.recurringId
+      && categoryKey(tx.catKey || tx.cat || tx.category, categories) === key
+      && Math.abs(toEGP(tx.amount, tx.currency, rates) - amount) <= Math.max(1, amount * 0.01));
+    return !byHand;
+  });
+}
+
+/**
  * ترحيل ميزانية اليوم جوه الشهر:
  * المتاح النهارده = الحد اليومي + (اللي فضل من الأيام اللي فاتت في نفس الشهر).
  * اللي فضل = مجموع (الحد اليومي − صرف الفئات الأساسية) لكل يوم سابق. لو صرف أكتر من حده،

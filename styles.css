@@ -887,3 +887,6 @@ body {
   .quick-sheet .cap-warning { padding: 5px 8px; margin: 0 0 4px; font-size: 8px; }
   .cap-alert-strip { margin-bottom: 11px; padding: 7px 10px; }
 }
+
+/* حركة اتسجلت لوحدها من قالب متكرر: علامة صغيرة تقول إنها تلقائية. */
+.auto-tag { padding: 1px 6px; border: 1px solid rgba(124,224,179,.3); border-radius: 99px; color: var(--mint); font-size: 8px; font-weight: 700; }

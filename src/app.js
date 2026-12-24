@@ -26,9 +26,9 @@ import {
   splitCategoriesForSheet,
   resolveCoreCategory,
   toEGP,
-} from './finance.js?v=20261224o';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224o';
-import { mountExtendedFeatures } from './extended.js?v=20261224o';
+} from './finance.js?v=20261224p';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224p';
+import { mountExtendedFeatures } from './extended.js?v=20261224p';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -548,7 +548,7 @@ function renderTransactionRows(container, transactions) {
     const rawAmount = `${type === 'income' ? '+' : type === 'expense' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
     const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : getCategoryIcon(categoryKey);
     const id = escapeHTML(tx.id ?? '');
-    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
+    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}${tx.auto ? ' · <span class="auto-tag">تلقائي</span>' : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
   }).join('');
   injectIcons(container);
 }
@@ -1030,6 +1030,7 @@ async function runSheetLoad({ silent = false, confirmReplace = true } = {}) {
     }
     if (result?.status !== 'ok' || !result.data) throw new Error(result?.message || 'تعذر قراءة بيانات الشيت');
     applyLoadedData(result.data, { fromRemote: true, savedAt: result.savedAt || '' });
+    extended?.postDueRecurring();
     setConnection('تم تحميل البيانات من الشيت', 'good');
     if (!silent) toast('تم تحميل بياناتك من Google Sheets.');
     return true;
@@ -1568,6 +1569,8 @@ async function init() {
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
+  // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
+  extended?.postDueRecurring();
   const normalizedLocal = normalizeCategoryIcons(state.categories);
   if (normalizedLocal.changed) {
     state.categories = normalizedLocal.categories;

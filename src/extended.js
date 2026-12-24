@@ -11,9 +11,10 @@ import {
   getCoreBudgetMap,
   getMonthWeekSlots,
   getTransactionCategoryKey,
+  planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224o';
+} from './finance.js?v=20261224p';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -596,10 +597,10 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const month = currentMonthKey();
     target.innerHTML = recurring.map((item, index) => {
       const id = item.id;
-      const applied = list(state().transactions).some(tx => tx.recurringId === id && tx.recurringMonth === month);
+      const postedTx = list(state().transactions).find(tx => tx.recurringId === id && tx.recurringMonth === month);
       const category = getCategory(item.catKey || item.cat, state().categories)?.name || item.catKey || 'أخرى';
       const wallet = walletFor(item.walletKey || item.wallet)?.name || 'بدون محفظة';
-      return `<article class="recurring-row"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small>${escapeHTML(category)} · ${escapeHTML(wallet)} · يوم ${Number(item.day) || 1} من الشهر</small></div><strong>${escapeHTML(money(toEGP(item.amount, item.currency || 'EGP', state().rates)))}</strong><span class="row-actions">${applied ? '<span class="subtle-tag">اتسجل الشهر ده</span>' : `<button class="button button-mint button-small" type="button" data-action="apply-one-recurring" data-index="${index}">سجّل</button>`}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
+      return `<article class="recurring-row"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small>${escapeHTML(category)} · ${escapeHTML(wallet)} · يوم ${Number(item.day) || 1} من الشهر</small></div><strong>${escapeHTML(money(toEGP(item.amount, item.currency || 'EGP', state().rates)))}</strong><span class="row-actions">${postedTx ? `<span class="subtle-tag">${postedTx.auto ? 'اتسجل تلقائي' : 'اتسجل الشهر ده'}</span>${postedTx.auto ? `<button class="tx-action" type="button" data-action="undo-recurring-auto" data-id="${escapeHTML(postedTx.id)}" aria-label="تراجع عن التسجيل التلقائي">↺</button>` : ''}` : `<button class="button button-mint button-small" type="button" data-action="apply-one-recurring" data-index="${index}">سجّل</button>`}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
     }).join('');
   }
 
@@ -642,6 +643,47 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     list(state().recurring).forEach((item, index) => { if ((Number(item.day) || 1) <= currentDay && applyRecurringOne(index)) count += 1; });
     if (!count) { toast('مفيش مصروفات مستحقة جديدة للتسجيل.', 'warning'); return; }
     commitChanges(`اتسجل ${count} مصروف متكرر من غير تكرار للحركات السابقة.`);
+  }
+
+  /* أول ما يفتح التطبيق: أي مصروف متكرر يومه جه ولسه مش مسجل، بيتسجل لوحده مرة واحدة. */
+  function postDueRecurring() {
+    ensureRecurringIds();
+    const month = currentMonthKey();
+    const due = planRecurringDue({
+      recurring: list(state().recurring), transactions: list(state().transactions),
+      monthKey: month, today: today(), categories: state().categories, rates: state().rates,
+    });
+    const names = [];
+    for (const item of due) {
+      const walletKey = item.walletKey || item.wallet;
+      const wallet = walletFor(walletKey);
+      // من غير محفظة أو برصيد مش كافي، بنسيبه له بدل ما نسجله على محفظة غلط.
+      if (!wallet) continue;
+      const amount = Number(item.amount) || 0;
+      if (!hasEnough(wallet, amount, item.currency || 'EGP')) continue;
+      const day = Math.min(Math.max(1, Number(item.day) || 1), daysInMonth(month));
+      const record = {
+        id: uid('tx'), desc: item.desc, amount, currency: item.currency || 'EGP', type: 'expense',
+        cat: item.catKey || item.cat || 'other', catKey: item.catKey || item.cat || 'other',
+        wallet: walletKey, toWallet: '', date: `${month}-${String(day).padStart(2, '0')}`,
+        note: 'مصروف متكرر اتسجل تلقائي', recurring: true, recurringId: item.id, recurringMonth: month, auto: true,
+      };
+      applyWalletEffect(record);
+      list(state().transactions).unshift(record);
+      names.push(item.desc || 'مصروف متكرر');
+    }
+    if (!names.length) return 0;
+    commitChanges(`اتسجل تلقائي: ${names.join('، ')}. تقدر تتراجع من صفحة المصروفات المتكررة.`);
+    return names.length;
+  }
+
+  /* تراجع عن تسجيل تلقائي: بيمسح الحركة ويرجّع رصيد المحفظة زي ما كان. */
+  function undoAutoRecurring(id) {
+    const transaction = list(state().transactions).find(item => String(item.id) === String(id));
+    if (!transaction) return;
+    applyWalletEffect(transaction, true);
+    state().transactions = list(state().transactions).filter(item => String(item.id) !== String(id));
+    commitChanges('اتمسح المصروف اللي اتسجل تلقائي، ورصيد المحفظة رجع زي ما كان.');
   }
 
   function deleteRecurring(index) {
@@ -767,6 +809,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       if (applyRecurringOne(index)) commitChanges('اتسجل المصروف المتكرر مرة واحدة للشهر ده.');
     }
     else if (action === 'apply-recurring') applyRecurringDue();
+    else if (action === 'undo-recurring-auto') undoAutoRecurring(button.dataset.id);
     else if (action === 'share-summary') void shareText(summaryText());
     else if (action === 'share-wrapped') void shareText($('wrappedContent').innerText.replace(/\s+/g, ' ').trim());
   }
@@ -803,5 +846,5 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   bind();
-  return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped };
+  return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped, postDueRecurring };
 }
