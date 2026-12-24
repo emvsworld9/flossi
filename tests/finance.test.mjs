@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateMonthMetrics, calculateWeeklyBudgets, calculateWealth, daysInMonth, getCoreBudgetMap, getEssentialCategories, getMonthWeekSlots, getTransactionCategoryKey, resolveCoreCategory } from '../src/finance.js';
+
+test('transaction category lookup keeps catKey, cat, and category-only records usable', () => {
+  assert.equal(getTransactionCategoryKey({ catKey: 'gym', cat: 'قديم' }), 'gym');
+  assert.equal(getTransactionCategoryKey({ cat: 'medicine' }), 'medicine');
+  assert.equal(getTransactionCategoryKey({ category: 'transport' }), 'transport');
+  assert.equal(getTransactionCategoryKey({ category: { key: 'barber', name: 'الحلاق' } }), 'barber');
+  assert.equal(getTransactionCategoryKey({}), 'transport');
+});
+
+test('daily allowance uses only the five essential category limits, not the monthly expected plan', () => {
+  const metrics = calculateMonthMetrics({
+    monthKey: '2025-03',
+    today: '2025-03-05',
+    expectedMonthly: 90000,
+    coreBudget: { transport: 3000, gym: 1500, barber: 0, medicine: 0, credit: 0 },
+    transactions: [
+      { type: 'expense', cat: 'transport', amount: 100, currency: 'EGP', date: '2025-03-05' },
+      { type: 'expense', cat: 'gym', amount: 25, currency: 'EGP', date: '2025-03-05' },
+      { type: 'expense', cat: 'food', amount: 600, currency: 'EGP', date: '2025-03-05' },
+    ],
+  });
+  assert.equal(metrics.coreMonthlyTotal, 4500);
+  assert.equal(metrics.dailyLimit, 4500 / 31);
+  assert.equal(metrics.coreTodaySpent, 125);
+  assert.equal(metrics.dailyRemaining, (4500 / 31) - 125);
+  assert.equal(metrics.expenses, 725, 'all expenses still count against the monthly plan');
+  assert.equal(metrics.monthlyRemaining, 90000 - 725);
+});
+
+test('daily remaining can go below zero when essential spending exceeds its daily limit', () => {
+  const metrics = calculateMonthMetrics({
+    monthKey: '2025-04', today: '2025-04-12',
+    coreBudget: { transport: 3000 },
+    transactions: [{ type: 'expense', cat: 'مواصلات', amount: 200, date: '2025-04-12' }],
+  });
+  assert.equal(metrics.dailyLimit, 100);
+  assert.equal(metrics.dailyRemaining, -100);
+  assert.equal(metrics.todayProgress, 2);
+});
+
+test('Arabic legacy category labels resolve to the intended essential category', () => {
+  assert.equal(resolveCoreCategory('المواصلات اليومية'), 'transport');
+  assert.equal(resolveCoreCategory('اشتراك الجيم'), 'gym');
+  assert.equal(resolveCoreCategory('الصيدلية والأدوية'), 'medicine');
+  assert.equal(resolveCoreCategory('شحن رصيد الموبايل'), 'credit');
+  assert.equal(resolveCoreCategory('مصروف البيت'), '');
+});
+
+test('legacy category budgets and explicit new budgets coexist without losing zero allocations', () => {
+  const result = getCoreBudgetMap({
+    budget: [
+      { cat: 'مواصلات', total: 800 },
+      { cat: 'الجيم', limit: 500 },
+      { cat: 'مصروف البيت', total: 7000 },
+    ],
+    coreBudget: { transport: 0, barber: 250 },
+  });
+  assert.equal(result.transport, 0, 'an explicitly saved zero takes precedence over an old cap');
+  assert.equal(result.gym, 500);
+  assert.equal(result.barber, 250);
+});
+
+test('calendar day count handles February in both leap and common years', () => {
+  assert.equal(daysInMonth('2024-02'), 29);
+  assert.equal(daysInMonth('2025-02'), 28);
+});
+
+test('USD transaction values convert to EGP when calculating monthly totals', () => {
+  const metrics = calculateMonthMetrics({
+    monthKey: '2025-05', today: '2025-05-10', rates: { USD: 50 },
+    transactions: [
+      { type: 'income', amount: 10, currency: 'USD', date: '2025-05-01' },
+      { type: 'expense', amount: 2, currency: 'USD', date: '2025-05-02' },
+    ],
+  });
+  assert.equal(metrics.income, 500);
+  assert.equal(metrics.expenses, 100);
+  assert.equal(metrics.savings, 400);
+});
+
+test('a saved zero monthly plan is distinct from a missing plan', () => {
+  const empty = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-01' });
+  const zero = calculateMonthMetrics({ monthKey: '2025-06', today: '2025-06-01', expectedMonthly: 0 });
+  assert.equal(empty.hasExpectedMonthly, false);
+  assert.equal(zero.hasExpectedMonthly, true);
+  assert.equal(zero.monthlyRemaining, 0);
+});
+
+test('custom essential categories are included in daily allowance, while discretionary ones are not', () => {
+  const categories = [
+    { key: 'pets', name: 'حيوانات أليفة', essential: true },
+    { key: 'coffee', name: 'قهوة', essential: false },
+  ];
+  const metrics = calculateMonthMetrics({
+    monthKey: '2025-03', today: '2025-03-05', categories,
+    coreBudget: { transport: 310, pets: 620, coffee: 900 },
+    transactions: [
+      { type: 'expense', cat: 'pets', amount: 30, date: '2025-03-05' },
+      { type: 'expense', cat: 'coffee', amount: 100, date: '2025-03-05' },
+    ],
+  });
+  assert.equal(metrics.coreMonthlyTotal, 930);
+  assert.equal(metrics.dailyLimit, 30);
+  assert.equal(metrics.coreTodaySpent, 30);
+  assert.deepEqual(getEssentialCategories(categories).map(item => item.key), ['transport', 'gym', 'barber', 'medicine', 'credit', 'pets']);
+});
+
+test('custom essential category allocation is preserved while classified as discretionary', () => {
+  const categories = [{ key: 'home', name: 'البيت', essential: false }];
+  const map = getCoreBudgetMap({ coreBudget: { home: 2500 }, categories });
+  assert.equal(map.home, 2500);
+  assert.equal(calculateMonthMetrics({ monthKey: '2025-01', today: '2025-01-01', categories, coreBudget: map }).coreMonthlyTotal, 0);
+});
+
+test('weekly budgets follow month-start seven-day periods and count spending by transaction date', () => {
+  assert.deepEqual(getMonthWeekSlots('2025-02').map(({ start, end }) => [start, end]), [
+    ['2025-02-01', '2025-02-07'], ['2025-02-08', '2025-02-14'],
+    ['2025-02-15', '2025-02-21'], ['2025-02-22', '2025-02-28'],
+  ]);
+  const weeks = calculateWeeklyBudgets({
+    monthKey: '2025-02', weeklyBudgets: [{ start: '2025-02-08', end: '2025-02-14', limit: 500 }],
+    transactions: [
+      { type: 'expense', amount: 80, date: '2025-02-07' },
+      { type: 'expense', amount: 120, date: '2025-02-08' },
+      { type: 'income', amount: 600, date: '2025-02-09' },
+    ],
+  });
+  assert.equal(weeks[0].spent, 80);
+  assert.equal(weeks[1].spent, 120);
+  assert.equal(weeks[1].remaining, 380);
+});
+
+test('net worth includes EGP-converted wallets and investments, receivables, less liabilities', () => {
+  const wealth = calculateWealth({
+    rates: { USD: 50 },
+    wallets: [{ balance: 1000, currency: 'EGP' }, { balance: 10, currency: 'USD' }],
+    investments: [{ value: 200, currency: 'USD' }, { value: 300, currency: 'EGP' }],
+    debts: { lent: [{ amount: 500, currency: 'EGP' }], owe: [{ amount: 4, currency: 'USD' }] },
+  });
+  assert.equal(wealth.walletAssets, 1500);
+  assert.equal(wealth.investmentAssets, 10300);
+  assert.equal(wealth.receivables, 500);
+  assert.equal(wealth.liabilities, 200);
+  assert.equal(wealth.totalAssets, 12300);
+  assert.equal(wealth.netWorth, 12100);
+});

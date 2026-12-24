@@ -1,0 +1,216 @@
+export const LEGACY_STORAGE_KEY = 'floosi_v3';
+
+export const CORE_CATEGORIES = [
+  { key: 'transport', label: 'المواصلات', icon: '🚌', color: '#70cdb8', aliases: ['مواصلات', 'مواصلات عامة', 'تنقل', 'بنزين', 'وقود', 'transport', 'transportation', 'commute', 'transit', 'fuel', 'taxi', 'uber'] },
+  { key: 'gym', label: 'الجيم', icon: '🏋️', color: '#9b8af4', aliases: ['جيم', 'gym', 'fitness', 'fitness club'] },
+  { key: 'barber', label: 'الحلاق', icon: '💈', color: '#e9b86e', aliases: ['حلاق', 'حلاقة', 'barber', 'haircut'] },
+  { key: 'medicine', label: 'الأدوية', icon: '💊', color: '#ee8b9d', aliases: ['ادوية', 'دواء', 'علاج', 'صيدلية', 'medicine', 'medication', 'pharmacy', 'medical'] },
+  { key: 'credit', label: 'رصيد الهاتف', icon: '📱', color: '#72b6ed', aliases: ['رصيد', 'رصيد الهاتف', 'رصيد الموبايل', 'شحن رصيد', 'كارت شحن', 'mobile credit', 'phone credit', 'top up', 'topup', 'recharge'] },
+];
+
+export const DEFAULT_STATE = {
+  profile: { name: '', currency: 'EGP', monthlyExpensePlans: {} },
+  transactions: [], debts: { owe: [], lent: [] }, goals: [], investments: [], wallets: [],
+  budget: [], coreBudget: {}, monthlyPlans: {}, categories: [], weeklyBudget: { limit: 0, startDate: '' },
+  weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: 49.15 },
+  sheets: { url: '' }, recurring: [], shoppingList: [],
+};
+
+export function normalizeText(value) {
+  return String(value ?? '').toLowerCase().normalize('NFKD')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[\s_-]+/g, ' ').trim();
+}
+
+function matchCoreKey(value) {
+  const text = normalizeText(value);
+  if (!text) return '';
+  for (const category of CORE_CATEGORIES) {
+    const choices = [category.key, category.label, ...category.aliases].map(normalizeText);
+    if (choices.some(alias => text === alias || (alias.length >= 4 && text.includes(alias)))) return category.key;
+  }
+  return '';
+}
+
+export function resolveCoreCategory(value, categories = []) {
+  if (value && typeof value === 'object') {
+    const direct = matchCoreKey(value.key) || matchCoreKey(value.name) || matchCoreKey(value.label);
+    if (direct) return direct;
+  }
+  const raw = String(value ?? '');
+  const direct = matchCoreKey(raw);
+  if (direct) return direct;
+  const category = (Array.isArray(categories) ? categories : []).find(item => String(item.key) === raw || normalizeText(item.name) === normalizeText(raw));
+  return category ? (matchCoreKey(category.key) || matchCoreKey(category.name)) : '';
+}
+
+/** Base categories are virtual for old accounts; custom records override their metadata/classification. */
+export function getCategories(categories = []) {
+  const saved = Array.isArray(categories) ? categories : [];
+  const result = CORE_CATEGORIES.map(base => {
+    const override = saved.find(item => String(item?.key) === base.key || normalizeText(item?.name) === normalizeText(base.label));
+    return { ...base, ...(override || {}), key: base.key, name: override?.name || base.label, essential: override?.essential ?? true, isCore: true };
+  });
+  for (const item of saved) {
+    if (!item?.key || !item?.name || result.some(category => category.key === String(item.key))) continue;
+    result.push({ icon: '🧾', color: '#7ce0b3', essential: false, isCore: false, ...item, key: String(item.key) });
+  }
+  return result;
+}
+
+export function getCategory(value, categories = []) {
+  const list = getCategories(categories);
+  if (value && typeof value === 'object') value = value.key ?? value.name ?? value.label;
+  const raw = String(value ?? '');
+  const norm = normalizeText(raw);
+  const exact = list.find(item => String(item.key) === raw || normalizeText(item.name) === norm);
+  if (exact) return exact;
+  const coreKey = matchCoreKey(raw);
+  return coreKey ? list.find(item => item.key === coreKey) : undefined;
+}
+
+export function getTransactionCategoryKey(transaction, fallback = 'transport') {
+  const value = transaction?.catKey || transaction?.cat || transaction?.category;
+  if (value && typeof value === 'object') return String(value.key || value.name || value.label || fallback);
+  return String(value || fallback);
+}
+
+export function getEssentialCategories(categories = []) {
+  return getCategories(categories).filter(category => category.essential === true);
+}
+
+export function isEssentialCategory(value, categories = []) {
+  return getCategory(value, categories)?.essential === true;
+}
+
+export function getCairoDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day}`;
+}
+
+export function currentMonthKey(date = new Date()) { return getCairoDate(date).slice(0, 7); }
+
+export function daysInMonth(monthKey) {
+  const [year, month] = String(monthKey).split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return 30;
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function toEGP(amount, currency = 'EGP', rates = {}) {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) return 0;
+  if (String(currency).toUpperCase() === 'USD') return numeric * (Number(rates?.USD) || 49.15);
+  return numeric;
+}
+
+function budgetAmount(row) { return Math.max(0, Number(row?.total ?? row?.limit ?? row?.amount ?? 0) || 0); }
+
+function categoryKey(value, categories = []) {
+  const meta = getCategory(value, categories);
+  if (meta) return meta.key;
+  const raw = String(value ?? '');
+  return resolveCoreCategory(raw, categories) || raw;
+}
+
+/** Keeps allocations for inactive/non-essential categories so changing their type never loses a cap. */
+export function getCoreBudgetMap({ coreBudget = {}, budget = [], categories = [] } = {}) {
+  const result = Object.fromEntries(getCategories(categories).map(category => [category.key, 0]));
+  for (const row of Array.isArray(budget) ? budget : []) {
+    const raw = row?.catKey || row?.cat || row?.category;
+    const key = categoryKey(raw, categories);
+    if (key) result[key] = (Number(result[key]) || 0) + budgetAmount(row);
+  }
+  for (const [key, value] of Object.entries(coreBudget || {})) {
+    if (value !== undefined && value !== null && value !== '') result[key] = Math.max(0, Number(value) || 0);
+  }
+  return result;
+}
+
+function transactionAmount(transaction, rates) { return toEGP(transaction?.amount, transaction?.currency, rates); }
+
+export function calculateMonthMetrics({
+  transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), expectedMonthly = null,
+  coreBudget = {}, budget = [], categories = [], rates = {},
+} = {}) {
+  const monthDays = daysInMonth(monthKey);
+  const monthTransactions = (Array.isArray(transactions) ? transactions : []).filter(tx => typeof tx?.date === 'string' && tx.date.slice(0, 7) === monthKey);
+  const expenses = monthTransactions.filter(tx => tx.type === 'expense');
+  const income = monthTransactions.filter(tx => tx.type === 'income');
+  const expenseTotal = expenses.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+  const incomeTotal = income.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+  const planValue = Number(expectedMonthly);
+  const hasExpectedMonthly = expectedMonthly !== null && expectedMonthly !== undefined && expectedMonthly !== '' && Number.isFinite(planValue);
+  const monthlyRemaining = hasExpectedMonthly ? planValue - expenseTotal : null;
+  const budgetMap = getCoreBudgetMap({ coreBudget, budget, categories });
+  const essentialKeys = new Set(getEssentialCategories(categories).map(category => category.key));
+  const coreMonthlyTotal = Object.entries(budgetMap).reduce((sum, [key, amount]) => sum + (essentialKeys.has(key) ? Number(amount) || 0 : 0), 0);
+  const dailyLimit = coreMonthlyTotal / monthDays;
+  const coreTodaySpent = expenses.filter(tx => tx.date === today && isEssentialCategory(tx.catKey || tx.cat || tx.category, categories))
+    .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+  const elapsedDays = monthKey === today.slice(0, 7) ? Math.max(1, Math.min(monthDays, Number(today.slice(8, 10)) || 1)) : monthDays;
+  const projectedMonthExpenses = expenseTotal > 0 ? (expenseTotal / elapsedDays) * monthDays : 0;
+  const savings = incomeTotal - expenseTotal;
+  return {
+    monthKey, monthDays, elapsedDays, daysRemaining: Math.max(0, monthDays - elapsedDays), income: incomeTotal,
+    expenses: expenseTotal, savings, savingRate: incomeTotal > 0 ? (savings / incomeTotal) * 100 : 0,
+    hasExpectedMonthly, expectedMonthly: hasExpectedMonthly ? planValue : null, monthlyRemaining,
+    monthProgress: hasExpectedMonthly && planValue > 0 ? Math.min(1, expenseTotal / planValue) : 0,
+    projectedMonthExpenses, budgetMap, essentialKeys: [...essentialKeys], coreMonthlyTotal,
+    hasDailyBudget: coreMonthlyTotal > 0, dailyLimit, coreTodaySpent, dailyRemaining: dailyLimit - coreTodaySpent,
+    todayProgress: dailyLimit > 0 ? coreTodaySpent / dailyLimit : 0,
+  };
+}
+
+export function categoryTotals(transactions = [], monthKey = currentMonthKey(), categories = [], rates = {}) {
+  const totals = new Map();
+  for (const tx of Array.isArray(transactions) ? transactions : []) {
+    if (tx?.type !== 'expense' || !String(tx?.date || '').startsWith(monthKey)) continue;
+    const key = categoryKey(tx.catKey || tx.cat || tx.category || 'other', categories);
+    const meta = getCategory(key, categories);
+    const name = meta?.name || (key === 'other' ? 'أخرى' : key);
+    const current = totals.get(key) || { key, name, icon: meta?.icon || '🧾', color: meta?.color || '#7ce0b3', amount: 0, count: 0 };
+    current.amount += transactionAmount(tx, rates);
+    current.count += 1;
+    totals.set(key, current);
+  }
+  return [...totals.values()].sort((a, b) => b.amount - a.amount);
+}
+
+function dateKeyUTC(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function getMonthWeekSlots(monthKey) {
+  const [year, month] = String(monthKey).split('-').map(Number);
+  if (!year || !month) return [];
+  const count = daysInMonth(monthKey);
+  const slots = [];
+  for (let day = 1, index = 1; day <= count; day += 7, index += 1) {
+    const endDay = Math.min(count, day + 6);
+    slots.push({ index, start: `${monthKey}-${String(day).padStart(2, '0')}`, end: `${monthKey}-${String(endDay).padStart(2, '0')}` });
+  }
+  return slots;
+}
+
+export function calculateWeeklyBudgets({ transactions = [], weeklyBudgets = [], monthKey = currentMonthKey(), rates = {} } = {}) {
+  const saved = Array.isArray(weeklyBudgets) ? weeklyBudgets : [];
+  return getMonthWeekSlots(monthKey).map(slot => {
+    const plan = saved.find(item => item.start === slot.start && item.end === slot.end);
+    const spent = (Array.isArray(transactions) ? transactions : []).filter(tx => tx.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
+      .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+    const limit = Math.max(0, Number(plan?.limit) || 0);
+    return { ...slot, ...(plan || {}), limit, spent, remaining: limit - spent, hasLimit: limit > 0 };
+  });
+}
+
+export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, investments = [], rates = {} } = {}) {
+  const owe = Array.isArray(debts) ? debts.filter(debt => debt.dir === 'owe') : (debts?.owe || []);
+  const lent = Array.isArray(debts) ? debts.filter(debt => debt.dir !== 'owe') : (debts?.lent || []);
+  const walletAssets = (Array.isArray(wallets) ? wallets : []).reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, rates), 0);
+  const investmentAssets = (Array.isArray(investments) ? investments : []).reduce((sum, investment) => sum + toEGP(investment.value, investment.currency, rates), 0);
+  const receivables = lent.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
+  const liabilities = owe.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
+  const totalAssets = walletAssets + investmentAssets + receivables;
+  return { walletAssets, investmentAssets, receivables, liabilities, totalAssets, netWorth: totalAssets - liabilities };
+}

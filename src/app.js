@@ -1,0 +1,1246 @@
+import {
+  CORE_CATEGORIES,
+  DEFAULT_STATE,
+  LEGACY_STORAGE_KEY,
+  calculateMonthMetrics,
+  categoryTotals,
+  currentMonthKey,
+  getCategories,
+  getCategory,
+  getCairoDate,
+  getCoreBudgetMap,
+  getTransactionCategoryKey,
+  resolveCoreCategory,
+  toEGP,
+} from './finance.js';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js';
+import { mountExtendedFeatures } from './extended.js';
+
+// Same Apps Script Web App URL used by the uploaded app.
+const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
+const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
+const CLIENT_ID_KEY = 'floosi_sync_client_id_v1';
+const LAST_SYNC_KEY = 'floosi_lastSync';
+const PAGE_META = {
+  dashboard: ['نظرة عامة', 'ملخصك المالي'],
+  transactions: ['المعاملات', 'دخل ومصروف واضحين'],
+  wallets: ['المحافظ', 'سيولتك في مكان واحد'],
+  budget: ['الميزانية', 'خطة الشهر وحدّ اليوم'],
+  weekly: ['ميزانية الأسابيع', 'قسّم الشهر أسبوع أسبوع'],
+  debts: ['الديون', 'اللي عليك واللي ليك'],
+  investments: ['الاستثمارات', 'قيمة أصولك الحالية'],
+  goals: ['أهداف الادخار', 'كل خطوة بتقرّبك'],
+  insights: ['تحليلاتي', 'صورة أوضح عن عاداتك'],
+  categories: ['الفئات', 'صنّفها بطريقتك'],
+  shopping: ['سلة المشتريات', 'خطط قبل ما تشتري'],
+  recurring: ['المصروفات المتكررة', 'الحاجات اللي بتتكرر'],
+  settings: ['الإعدادات', 'بياناتك تحت سيطرتك'],
+};
+const ICONS = {
+  overview: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/>',
+  transactions: '<path d="M8 5H20M8 12H20M8 19H20"/><path d="M4 5h.01M4 12h.01M4 19h.01" stroke-width="3"/>',
+  budget: '<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/>',
+  goals: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
+  insights: '<path d="M4 19.5V12M10 19.5V5M16 19.5v-9M22 19.5V2.5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1a1.7 1.7 0 1 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 1 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 1 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 1 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 1 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  download: '<path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/>',
+  upload: '<path d="M12 15V3m0 0L8 7m4-4 4 4M4 17v3h16v-3"/>',
+  sync: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  income: '<path d="M12 19V5m0 0-6 6m6-6 6 6"/>',
+  expense: '<path d="M12 5v14m0 0 6-6m-6 6-6-6"/>',
+  savings: '<path d="M19.5 8.5a4.5 4.5 0 0 0-7.5-3.3A4.5 4.5 0 0 0 4.5 8.5c0 5 7.5 10 7.5 10s7.5-5 7.5-10Z"/><path d="M8 11h2l1-2 2 4 1-2h2"/>',
+  wallet: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H20v16H6.5A2.5 2.5 0 0 1 4 17.5v-11Z"/><path d="M4 7h13a2 2 0 0 1 2 2v2h-4a2 2 0 0 0 0 4h4v2"/><path d="M15 13h.01" stroke-width="3"/>',
+  sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z"/>',
+  backup: '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3M5 7V4h14v3"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
+  shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+  edit: '<path d="m4 16.5-.8 4.3 4.3-.8L19.7 7.8a2.4 2.4 0 0 0-3.4-3.4L4 16.5Z"/><path d="m14.5 6.2 3.3 3.3"/>',
+  trash: '<path d="M4 7h16M10 11v6m4-6v6M5.5 7l1 14h11l1-14M9 7V4h6v3"/>',
+};
+
+const clone = value => JSON.parse(JSON.stringify(value));
+const byId = id => document.getElementById(id);
+const numberFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 0 });
+const preciseFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
+let state = loadState();
+let syncQueue = null;
+let extended = null;
+let activePage = 'dashboard';
+let toastTimer = null;
+
+function safeRead(key, fallback = null) {
+  try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); }
+  catch { return fallback; }
+}
+
+function loadState() {
+  const saved = safeRead(LEGACY_STORAGE_KEY, {}) || {};
+  const plans = {
+    ...(saved.monthlyPlans || {}),
+    ...(saved.profile?.monthlyExpensePlans || {}),
+  };
+  const next = {
+    ...clone(DEFAULT_STATE),
+    ...saved,
+    profile: { ...DEFAULT_STATE.profile, ...(saved.profile || {}), monthlyExpensePlans: plans },
+    transactions: Array.isArray(saved.transactions) ? saved.transactions : [],
+    wallets: Array.isArray(saved.wallets) ? saved.wallets : [],
+    goals: Array.isArray(saved.goals) ? saved.goals : [],
+    investments: Array.isArray(saved.investments) ? saved.investments : [],
+    recurring: Array.isArray(saved.recurring) ? saved.recurring : [],
+    shoppingList: Array.isArray(saved.shoppingList) ? saved.shoppingList : [],
+    categories: Array.isArray(saved.categories) ? saved.categories : [],
+    budget: Array.isArray(saved.budget) ? saved.budget : [],
+    weeklyBudgets: Array.isArray(saved.weeklyBudgets) ? saved.weeklyBudgets : [],
+    debts: Array.isArray(saved.debts)
+      ? { owe: saved.debts.filter(debt => debt.dir === 'owe').map(({ dir, ...rest }) => rest), lent: saved.debts.filter(debt => debt.dir !== 'owe').map(({ dir, ...rest }) => rest) }
+      : saved.debts || { owe: [], lent: [] },
+    rates: { ...DEFAULT_STATE.rates, ...(saved.rates || {}) },
+    sheets: { ...DEFAULT_STATE.sheets, ...(saved.sheets || {}) },
+    monthlyPlans: plans,
+    coreBudget: getCoreBudgetMap({ coreBudget: saved.coreBudget || {}, budget: saved.budget || [], categories: saved.categories || [] }),
+  };
+  if (!next.sheets.url) next.sheets.url = SHEETS_HARDCODED_URL;
+  return next;
+}
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+function money(value, { precise = false, sign = false } = {}) {
+  const numeric = Number(value) || 0;
+  const prefix = sign && numeric > 0 ? '+' : numeric < 0 ? '−' : '';
+  const amount = precise ? preciseFormat.format(Math.abs(numeric)) : numberFormat.format(Math.round(Math.abs(numeric)));
+  return `${prefix}${amount} ج.م`;
+}
+
+function percent(value) {
+  if (!Number.isFinite(Number(value))) return '0%';
+  return `${Math.round(Number(value))}%`;
+}
+
+function formatMonth(monthKey) {
+  if (!/^\d{4}-\d{2}$/.test(String(monthKey))) return 'هذا الشهر';
+  const date = new Date(`${monthKey}-01T12:00:00Z`);
+  return new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+function formatDate(dateKey) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey))) return String(dateKey || '');
+  return new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${dateKey}T12:00:00Z`));
+}
+
+function formatSyncTime(value) {
+  if (!value) return 'لم تتم المزامنة بعد';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'آخر إرسال محفوظ';
+  return `آخر إرسال ${new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }).format(date)}`;
+}
+
+function toast(message, kind = 'success') {
+  const region = byId('toastRegion');
+  if (!region) return;
+  region.replaceChildren();
+  const item = document.createElement('div');
+  item.className = `toast${kind === 'error' ? ' error' : kind === 'warning' ? ' warning' : ''}`;
+  item.textContent = message;
+  region.append(item);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => item.remove(), 3800);
+}
+
+function setConnection(message, mode = 'idle') {
+  const text = byId('connectionText');
+  const dot = byId('connectionDot');
+  if (text) text.textContent = message;
+  if (dot) dot.className = `connection-dot${mode === 'good' ? ' is-good' : mode === 'bad' ? ' is-bad' : ''}`;
+  const last = byId('lastSyncLabel');
+  if (last) last.textContent = mode === 'sending' ? 'جاري إرسال التغييرات…' : message;
+  const settings = byId('syncSettingsStatus');
+  if (settings) settings.textContent = message;
+}
+
+function injectIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach(node => {
+    const key = node.dataset.icon;
+    if (!ICONS[key]) return;
+    node.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[key]}</svg>`;
+  });
+}
+
+function getMonthlyPlan(monthKey = currentMonthKey()) {
+  if (Object.prototype.hasOwnProperty.call(state.monthlyPlans || {}, monthKey)) return state.monthlyPlans[monthKey];
+  const profilePlans = state.profile?.monthlyExpensePlans || {};
+  return Object.prototype.hasOwnProperty.call(profilePlans, monthKey) ? profilePlans[monthKey] : null;
+}
+
+function monthMetrics(monthKey = currentMonthKey()) {
+  return calculateMonthMetrics({
+    transactions: state.transactions,
+    monthKey,
+    today: getCairoDate(),
+    expectedMonthly: getMonthlyPlan(monthKey),
+    coreBudget: state.coreBudget,
+    budget: state.budget,
+    categories: state.categories,
+    rates: state.rates,
+  });
+}
+
+function currentCoreSpending(monthKey = currentMonthKey(), todayOnly = false) {
+  const totals = Object.fromEntries(CORE_CATEGORIES.map(category => [category.key, 0]));
+  const today = getCairoDate();
+  for (const tx of state.transactions) {
+    if (tx.type !== 'expense' || !String(tx.date || '').startsWith(monthKey) || (todayOnly && tx.date !== today)) continue;
+    const key = resolveCoreCategory(tx.catKey || tx.cat || tx.category, state.categories);
+    if (key) totals[key] += toEGP(tx.amount, tx.currency, state.rates);
+  }
+  return totals;
+}
+
+function getCategoryName(value) {
+  const stored = getCategory(value, state.categories);
+  if (stored) return stored.name;
+  const key = resolveCoreCategory(value, state.categories);
+  if (key) return CORE_CATEGORIES.find(category => category.key === key)?.label || String(value);
+  const existing = state.categories.find(category => String(category.key) === String(value) || String(category.name) === String(value));
+  return existing?.name || (String(value || '') === 'other' ? 'أخرى' : String(value || 'مصروف'));
+}
+
+function getCategoryIcon(value) {
+  const stored = getCategory(value, state.categories);
+  if (stored?.icon) return stored.icon;
+  const key = resolveCoreCategory(value, state.categories);
+  return CORE_CATEGORIES.find(category => category.key === key)?.icon ||
+    state.categories.find(category => String(category.key) === String(value))?.icon || '🧾';
+}
+
+function getPageFromUrl() {
+  const value = new URLSearchParams(location.search).get('page');
+  return PAGE_META[value] ? value : 'dashboard';
+}
+
+function showPage(page, { push = false } = {}) {
+  if (!PAGE_META[page]) page = 'dashboard';
+  activePage = page;
+  document.querySelectorAll('.page-view').forEach(view => view.classList.toggle('is-active', view.dataset.view === page));
+  document.querySelectorAll('.nav-link[data-page]').forEach(button => button.classList.toggle('is-active', button.dataset.page === page));
+  const moreMenu = byId('mobileMoreMenu');
+  const moreToggle = byId('mobileMoreToggle');
+  if (moreMenu) moreMenu.hidden = true;
+  if (moreToggle) {
+    moreToggle.setAttribute('aria-expanded', 'false');
+    moreToggle.classList.toggle('is-active', ['weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
+  }
+  byId('pageTitle').textContent = PAGE_META[page][0];
+  byId('topbarEyebrow').textContent = PAGE_META[page][1];
+  if (push) {
+    const url = new URL(location.href);
+    url.searchParams.set('page', page);
+    history.pushState({ page }, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+  if (page === 'budget') renderBudget();
+  if (page === 'transactions') renderTransactions();
+  if (page === 'goals') renderGoals();
+  if (page === 'insights') renderAnalytics();
+  if (page === 'settings') renderSettings();
+  if (['wallets', 'weekly', 'debts', 'investments', 'categories', 'shopping', 'recurring'].includes(page)) extended?.renderPage(page);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateNavRoute() {
+  const url = new URL(location.href);
+  url.searchParams.set('page', activePage);
+  history.replaceState({ page: activePage }, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+function updateMonthSelects() {
+  const months = new Set([currentMonthKey()]);
+  state.transactions.forEach(tx => {
+    const month = String(tx.date || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(month)) months.add(month);
+  });
+  const ordered = [...months].sort((a, b) => b.localeCompare(a));
+  for (const id of ['transactionMonth', 'analyticsMonth']) {
+    const select = byId(id);
+    if (!select) continue;
+    const prior = select.value;
+    const firstLabel = id === 'transactionMonth' ? 'كل الشهور' : '';
+    const firstValue = id === 'transactionMonth' ? 'all' : currentMonthKey();
+    const choices = id === 'transactionMonth' ? ['<option value="all">كل الشهور</option>'] : [];
+    ordered.forEach(month => choices.push(`<option value="${month}">${escapeHTML(formatMonth(month))}</option>`));
+    select.innerHTML = choices.join('');
+    if (prior && (prior === 'all' || ordered.includes(prior))) select.value = prior;
+    else select.value = firstValue;
+  }
+}
+
+function renderDashboard() {
+  const month = currentMonthKey();
+  const today = getCairoDate();
+  const metric = monthMetrics(month);
+  const monthPlan = getMonthlyPlan(month);
+  byId('todayLabel').textContent = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${today}T12:00:00Z`));
+  byId('heroDate').textContent = formatDate(today);
+  const name = String(state.profile?.name || '').trim();
+  byId('welcomeTitle').textContent = name ? `أهلاً ${name}، دي صورتك النهارده` : 'أهلاً بيك في فلوسي';
+  byId('dashboardMonth').textContent = formatMonth(month);
+  if (document.activeElement !== byId('monthlyPlanInput')) byId('monthlyPlanInput').value = monthPlan ?? '';
+
+  byId('dailyLimit').textContent = metric.hasDailyBudget ? money(metric.dailyLimit) : 'غير محدد';
+  byId('dailySpent').textContent = money(metric.coreTodaySpent);
+  const dailyNegative = metric.hasDailyBudget && metric.dailyRemaining < 0;
+  byId('dailyRemaining').textContent = metric.hasDailyBudget ? money(metric.dailyRemaining) : '—';
+  byId('dailyRemaining').classList.toggle('is-negative', dailyNegative);
+  byId('dailyCaption').textContent = dailyNegative ? 'التجاوز عن الحد اليومي' : 'المتاح لك اليوم';
+  const dailyStatus = byId('dailyStatus');
+  dailyStatus.className = 'status-pill';
+  if (!metric.hasDailyBudget) {
+    dailyStatus.textContent = 'حدد المخصصات';
+    dailyStatus.classList.add('status-neutral');
+  } else if (dailyNegative) {
+    dailyStatus.textContent = 'تجاوزت الحد';
+    dailyStatus.classList.add('status-danger');
+  } else if (metric.todayProgress >= .8) {
+    dailyStatus.textContent = 'قربت من الحد';
+    dailyStatus.classList.add('status-warning');
+  } else {
+    dailyStatus.textContent = 'ماشي كويس';
+    dailyStatus.classList.add('status-success');
+  }
+  const dailyBar = byId('dailyProgress');
+  dailyBar.style.width = `${Math.max(metric.hasDailyBudget ? 3 : 0, Math.min(100, metric.todayProgress * 100))}%`;
+  dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : metric.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
+  byId('dailyFormulaHint').textContent = metric.hasDailyBudget
+    ? `مخصصاتك الأساسية ${money(metric.coreMonthlyTotal)} ÷ ${metric.monthDays} يوم.`
+    : 'حدد مخصصات المواصلات والجيم والحلاق والأدوية ورصيد الهاتف.';
+
+  const remaining = byId('monthlyRemaining');
+  remaining.textContent = metric.hasExpectedMonthly ? money(metric.monthlyRemaining) : '—';
+  remaining.classList.toggle('is-negative', metric.hasExpectedMonthly && metric.monthlyRemaining < 0);
+  byId('monthlyRemainingCaption').textContent = !metric.hasExpectedMonthly ? 'اكتب المتوقع للشهر' : metric.monthlyRemaining < 0 ? 'التجاوز عن خطتك' : 'المتبقي من خطتك';
+  byId('monthSpent').textContent = money(metric.expenses);
+  const monthBar = byId('monthProgress');
+  const monthRatio = metric.hasExpectedMonthly ? (metric.expectedMonthly > 0 ? metric.expenses / metric.expectedMonthly : metric.expenses > 0 ? 1 : 0) : 0;
+  monthBar.style.width = `${Math.max(monthRatio > 0 ? 2 : 0, Math.min(100, monthRatio * 100))}%`;
+  monthBar.style.background = metric.monthlyRemaining < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
+  if (!metric.hasExpectedMonthly) {
+    byId('monthForecast').textContent = 'اكتب خطتك الشهرية عشان تتابع المتبقي والتوقع.';
+  } else if (metric.projectedMonthExpenses > metric.expectedMonthly) {
+    byId('monthForecast').textContent = `على إيقاع الصرف الحالي، المتوقع ${money(metric.projectedMonthExpenses)} — أعلى من الخطة.`;
+  } else {
+    byId('monthForecast').textContent = `التوقع الحالي لنهاية الشهر: ${money(metric.projectedMonthExpenses)}.`;
+  }
+
+  byId('metricIncome').textContent = money(metric.income);
+  byId('metricExpenses').textContent = money(metric.expenses);
+  byId('metricSavings').textContent = money(metric.savings, { sign: true });
+  byId('metricSavings').classList.toggle('is-negative', metric.savings < 0);
+  byId('metricSavingRate').textContent = metric.income > 0 ? `معدل الادخار ${percent(metric.savingRate)}` : 'من الدخل المسجل';
+  const assets = state.wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state.rates), 0);
+  byId('metricAssets').textContent = money(assets);
+  renderWeekChart(byId('weekChart'), month);
+  renderCategoryBreakdown(byId('dashboardCategories'), month, 5);
+  renderTransactionRows(byId('recentTransactions'), [...state.transactions].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0)).slice(0, 5));
+  renderGoalPreview();
+}
+
+function dateOffset(dateKey, offset) {
+  const date = new Date(`${dateKey}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function expenseOn(dateKey) {
+  return state.transactions.filter(tx => tx.type === 'expense' && tx.date === dateKey)
+    .reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state.rates), 0);
+}
+
+function renderWeekChart(container, monthKey) {
+  if (!container) return;
+  const today = getCairoDate();
+  const dates = Array.from({ length: 7 }, (_, index) => dateOffset(today, index - 6));
+  const values = dates.map(expenseOn);
+  const max = Math.max(...values, 1);
+  byId('weekSpendTotal').textContent = money(values.reduce((sum, value) => sum + value, 0));
+  container.innerHTML = dates.map((date, index) => {
+    const value = values[index];
+    const height = value > 0 ? Math.max(7, (value / max) * 100) : 3;
+    const label = date === today ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
+    return `<div class="chart-day" title="${escapeHTML(formatDate(date))}: ${escapeHTML(money(value))}"><span class="chart-day-amount">${value > 0 ? escapeHTML(numberFormat.format(Math.round(value))) : ''}</span><div class="chart-bar-wrap"><span class="chart-bar${date === today ? ' is-today' : ''}${value === 0 ? ' is-empty' : ''}" style="height:${height}%"></span></div><span class="chart-day-label">${escapeHTML(label)}</span></div>`;
+  }).join('');
+}
+
+function renderMonthWeekChart(container, monthKey) {
+  if (!container) return;
+  const totals = [0, 0, 0, 0, 0];
+  state.transactions.forEach(tx => {
+    if (tx.type !== 'expense' || !String(tx.date || '').startsWith(monthKey)) return;
+    const day = Number(String(tx.date).slice(8, 10));
+    if (day >= 1 && day <= 31) totals[Math.min(4, Math.floor((day - 1) / 7))] += toEGP(tx.amount, tx.currency, state.rates);
+  });
+  const max = Math.max(...totals, 1);
+  container.innerHTML = totals.map((value, index) => {
+    const height = value > 0 ? Math.max(7, value / max * 100) : 3;
+    return `<div class="chart-day" title="الأسبوع ${index + 1}: ${escapeHTML(money(value))}"><span class="chart-day-amount">${value > 0 ? escapeHTML(numberFormat.format(Math.round(value))) : ''}</span><div class="chart-bar-wrap"><span class="chart-bar${value === 0 ? ' is-empty' : ''}" style="height:${height}%"></span></div><span class="chart-day-label">الأسبوع ${index + 1}</span></div>`;
+  }).join('');
+}
+
+function renderCategoryBreakdown(container, monthKey, limit = Infinity) {
+  if (!container) return;
+  const items = categoryTotals(state.transactions, monthKey, state.categories, state.rates).slice(0, limit);
+  if (!items.length) {
+    container.innerHTML = '<div class="category-empty">سجّل مصروفاتك وهنا هتشوف توزيعها.</div>';
+    return;
+  }
+  const max = Math.max(...items.map(item => item.amount), 1);
+  container.innerHTML = items.map(item => {
+    const core = CORE_CATEGORIES.find(category => category.key === item.key);
+    const color = core?.color || '#7ce0b3';
+    return `<div class="category-row"><span class="category-name"><span class="category-emoji">${escapeHTML(getCategoryIcon(item.key))}</span><span>${escapeHTML(item.name)}</span></span><span class="category-meter"><span style="width:${Math.max(3, item.amount / max * 100)}%;--category-color:${color}"></span></span><strong class="category-amount">${escapeHTML(money(item.amount))}</strong></div>`;
+  }).join('');
+}
+
+function renderTransactionRows(container, transactions) {
+  if (!container) return;
+  if (!transactions.length) {
+    container.innerHTML = '<div class="empty-state">لسه مفيش معاملات هنا. ابدأ بإضافة أول حركة.</div>';
+    return;
+  }
+  container.innerHTML = transactions.map(tx => {
+    const type = tx.type === 'income' ? 'income' : tx.type === 'transfer' ? 'transfer' : 'expense';
+    const categoryKey = getTransactionCategoryKey(tx);
+    const label = type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل' : getCategoryName(categoryKey);
+    const amount = toEGP(tx.amount, tx.currency, state.rates);
+    const rawAmount = `${type === 'income' ? '+' : type === 'expense' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
+    const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : getCategoryIcon(categoryKey);
+    const id = escapeHTML(tx.id ?? '');
+    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
+  }).join('');
+  injectIcons(container);
+}
+
+function renderRecentTransactions() {
+  const month = byId('transactionMonth')?.value || 'all';
+  const type = byId('transactionType')?.value || 'all';
+  const needle = String(byId('transactionSearch')?.value || '').trim().toLocaleLowerCase();
+  const filtered = [...state.transactions].filter(tx => {
+    if (month !== 'all' && !String(tx.date || '').startsWith(month)) return false;
+    if (type !== 'all' && tx.type !== type) return false;
+    if (needle) {
+      const haystack = `${tx.desc || ''} ${tx.note || ''} ${getCategoryName(getTransactionCategoryKey(tx))} ${tx.type || ''}`.toLocaleLowerCase();
+      if (!haystack.includes(needle)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0));
+  byId('transactionCount').textContent = `${filtered.length} حركة`;
+  renderTransactionRows(byId('transactionList'), filtered);
+}
+
+function renderTransactions() {
+  updateMonthSelects();
+  renderRecentTransactions();
+}
+
+function renderBudget() {
+  const month = currentMonthKey();
+  const metric = monthMetrics(month);
+  const values = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
+  const spent = currentCoreSpending(month);
+  const list = byId('budgetCategoryList');
+  if (list) {
+    list.innerHTML = CORE_CATEGORIES.map(category => `<div class="budget-category-row"><div class="budget-category-info"><span class="category-emoji">${category.icon}</span><span class="budget-category-copy"><strong>${escapeHTML(category.label)}</strong><small>المبلغ الشهري المخصص</small></span></div><label class="budget-input-wrap"><span>ج.م</span><input type="number" min="0" step="50" inputmode="decimal" data-budget-key="${category.key}" value="${Number(values[category.key]) || 0}" aria-label="مخصص ${escapeHTML(category.label)} الشهري"></label></div>`).join('');
+  }
+  const total = Object.values(values).reduce((sum, value) => sum + value, 0);
+  byId('coreBudgetTotal').textContent = money(total);
+  byId('budgetDailyPreview').textContent = total > 0 ? money(total / metric.monthDays) : '—';
+  byId('budgetMonthLabel').textContent = formatMonth(month);
+  const planInput = byId('budgetMonthlyPlanInput');
+  if (document.activeElement !== planInput) planInput.value = getMonthlyPlan(month) ?? '';
+  const hasPlan = metric.hasExpectedMonthly;
+  byId('budgetMonthlyRemaining').textContent = hasPlan ? money(metric.monthlyRemaining) : '—';
+  byId('budgetMonthlyRemaining').classList.toggle('is-negative', hasPlan && metric.monthlyRemaining < 0);
+  byId('budgetMonthlySpent').textContent = money(metric.expenses);
+  byId('budgetDailyRemaining').textContent = metric.hasDailyBudget ? money(metric.dailyRemaining) : '—';
+  byId('budgetDailyRemaining').classList.toggle('is-negative', metric.hasDailyBudget && metric.dailyRemaining < 0);
+  byId('budgetDailyDetail').textContent = !metric.hasDailyBudget
+    ? 'أدخل مخصصاً لفئة أساسية واحدة على الأقل لتظهر ميزانيتك اليومية.'
+    : metric.dailyRemaining < 0 ? `تجاوزت الحد اليومي بـ ${money(Math.abs(metric.dailyRemaining))}.`
+      : `المتبقي بعد صرف ${money(metric.coreTodaySpent)} من الفئات الأساسية.`;
+  const todayRatio = byId('budgetTodayProgress');
+  todayRatio.style.width = `${Math.max(metric.todayProgress > 0 ? 3 : 0, Math.min(100, metric.todayProgress * 100))}%`;
+  todayRatio.style.background = metric.dailyRemaining < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
+  renderBudgetSpending(month, spent, values);
+}
+
+function renderBudgetSpending(month, spent, limits) {
+  const target = byId('budgetSpentList');
+  if (!target) return;
+  target.innerHTML = CORE_CATEGORIES.map(category => {
+    const limit = Number(limits[category.key]) || 0;
+    const amount = Number(spent[category.key]) || 0;
+    const ratio = limit > 0 ? amount / limit : 0;
+    const color = ratio > 1 ? '#ee8992' : category.color;
+    const remain = limit - amount;
+    return `<div class="budget-spent-row"><span class="budget-spent-name"><span class="category-emoji">${category.icon}</span>${escapeHTML(category.label)}</span><span class="category-meter"><span style="width:${Math.max(amount > 0 ? 3 : 0, Math.min(100, ratio * 100))}%;--category-color:${color}"></span></span><span class="budget-spent-values"><strong>${escapeHTML(money(amount))}</strong> / ${limit > 0 ? escapeHTML(money(limit)) : 'بدون حد'}${limit > 0 ? ` · ${remain >= 0 ? 'باقي' : 'زيادة'} ${escapeHTML(money(Math.abs(remain)))}` : ''}</span></div>`;
+  }).join('');
+}
+
+function renderGoalPreview() {
+  const goals = (state.goals || []).filter(goal => !goal.achieved).slice(0, 3);
+  const target = byId('dashboardGoals');
+  if (!goals.length) {
+    target.innerHTML = '<div class="category-empty">حدد هدف ادخار بسيط وابدأ تتابع تقدمك.</div>';
+    return;
+  }
+  target.innerHTML = goals.map(goal => {
+    const ratio = Number(goal.target) > 0 ? Math.min(100, (Number(goal.saved) || 0) / Number(goal.target) * 100) : 0;
+    return `<div class="goal-preview-row"><div class="goal-preview-head"><span>${escapeHTML(goal.name || 'هدف ادخار')}</span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-preview-head"><span>${escapeHTML(money(goal.saved || 0))}</span><span>من ${escapeHTML(money(goal.target || 0))}</span></div></div>`;
+  }).join('');
+}
+
+function renderGoals() {
+  const goals = state.goals || [];
+  const savedTotal = goals.reduce((sum, goal) => sum + (Number(goal.saved) || 0), 0);
+  const targetTotal = goals.reduce((sum, goal) => sum + (Number(goal.target) || 0), 0);
+  byId('goalActiveCount').textContent = String(goals.filter(goal => !goal.achieved).length);
+  byId('goalSavedTotal').textContent = money(savedTotal);
+  byId('goalTargetTotal').textContent = money(targetTotal);
+  const grid = byId('goalGrid');
+  if (!goals.length) {
+    grid.innerHTML = '<div class="panel empty-state" style="grid-column:1/-1">مفيش أهداف لسه. ابدأ بهدف صغير وواضح — حتى لو مبلغ بسيط.</div>';
+    return;
+  }
+  grid.innerHTML = goals.map((goal, index) => {
+    const target = Number(goal.target) || 0;
+    const saved = Number(goal.saved) || 0;
+    const ratio = target > 0 ? Math.min(100, saved / target * 100) : 0;
+    const remaining = Math.max(0, target - saved);
+    const date = goal.deadline || goal.date;
+    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div></article>`;
+  }).join('');
+  injectIcons(grid);
+}
+
+function renderAnalytics() {
+  updateMonthSelects();
+  const select = byId('analyticsMonth');
+  const month = select?.value || currentMonthKey();
+  const metric = monthMetrics(month);
+  byId('analysisSpent').textContent = money(metric.expenses);
+  byId('analysisForecast').textContent = money(metric.projectedMonthExpenses);
+  byId('analysisSavingRate').textContent = percent(metric.savingRate);
+  byId('analysisDaysLeft').textContent = String(metric.daysRemaining);
+  byId('analysisForecastNote').textContent = metric.hasExpectedMonthly
+    ? `الخطة ${money(metric.expectedMonthly)} · المتوقع ${metric.projectedMonthExpenses > metric.expectedMonthly ? 'يتجاوزها' : 'داخلها'}`
+    : 'أدخل الخطة الشهرية لمقارنة أدق';
+  byId('analysisMonthLabel').textContent = formatMonth(month);
+  renderMonthWeekChart(byId('monthWeekChart'), month);
+  renderCategoryBreakdown(byId('analysisCategories'), month, 8);
+  const title = byId('insightTitle');
+  const text = byId('insightText');
+  if (!state.transactions.some(tx => String(tx.date || '').startsWith(month))) {
+    title.textContent = 'ابدأ بالتسجيل';
+    text.textContent = 'سجّل أول معاملة في الشهر عشان تشوف اتجاه مصاريفك بصورة أدق.';
+  } else if (metric.hasExpectedMonthly && metric.monthlyRemaining < 0) {
+    title.textContent = 'مصاريفك عدّت الخطة';
+    text.textContent = `التجاوز الحالي ${money(Math.abs(metric.monthlyRemaining))}. راجع أعلى فئة صرف وحدّث الخطة لو تغيرت أولوياتك.`;
+  } else if (metric.hasExpectedMonthly && metric.projectedMonthExpenses > metric.expectedMonthly) {
+    title.textContent = 'خفّف الإيقاع شوية';
+    text.textContent = `لو استمر الصرف بنفس المعدل، ممكن توصل إلى ${money(metric.projectedMonthExpenses)} قبل نهاية الشهر.`;
+  } else if (metric.income > 0 && metric.savingRate >= 20) {
+    title.textContent = 'معدل ادخار قوي';
+    text.textContent = `أنت مدخر تقريباً ${percent(metric.savingRate)} من دخلك المسجل. حافظ على نفس العادة.`;
+  } else if (metric.income > 0 && metric.savings < 0) {
+    title.textContent = 'المصروف أعلى من الدخل';
+    text.textContent = `الفرق المسجل ${money(Math.abs(metric.savings))}. ابدأ بمراجعة المصاريف المتكررة والفئات الأعلى.`;
+  } else {
+    title.textContent = 'تابع خطتك بهدوء';
+    text.textContent = 'تسجيل المصاريف أولاً بأول يخلّي توقع نهاية الشهر أقرب للواقع.';
+  }
+}
+
+function renderSettings() {
+  const name = String(state.profile?.name || '').trim();
+  if (document.activeElement !== byId('profileNameInput')) byId('profileNameInput').value = name;
+  byId('profileAvatar').textContent = name ? name[0] : 'م';
+  byId('profileNameSide').textContent = name || 'دفترك المالي';
+  if (document.activeElement !== byId('sheetsUrlInput')) byId('sheetsUrlInput').value = state.sheets?.url || SHEETS_HARDCODED_URL;
+  byId('localDataCount').textContent = `${state.transactions.length} معاملة · ${state.goals.length} هدف`;
+  const last = localStorage.getItem(LAST_SYNC_KEY);
+  byId('syncSettingsStatus').textContent = last ? formatSyncTime(last) : (readOutbox() ? 'في انتظار الإرسال' : 'لم تتم المزامنة بعد');
+}
+
+function renderAll() {
+  updateMonthSelects();
+  renderDashboard();
+  renderTransactions();
+  renderBudget();
+  renderGoals();
+  renderAnalytics();
+  renderSettings();
+  extended?.renderAll();
+}
+
+function saveLocalState() {
+  state.profile = state.profile || {};
+  state.profile.monthlyExpensePlans = { ...(state.monthlyPlans || {}) };
+  try {
+    localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(state));
+    setConnection(navigator.onLine ? 'محفوظ على جهازك' : 'محفوظ محلياً — بدون إنترنت', navigator.onLine ? 'good' : 'bad');
+    return true;
+  } catch (error) {
+    setConnection('مساحة الحفظ ممتلئة', 'bad');
+    toast('تعذر الحفظ على الجهاز. صدّر نسخة وامسح بيانات قديمة.', 'error');
+    return false;
+  }
+}
+
+function clientId() {
+  let value = localStorage.getItem(CLIENT_ID_KEY);
+  if (!value) {
+    value = globalThis.crypto?.randomUUID?.() || `device-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(CLIENT_ID_KEY, value);
+  }
+  return value;
+}
+
+function updateLegacyBudgetRows() {
+  const existing = Array.isArray(state.budget) ? state.budget : [];
+  const oldCore = existing.filter(row => resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories));
+  const otherRows = existing.filter(row => !resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories));
+  const nextCore = CORE_CATEGORIES.map(category => {
+    const old = oldCore.find(row => resolveCoreCategory(row?.catKey || row?.cat || row?.category, state.categories) === category.key) || {};
+    const amount = Math.max(0, Number(state.coreBudget?.[category.key]) || 0);
+    return { ...old, catKey: category.key, cat: category.label, icon: old.icon || category.icon, color: old.color || category.color, limit: amount, total: amount };
+  });
+  state.budget = [...otherRows, ...nextCore];
+}
+
+function buildPayload(revision = null) {
+  updateLegacyBudgetRows();
+  const flatDebts = [
+    ...(Array.isArray(state.debts?.owe) ? state.debts.owe.map(debt => ({ ...debt, dir: 'owe' })) : []),
+    ...(Array.isArray(state.debts?.lent) ? state.debts.lent.map(debt => ({ ...debt, dir: 'lent' })) : []),
+  ];
+  const payload = {
+    ...state,
+    transactions: state.transactions,
+    wallets: state.wallets,
+    debts: flatDebts,
+    goals: state.goals,
+    investments: state.investments,
+    weeklyBudgets: state.weeklyBudgets || [],
+    budget: state.budget || [],
+    profile: { ...(state.profile || {}), monthlyExpensePlans: { ...(state.monthlyPlans || {}) } },
+    rates: state.rates || { USD: 49.15 },
+    categories: state.categories || [],
+    shoppingList: state.shoppingList || [],
+    monthlyPlans: { ...(state.monthlyPlans || {}) },
+    coreBudget: { ...(state.coreBudget || {}) },
+    exportedAt: new Date().toISOString(),
+  };
+  if (revision) payload.sync = { clientId: revision.clientId, revision: revision.revision, requestId: revision.requestId, changedAt: revision.changedAt };
+  return payload;
+}
+
+function readOutbox() {
+  return syncQueue ? syncQueue.pending() : safeRead(OUTBOX_KEY, null);
+}
+
+function queueSync() {
+  if (!syncQueue) return;
+  try { syncQueue.enqueue(); }
+  catch { setConnection('تعذر حفظ قائمة المزامنة — بياناتك المحلية لم تتغير', 'bad'); }
+}
+
+function commitChanges(message = 'تم الحفظ') {
+  if (!saveLocalState()) return false;
+  renderAll();
+  queueSync();
+  if (message) toast(message);
+  return true;
+}
+
+function appendAction(url, action, extra = {}) {
+  const target = new URL(url);
+  target.searchParams.set('action', action);
+  Object.entries(extra).forEach(([key, value]) => target.searchParams.set(key, String(value)));
+  return target.toString();
+}
+
+function jsonp(url, timeoutMs = 9000) {
+  return new Promise((resolve, reject) => {
+    const callbackName = '__floosi_cb__';
+    const old = document.getElementById('floosiJsonpScript');
+    if (old) old.remove();
+    let settled = false;
+    const script = document.createElement('script');
+    script.id = 'floosiJsonpScript';
+    script.async = true;
+    const timeout = setTimeout(() => finish(new Error('انتهت مهلة قراءة Google Sheets')), timeoutMs);
+    function cleanup() {
+      clearTimeout(timeout);
+      script.remove();
+      try { delete window[callbackName]; } catch { window[callbackName] = undefined; }
+    }
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error); else resolve(value);
+    }
+    window[callbackName] = value => finish(null, value);
+    script.onerror = () => finish(new Error('تعذر تحميل رد Google Apps Script'));
+    script.src = url;
+    document.head.append(script);
+  });
+}
+
+async function verifyRevision(item) {
+  const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 7000);
+      const perClient = result?.syncRevisions?.[item.clientId];
+      if (perClient && Number(perClient.revision) >= Number(item.revision) &&
+          (Number(perClient.revision) > Number(item.revision) || !item.requestId || perClient.requestId === item.requestId)) return true;
+      const saved = result?.data?.sync;
+      if (result?.status === 'ok' && saved?.clientId === item.clientId && Number(saved.revision) >= Number(item.revision) &&
+          (Number(saved.revision) > Number(item.revision) || !item.requestId || !saved.requestId || saved.requestId === item.requestId)) return true;
+      if (result?.status === 'stale' && result?.clientId === item.clientId && Number(result.revision) > Number(item.revision)) return true;
+      if (result?.status === 'empty') return false;
+    } catch { /* Keep the outbox; retry later if Apps Script is slow or unreachable. */ }
+    await new Promise(resolve => setTimeout(resolve, 350 + attempt * 400));
+  }
+  return false;
+}
+
+function scheduleSync(delay = 700) {
+  syncQueue?.schedule(delay);
+}
+
+function initializeSyncQueue() {
+  syncQueue = createSyncQueue({
+    storage: localStorage,
+    getClientId: clientId,
+    makePayload: metadata => buildPayload(metadata),
+    isOnline: () => navigator.onLine,
+    send: async item => {
+      const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+      const body = new URLSearchParams({ data: JSON.stringify(item.payload) });
+      await fetch(appendAction(url, 'sync'), {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body,
+      });
+    },
+    verify: verifyRevision,
+    onStatus: (message, mode) => {
+      if (message !== 'مفيش تغييرات معلّقة') setConnection(message, mode === 'offline' ? 'bad' : mode);
+    },
+    onSuccess: () => {
+      const now = new Date().toISOString();
+      localStorage.setItem(LAST_SYNC_KEY, now);
+      setConnection('تم التأكد من حفظ التعديلات على الشيت', 'good');
+      byId('lastSyncLabel').textContent = formatSyncTime(now);
+      byId('syncSettingsStatus').textContent = 'تم التأكد من الحفظ على Google Sheets';
+    },
+    onRetry: ({ attempts, delay }) => {
+      setConnection(`المزامنة معلّقة — إعادة المحاولة بعد ${Math.ceil(delay / 1000)} ث`, 'bad');
+      byId('syncSettingsStatus').textContent = `في انتظار إعادة المحاولة (${attempts})`;
+    },
+  });
+}
+
+function hasLocalData() {
+  const collections = [state.transactions, state.wallets, state.goals, state.investments,
+    state.categories, state.budget, state.weeklyBudgets, state.shoppingList, state.recurring,
+    state.debts?.owe, state.debts?.lent];
+  const legacyPlans = [state.monthlyPlans, state.coreBudget, state.weeklyBudget, state.dailyBudget];
+  const unknownFields = Object.keys(state).some(key => !(key in DEFAULT_STATE) && state[key] != null &&
+    (Array.isArray(state[key]) ? state[key].length > 0 : typeof state[key] === 'object' ? Object.keys(state[key]).length > 0 : state[key] !== ''));
+  return collections.some(value => Array.isArray(value) && value.length > 0) ||
+    legacyPlans.some(value => value && typeof value === 'object' && Object.keys(value).length > 0) ||
+    Object.values(state.coreBudget || {}).some(value => Number(value) > 0) || unknownFields;
+}
+
+function applyLoadedData(rawData, { fromRemote = false } = {}) {
+  const data = rawData?.data && rawData?.status ? rawData.data : rawData;
+  if (!data || typeof data !== 'object') throw new Error('البيانات المستلمة غير مفهومة');
+  const hasState = ['transactions', 'wallets', 'goals', 'investments', 'budget', 'debts', 'monthlyPlans', 'coreBudget', 'weeklyBudgets', 'categories', 'shoppingList', 'recurring'].some(key => Object.prototype.hasOwnProperty.call(data, key));
+  if (!hasState) throw new Error('الرد لا يحتوي على بيانات فلوسي');
+  const previousState = state;
+  const next = clone(DEFAULT_STATE);
+  for (const [key, value] of Object.entries(data)) {
+    if (!['sync', 'syncRevisions', 'exportedAt', 'savedAt'].includes(key)) next[key] = value;
+  }
+  next.transactions = Array.isArray(data.transactions) ? data.transactions : clone(DEFAULT_STATE.transactions);
+  next.wallets = Array.isArray(data.wallets) ? data.wallets : clone(DEFAULT_STATE.wallets);
+  next.goals = Array.isArray(data.goals) ? data.goals : clone(DEFAULT_STATE.goals);
+  next.investments = Array.isArray(data.investments) ? data.investments : clone(DEFAULT_STATE.investments);
+  next.budget = Array.isArray(data.budget) ? data.budget : clone(DEFAULT_STATE.budget);
+  next.categories = Array.isArray(data.categories) ? data.categories : clone(DEFAULT_STATE.categories);
+  next.weeklyBudgets = Array.isArray(data.weeklyBudgets) ? data.weeklyBudgets : clone(DEFAULT_STATE.weeklyBudgets);
+  next.weeklyBudget = data.weeklyBudget && typeof data.weeklyBudget === 'object' ? data.weeklyBudget : clone(DEFAULT_STATE.weeklyBudget);
+  next.dailyBudget = data.dailyBudget && typeof data.dailyBudget === 'object' ? data.dailyBudget : clone(DEFAULT_STATE.dailyBudget);
+  if (data.debts) {
+    if (Array.isArray(data.debts)) {
+      next.debts = {
+        owe: data.debts.filter(debt => debt.dir === 'owe').map(({ dir, ...rest }) => rest),
+        lent: data.debts.filter(debt => debt.dir !== 'owe').map(({ dir, ...rest }) => rest),
+      };
+    } else {
+      next.debts = { ...clone(DEFAULT_STATE.debts), ...data.debts,
+        owe: Array.isArray(data.debts.owe) ? data.debts.owe : [],
+        lent: Array.isArray(data.debts.lent) ? data.debts.lent : [] };
+    }
+  }
+  next.rates = { ...DEFAULT_STATE.rates, ...(data.rates || {}) };
+  next.sheets = { ...DEFAULT_STATE.sheets, ...(state.sheets || {}), ...(data.sheets || {}) };
+  const hasPlans = Object.prototype.hasOwnProperty.call(data, 'monthlyPlans') || Object.prototype.hasOwnProperty.call(data.profile || {}, 'monthlyExpensePlans');
+  next.monthlyPlans = hasPlans ? { ...(data.monthlyPlans || {}), ...(data.profile?.monthlyExpensePlans || {}) } : clone(DEFAULT_STATE.monthlyPlans);
+  next.profile = { ...clone(DEFAULT_STATE.profile), ...(data.profile || {}), monthlyExpensePlans: { ...next.monthlyPlans } };
+  next.recurring = Array.isArray(data.recurring) ? data.recurring : clone(DEFAULT_STATE.recurring);
+  next.shoppingList = Array.isArray(data.shoppingList) ? data.shoppingList : clone(DEFAULT_STATE.shoppingList);
+  next.coreBudget = getCoreBudgetMap({ coreBudget: data.coreBudget || {}, budget: next.budget, categories: next.categories });
+  state = next;
+  if (!saveLocalState()) {
+    state = previousState;
+    throw new Error('تعذر حفظ البيانات المستوردة على الجهاز؛ بياناتك الحالية وقائمة المزامنة لم تتغير.');
+  }
+  if (fromRemote) {
+    if (data.exportedAt) localStorage.setItem(LAST_SYNC_KEY, data.exportedAt);
+    syncQueue?.clearPending();
+  }
+  renderAll();
+  if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
+  return true;
+}
+
+async function loadFromSheets({ silent = false, confirmReplace = true } = {}) {
+  const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+  if (!url) {
+    if (!silent) toast('أضف رابط Apps Script في الإعدادات أولاً.', 'error');
+    return false;
+  }
+  if (confirmReplace && !silent && readOutbox()) {
+    if (!window.confirm('فيه تغييرات لسه ما اتأكدش وصولها للشيت. هبعتها الأول، وبعدها أحمل النسخة. نكمل؟')) return false;
+    const flushed = await syncQueue.flush();
+    if (!flushed || readOutbox()) {
+      toast('لسه فيه تغييرات معلّقة؛ ما حمّلتش الشيت عشان ما نخسرش تعديل.', 'warning');
+      return false;
+    }
+  }
+  if (confirmReplace && !silent && hasLocalData() && !window.confirm('تحميل الشيت هيستبدل البيانات الموجودة على هذا الجهاز. هل تريد المتابعة؟')) return false;
+  setConnection('جاري تحميل نسخة الشيت…', 'sending');
+  try {
+    let result;
+    try {
+      result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 9000);
+    } catch {
+      const response = await fetch(appendAction(url, 'getdata', { _: Date.now() }), { method: 'GET', redirect: 'follow', cache: 'no-store', headers: { Accept: 'application/json' } });
+      const text = await response.text();
+      if (!response.ok || text.trim().startsWith('<')) throw new Error('Apps Script لم يعُد JSON صالحاً');
+      result = JSON.parse(text);
+    }
+    if (result?.status === 'empty') {
+      setConnection('الشيت فاضي — بياناتك المحلية سليمة', 'idle');
+      if (!silent) toast('مفيش نسخة محفوظة في الشيت لسه.', 'warning');
+      return false;
+    }
+    if (result?.status !== 'ok' || !result.data) throw new Error(result?.message || 'تعذر قراءة بيانات الشيت');
+    applyLoadedData(result.data, { fromRemote: true });
+    setConnection('تم تحميل البيانات من الشيت', 'good');
+    if (!silent) toast('تم تحميل بياناتك من Google Sheets.');
+    return true;
+  } catch (error) {
+    setConnection('تعذر التحميل — بيانات الجهاز محفوظة', 'bad');
+    if (!silent) toast('تعذر التحميل من الشيت. تحقق من الرابط والاتصال ثم حاول مرة أخرى.', 'error');
+    return false;
+  }
+}
+
+function saveMonthlyPlan(inputId = 'monthlyPlanInput') {
+  const raw = byId(inputId).value.trim();
+  const month = currentMonthKey();
+  if (raw === '') {
+    delete state.monthlyPlans[month];
+  } else {
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) { toast('اكتب مبلغاً صحيحاً موجباً أو صفراً.', 'error'); return; }
+    state.monthlyPlans[month] = value;
+  }
+  state.profile.monthlyExpensePlans = { ...state.monthlyPlans };
+  commitChanges(raw === '' ? 'تم مسح الخطة الشهرية.' : 'تم حفظ توقعات الشهر.');
+}
+
+function saveCoreBudget() {
+  const next = {};
+  for (const field of document.querySelectorAll('[data-budget-key]')) {
+    const value = Number(field.value);
+    if (!Number.isFinite(value) || value < 0) { toast('تأكد إن كل مخصص أكبر من أو يساوي صفر.', 'error'); return; }
+    next[field.dataset.budgetKey] = value;
+  }
+  state.coreBudget = next;
+  updateLegacyBudgetRows();
+  commitChanges('اتحفظت مخصصات الفئات الأساسية.');
+}
+
+function categoryOptions(current = '') {
+  const choices = new Map();
+  CORE_CATEGORIES.forEach(category => choices.set(category.key, `${category.icon} ${category.label}`));
+  choices.set('other', '🧾 أخرى');
+  state.categories.forEach(category => {
+    if (category?.key && category?.name) choices.set(String(category.key), `${category.icon || '🧾'} ${category.name}`);
+  });
+  for (const tx of state.transactions) {
+    const raw = getTransactionCategoryKey(tx, '');
+    if (raw && !choices.has(raw)) choices.set(raw, `${getCategoryIcon(raw)} ${getCategoryName(raw)}`);
+  }
+  if (current && !choices.has(String(current))) choices.set(String(current), `${getCategoryIcon(current)} ${getCategoryName(current)}`);
+  return [...choices.entries()].map(([key, label]) => `<option value="${escapeHTML(key)}">${escapeHTML(label)}</option>`).join('');
+}
+
+function walletOptions(selected = '') {
+  const options = ['<option value="">بدون محفظة محددة</option>'];
+  state.wallets.forEach(wallet => {
+    options.push(`<option value="${escapeHTML(wallet.key)}">${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(wallet.currency || 'EGP')}</option>`);
+  });
+  return options.join('');
+}
+
+function defaultCashWalletKey() {
+  const wallet = state.wallets.find(item => String(item.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(item.name || '')))
+    || state.wallets[0];
+  return wallet?.key || '';
+}
+
+function openTransactionDialog(transaction = null) {
+  const form = byId('transactionForm');
+  form.reset();
+  byId('transactionEditId').value = transaction ? String(transaction.id ?? '') : '';
+  byId('transactionDialogTitle').textContent = transaction ? 'تعديل حركة' : 'إضافة حركة';
+  byId('txType').value = transaction?.type || 'expense';
+  byId('txAmount').value = transaction?.amount ?? '';
+  byId('txCurrency').value = transaction?.currency || 'EGP';
+  byId('txDescription').value = transaction?.desc || '';
+  byId('txDate').value = transaction?.date || getCairoDate();
+  byId('txNote').value = transaction?.note || '';
+  const categoryKey = getTransactionCategoryKey(transaction);
+  byId('txCategory').innerHTML = categoryOptions(categoryKey);
+  byId('txCategory').value = categoryKey;
+  const selectedWallet = transaction?.wallet || defaultCashWalletKey();
+  byId('txWallet').innerHTML = walletOptions(selectedWallet);
+  byId('txToWallet').innerHTML = walletOptions(transaction?.toWallet || '');
+  byId('txWallet').value = selectedWallet;
+  byId('txToWallet').value = transaction?.toWallet || '';
+  byId('txWalletRow').classList.toggle('is-hidden', state.wallets.length === 0);
+  toggleTransactionFields();
+  byId('transactionDialog').showModal();
+  setTimeout(() => byId('txAmount').focus(), 40);
+}
+
+function toggleTransactionFields() {
+  const transfer = byId('txType').value === 'transfer';
+  byId('txToWalletWrap').classList.toggle('is-hidden', !transfer || state.wallets.length === 0);
+  byId('txCategoryLabel').classList.toggle('is-hidden', transfer);
+  byId('txCategoryLabel').firstChild.textContent = byId('txType').value === 'income' ? 'مصدر الدخل' : 'الفئة';
+}
+
+function getWalletAmount(amount, transactionCurrency, walletCurrency) {
+  if (!walletCurrency || transactionCurrency === walletCurrency) return Number(amount) || 0;
+  const rate = Number(state.rates?.USD) || 49.15;
+  if (transactionCurrency === 'USD' && walletCurrency === 'EGP') return (Number(amount) || 0) * rate;
+  if (transactionCurrency === 'EGP' && walletCurrency === 'USD') return (Number(amount) || 0) / rate;
+  return Number(amount) || 0;
+}
+
+function walletFor(key) { return state.wallets.find(wallet => String(wallet.key) === String(key)); }
+
+function canApplyWalletEffect(transaction) {
+  if (!['expense', 'transfer'].includes(transaction.type) || !transaction.wallet) return true;
+  const source = walletFor(transaction.wallet);
+  if (!source) return true;
+  const required = getWalletAmount(transaction.amount, transaction.currency, source.currency);
+  return Number(source.balance) >= required;
+}
+
+function alterWallet(key, amount, currency, factor) {
+  const wallet = walletFor(key);
+  if (!wallet) return;
+  const value = getWalletAmount(amount, currency, wallet.currency);
+  wallet.balance = Math.round((Number(wallet.balance || 0) + factor * value) * 100) / 100;
+}
+
+function applyWalletEffect(transaction, reverse = false) {
+  const direction = reverse ? -1 : 1;
+  if (transaction.type === 'expense') alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
+  if (transaction.type === 'income') alterWallet(transaction.wallet, transaction.amount, transaction.currency, direction);
+  if (transaction.type === 'transfer') {
+    alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
+    if (transaction.toWallet) alterWallet(transaction.toWallet, transaction.amount, transaction.currency, direction);
+  }
+}
+
+function saveTransaction(event) {
+  event.preventDefault();
+  const amount = Number(byId('txAmount').value);
+  if (!Number.isFinite(amount) || amount <= 0) { toast('اكتب مبلغاً أكبر من صفر.', 'error'); return; }
+  const type = byId('txType').value;
+  const oldId = byId('transactionEditId').value;
+  const index = oldId ? state.transactions.findIndex(tx => String(tx.id) === oldId) : -1;
+  const old = index >= 0 ? state.transactions[index] : null;
+  const wallet = byId('txWallet').value;
+  const toWallet = type === 'transfer' ? byId('txToWallet').value : '';
+  if (type === 'transfer' && (!wallet || !toWallet || wallet === toWallet)) { toast('اختار محفظتين مختلفتين للتحويل.', 'error'); return; }
+  const cat = type === 'transfer' ? getTransactionCategoryKey(old, '') : byId('txCategory').value;
+  const description = byId('txDescription').value.trim() || (type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل بين محافظ' : getCategoryName(cat));
+  const record = {
+    ...(old || {}),
+    id: old?.id ?? Date.now(),
+    desc: description,
+    amount,
+    currency: byId('txCurrency').value,
+    type,
+    cat,
+    catKey: type === 'transfer' ? (old?.catKey || '') : cat,
+    wallet,
+    toWallet,
+    date: byId('txDate').value || getCairoDate(),
+    note: byId('txNote').value.trim(),
+  };
+  if (old) applyWalletEffect(old, true);
+  if (!canApplyWalletEffect(record)) {
+    if (old) applyWalletEffect(old, false);
+    toast('رصيد المحفظة غير كافٍ للحركة دي.', 'error');
+    return;
+  }
+  applyWalletEffect(record, false);
+  if (old) state.transactions[index] = record;
+  else state.transactions.unshift(record);
+  byId('transactionDialog').close();
+  commitChanges(old ? 'تم تعديل الحركة.' : 'تم تسجيل الحركة.');
+}
+
+function deleteTransaction(id) {
+  const index = state.transactions.findIndex(tx => String(tx.id) === String(id));
+  if (index < 0) return;
+  const transaction = state.transactions[index];
+  if (!window.confirm(`حذف «${transaction.desc || 'الحركة'}»؟`)) return;
+  applyWalletEffect(transaction, true);
+  state.transactions.splice(index, 1);
+  commitChanges('تم حذف الحركة.');
+}
+
+function openGoalDialog(index = null) {
+  const goal = index === null ? null : state.goals[index];
+  byId('goalForm').reset();
+  byId('goalEditIndex').value = index === null ? '' : String(index);
+  byId('goalDialogTitle').textContent = goal ? 'تعديل هدف الادخار' : 'هدف ادخار جديد';
+  byId('goalNameInput').value = goal?.name || '';
+  byId('goalTargetInput').value = goal?.target ?? '';
+  byId('goalSavedInput').value = goal?.saved ?? 0;
+  byId('goalDateInput').value = goal?.deadline || goal?.date || '';
+  byId('goalDialog').showModal();
+}
+
+function saveGoal(event) {
+  event.preventDefault();
+  const name = byId('goalNameInput').value.trim();
+  const target = Number(byId('goalTargetInput').value);
+  const saved = Number(byId('goalSavedInput').value) || 0;
+  if (!name || !Number.isFinite(target) || target <= 0 || saved < 0) { toast('تأكد من اسم الهدف والمبالغ.', 'error'); return; }
+  const indexValue = byId('goalEditIndex').value;
+  const index = indexValue === '' ? -1 : Number(indexValue);
+  const previous = index >= 0 ? state.goals[index] : null;
+  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target };
+  if (index >= 0) state.goals[index] = goal;
+  else state.goals.unshift(goal);
+  byId('goalDialog').close();
+  commitChanges(index >= 0 ? 'تم تحديث هدفك.' : 'تم إضافة هدف الادخار.');
+}
+
+function handleAction(button) {
+  const action = button.dataset.action;
+  switch (action) {
+    case 'new-transaction': openTransactionDialog(); return true;
+    case 'edit-transaction': {
+      const tx = state.transactions.find(item => String(item.id) === String(button.dataset.id));
+      if (tx) openTransactionDialog(tx);
+      return true;
+    }
+    case 'delete-transaction': deleteTransaction(button.dataset.id); return true;
+    case 'new-goal': openGoalDialog(); return true;
+    case 'edit-goal': openGoalDialog(Number(button.dataset.index)); return true;
+    case 'delete-goal': {
+      const index = Number(button.dataset.index);
+      if (state.goals[index] && window.confirm(`حذف هدف «${state.goals[index].name || 'ادخار'}»؟`)) {
+        state.goals.splice(index, 1);
+        commitChanges('تم حذف الهدف.');
+      }
+      return true;
+    }
+    default: return false;
+  }
+}
+
+function saveProfile() {
+  state.profile.name = byId('profileNameInput').value.trim();
+  saveLocalState();
+  renderAll();
+  queueSync();
+  toast('تم حفظ اسمك.');
+}
+
+function saveSheetsUrl() {
+  const value = byId('sheetsUrlInput').value.trim();
+  if (value && !/^https:\/\/script\.google\.com\/macros\/s\//i.test(value)) {
+    toast('تأكد إن ده رابط Web App من Google Apps Script.', 'error');
+    return;
+  }
+  state.sheets.url = value || SHEETS_HARDCODED_URL;
+  saveLocalState();
+  renderSettings();
+  toast('تم حفظ رابط Apps Script.');
+}
+
+function exportData() {
+  const copy = { ...state, profile: { ...(state.profile || {}), monthlyExpensePlans: { ...(state.monthlyPlans || {}) } } };
+  const blob = new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `floosi-backup-${getCairoDate()}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(link.href);
+  toast('بدأ تنزيل النسخة الاحتياطية.');
+}
+
+async function importData(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!window.confirm('استيراد النسخة هيستبدل بيانات الجهاز. هل تريد المتابعة؟')) return;
+    if (!applyLoadedData(data)) return;
+    syncQueue?.clearPending();
+    queueSync();
+    toast('تم استيراد النسخة، وهتتبعت للشيت بعد لحظات.');
+  } catch {
+    toast('تعذر استيراد النسخة. راجع سلامة الملف ومساحة الحفظ على الجهاز؛ البيانات الحالية لم تتغير.', 'error');
+  } finally {
+    byId('importFileInput').value = '';
+  }
+}
+
+function initEvents() {
+  document.addEventListener('click', event => {
+    const pageButton = event.target.closest('[data-page]');
+    if (pageButton) {
+      event.preventDefault();
+      showPage(pageButton.dataset.page, { push: true });
+      return;
+    }
+    const actionButton = event.target.closest('[data-action]');
+    if (actionButton) {
+      if (actionButton.matches('[data-action="toggle-category-essential"]')) return;
+      if (!handleAction(actionButton)) extended?.handleAction(actionButton);
+      return;
+    }
+    const closeButton = event.target.closest('[data-close]');
+    if (closeButton) byId(closeButton.dataset.close)?.close();
+  });
+  byId('addTxHeader').addEventListener('click', () => extended?.openQuickAdd());
+  byId('mobileMoreToggle')?.addEventListener('click', event => {
+    const button = event.currentTarget;
+    const menu = byId('mobileMoreMenu');
+    if (!menu) return;
+    menu.hidden = !menu.hidden;
+    button.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  byId('transactionForm').addEventListener('submit', saveTransaction);
+  byId('goalForm').addEventListener('submit', saveGoal);
+  byId('txType').addEventListener('change', toggleTransactionFields);
+  byId('saveMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('monthlyPlanInput'));
+  byId('saveBudgetMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('budgetMonthlyPlanInput'));
+  byId('saveCoreBudgetBtn').addEventListener('click', saveCoreBudget);
+  byId('transactionMonth').addEventListener('change', renderRecentTransactions);
+  byId('transactionType').addEventListener('change', renderRecentTransactions);
+  byId('transactionSearch').addEventListener('input', renderRecentTransactions);
+  byId('clearFiltersBtn').addEventListener('click', () => {
+    byId('transactionMonth').value = 'all';
+    byId('transactionType').value = 'all';
+    byId('transactionSearch').value = '';
+    renderRecentTransactions();
+  });
+  byId('analyticsMonth').addEventListener('change', renderAnalytics);
+  byId('saveProfileBtn').addEventListener('click', saveProfile);
+  byId('saveSheetsUrlBtn').addEventListener('click', saveSheetsUrl);
+  byId('exportBtn').addEventListener('click', exportData);
+  byId('importFileInput').addEventListener('change', event => importData(event.target.files?.[0]));
+  for (const id of ['syncBtn', 'syncSettingsBtn']) {
+    byId(id).addEventListener('click', () => {
+      queueSync();
+      if (readOutbox()) scheduleSync(0);
+      toast('تم وضع أحدث نسخة في قائمة الإرسال.');
+    });
+  }
+  for (const id of ['loadSheetBtn', 'loadSettingsBtn']) {
+    byId(id).addEventListener('click', () => { void loadFromSheets({ silent: false, confirmReplace: true }); });
+  }
+  window.addEventListener('popstate', () => showPage(getPageFromUrl()));
+  window.addEventListener('online', () => {
+    setConnection('رجع الإنترنت — جاري متابعة الإرسال', 'good');
+    if (readOutbox()) scheduleSync(250);
+  });
+  window.addEventListener('offline', () => setConnection('بدون إنترنت — التغييرات محفوظة محلياً', 'bad'));
+  window.addEventListener('focus', () => { if (navigator.onLine && readOutbox()) scheduleSync(250); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && readOutbox()) scheduleSync(250);
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === OUTBOX_KEY && event.newValue && !syncQueue?.isRunning() && navigator.onLine) scheduleSync(350);
+  });
+  window.addEventListener('pagehide', () => {
+    syncQueue?.dispose();
+    const pending = readOutbox();
+    if (!pending || syncQueue?.isRunning() || !navigator.onLine) return;
+    const body = new URLSearchParams({ data: JSON.stringify(pending.payload) });
+    if (body.toString().length < 60000 && navigator.sendBeacon) {
+      navigator.sendBeacon(appendAction(state.sheets?.url || SHEETS_HARDCODED_URL, 'sync'), body);
+    }
+  });
+}
+
+async function init() {
+  initializeSyncQueue();
+  injectIcons();
+  extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
+  initEvents();
+  renderAll();
+  showPage(getPageFromUrl());
+  const pending = readOutbox();
+  if (pending) {
+    setConnection(navigator.onLine ? 'في انتظار إرسال تغييرات محفوظة' : 'بدون إنترنت — التغييرات محفوظة محلياً', navigator.onLine ? 'idle' : 'bad');
+    if (navigator.onLine) scheduleSync(500);
+  } else {
+    const last = localStorage.getItem(LAST_SYNC_KEY);
+    if (last) {
+      byId('lastSyncLabel').textContent = formatSyncTime(last);
+      setConnection(formatSyncTime(last), 'good');
+    }
+  }
+  // Load remote state only on a genuinely empty browser; never replace local edits silently.
+  if (!hasLocalData() && !readOutbox() && navigator.onLine) void loadFromSheets({ silent: true, confirmReplace: false });
+}
+
+init();

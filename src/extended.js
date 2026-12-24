@@ -1,0 +1,752 @@
+import {
+  calculateWeeklyBudgets,
+  calculateWealth,
+  currentMonthKey,
+  daysInMonth,
+  getCairoDate,
+  getCategories,
+  getCategory,
+  getMonthWeekSlots,
+  getTransactionCategoryKey,
+  toEGP,
+} from './finance.js';
+
+const $ = id => document.getElementById(id);
+const list = value => Array.isArray(value) ? value : [];
+const today = () => getCairoDate();
+const safeDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : today();
+const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const uid = prefix => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
+const round2 = value => Math.round((Number(value) || 0) * 100) / 100;
+
+export function assignLegacyRecurringIds(items, createId = () => uid('recurring')) {
+  let changed = false;
+  const next = (Array.isArray(items) ? items : []).map(item => {
+    if (!item || (item.id !== undefined && item.id !== null && item.id !== '')) return item;
+    changed = true;
+    return { ...item, id: createId(item) };
+  });
+  return { items: next, changed };
+}
+
+function dateOffset(dateKey, offset) {
+  const date = new Date(`${dateKey}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function previousMonthKey(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function mountExtendedFeatures({ getState, commitChanges, notify, money, formatDate, formatMonth, preciseFormat }) {
+  let purchaseItemId = '';
+  let summaryDetailsOpen = false;
+  let recurringIdCommitScheduled = false;
+
+  const state = () => getState();
+  const toast = (text, kind = 'success') => notify(text, kind);
+  const show = id => { const dialog = $(id); if (dialog && !dialog.open) dialog.showModal(); };
+  const close = id => { const dialog = $(id); if (dialog?.open) dialog.close(); };
+  const fmtMoney = (value, currency = 'EGP') => `${money(toEGP(value, currency, state().rates))}`;
+  const nativeMoney = (value, currency = 'EGP') => `${preciseFormat.format(Number(value) || 0)} ${currency}`;
+  const walletFor = key => list(state().wallets).find(wallet => String(wallet.key) === String(key));
+  const defaultCashWallet = () => list(state().wallets).find(wallet =>
+    String(wallet.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(wallet.name || ''))
+  ) || list(state().wallets)[0] || null;
+  const debtList = dir => dir === 'owe' ? list(state().debts?.owe) : list(state().debts?.lent);
+  const categoryList = () => getCategories(state().categories);
+
+  function ensureRecurringIds() {
+    const result = assignLegacyRecurringIds(state().recurring);
+    if (!result.changed) return false;
+    state().recurring = result.items;
+    if (!recurringIdCommitScheduled) {
+      recurringIdCommitScheduled = true;
+      queueMicrotask(() => {
+        recurringIdCommitScheduled = false;
+        commitChanges('تم تثبيت معرفات المصروفات المتكررة القديمة على جهازك.');
+      });
+    }
+    return true;
+  }
+
+  function renderQuickCategoryBar() {
+    const target = $('quickCategoryBar');
+    if (!target) return;
+    const categories = categoryList().filter(category => category.essential === true);
+    if (!categories.length) {
+      target.innerHTML = '<span class="quick-category-label">تسجيل سريع</span><span class="quick-category-empty">علّم فئة كأساسية عشان تظهر هنا.</span>';
+      return;
+    }
+    target.innerHTML = `<span class="quick-category-label">سجّل بسرعة</span>${categories.map(category => `<button class="quick-category-chip" type="button" data-action="quick-category" data-category="${escapeHTML(category.key)}" aria-label="إضافة مصروف لفئة ${escapeHTML(category.name)}"><span aria-hidden="true">${escapeHTML(category.icon || '🧾')}</span><span>${escapeHTML(category.name)}</span></button>`).join('')}`;
+  }
+
+  function converted(amount, fromCurrency, toCurrency) {
+    const value = Number(amount) || 0;
+    if (String(fromCurrency || 'EGP').toUpperCase() === String(toCurrency || 'EGP').toUpperCase()) return value;
+    const rate = Number(state().rates?.USD) || 49.15;
+    if (String(fromCurrency).toUpperCase() === 'USD' && String(toCurrency).toUpperCase() === 'EGP') return value * rate;
+    if (String(fromCurrency).toUpperCase() === 'EGP' && String(toCurrency).toUpperCase() === 'USD') return value / rate;
+    return value;
+  }
+
+  function categoryOptions(selected = '') {
+    const categories = categoryList();
+    const known = new Map(categories.map(category => [String(category.key), `${category.icon || '🧾'} ${category.name}`]));
+    if (!known.has('other')) known.set('other', '🧾 أخرى');
+    for (const tx of list(state().transactions)) {
+      const raw = getTransactionCategoryKey(tx, '');
+      if (raw && !known.has(raw)) known.set(raw, `${tx.icon || '🧾'} ${tx.cat || tx.category || raw}`);
+    }
+    if (selected && !known.has(String(selected))) known.set(String(selected), String(selected));
+    return [...known].map(([key, label]) => `<option value="${escapeHTML(key)}">${escapeHTML(label)}</option>`).join('');
+  }
+
+  function walletOptions(selected = '', { blank = true } = {}) {
+    const options = blank ? ['<option value="">اختار محفظة</option>'] : [];
+    for (const wallet of list(state().wallets)) {
+      const balance = nativeMoney(wallet.balance, wallet.currency || 'EGP');
+      options.push(`<option value="${escapeHTML(wallet.key)}"${String(wallet.key) === String(selected) ? ' selected' : ''}>${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(balance)}</option>`);
+    }
+    return options.join('');
+  }
+
+  function refreshQuickSelectors() {
+    const currentCategory = $('quickCategory').value;
+    $('quickCategory').innerHTML = categoryOptions(currentCategory || 'transport');
+    if (currentCategory) $('quickCategory').value = currentCategory;
+    const selected = $('quickWallet').value;
+    const from = $('quickFromWallet').value;
+    const to = $('quickToWallet').value;
+    $('quickWallet').innerHTML = walletOptions(selected);
+    $('quickFromWallet').innerHTML = walletOptions(from);
+    $('quickToWallet').innerHTML = walletOptions(to);
+  }
+
+  function refreshQuickBalance() {
+    const type = $('quickType').value;
+    const key = type === 'transfer' ? $('quickFromWallet').value : $('quickWallet').value;
+    const wallet = walletFor(key);
+    const warning = $('quickWalletWarning');
+    if (!wallet) {
+      $('quickWalletBalance').textContent = list(state().wallets).length ? 'اختار محفظة لعرض الرصيد' : 'أضف محفظة الأول عشان تسجل الحركة';
+      $('quickBalanceEg').textContent = '';
+      warning.textContent = '';
+      warning.classList.add('is-hidden');
+      return;
+    }
+    const balance = Number(wallet.balance) || 0;
+    $('quickWalletBalance').textContent = `في ${wallet.name || 'المحفظة'}: ${nativeMoney(balance, wallet.currency || 'EGP')}`;
+    $('quickBalanceEg').textContent = `≈ ${fmtMoney(balance, wallet.currency || 'EGP')}`;
+    const amount = Number($('quickAmount').value) || 0;
+    const currency = $('quickCurrency').value || 'EGP';
+    const needed = converted(amount, currency, wallet.currency || 'EGP');
+    const isDebit = type === 'expense' || type === 'transfer';
+    const short = isDebit && amount > 0 && balance + 0.0001 < needed;
+    warning.classList.toggle('is-hidden', !short);
+    warning.textContent = short ? `الرصيد مش كفاية — ناقص ${nativeMoney(Math.max(0, needed - balance), wallet.currency || 'EGP')}.` : '';
+  }
+
+  function setQuickType(type) {
+    if (!['expense', 'income', 'transfer'].includes(type)) return;
+    $('quickType').value = type;
+    document.querySelectorAll('[data-quick-type]').forEach(button => button.classList.toggle('is-active', button.dataset.quickType === type));
+    $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer');
+    $('quickTransferRow').classList.toggle('is-hidden', type !== 'transfer');
+    $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : 'حفظ المصروف';
+    refreshQuickBalance();
+  }
+
+  function openQuickAdd(preset = {}) {
+    $('quickAddForm').reset();
+    $('quickDate').value = today();
+    $('quickCurrency').value = 'EGP';
+    $('quickType').value = 'expense';
+    $('quickDesc').value = preset.desc || '';
+    $('quickAmount').value = preset.amount ?? '';
+    $('quickNote').value = '';
+    purchaseItemId = preset.shoppingId || '';
+    const defaultWalletKey = preset.wallet || defaultCashWallet()?.key || '';
+    $('quickWallet').value = defaultWalletKey;
+    $('quickFromWallet').value = defaultWalletKey;
+    $('quickToWallet').value = list(state().wallets).find(wallet => String(wallet.key) !== String(defaultWalletKey))?.key || '';
+    refreshQuickSelectors();
+    if (defaultWalletKey) {
+      $('quickWallet').value = defaultWalletKey;
+      $('quickFromWallet').value = defaultWalletKey;
+      if ($('quickToWallet').value === defaultWalletKey) $('quickToWallet').value = '';
+    }
+    $('quickCategory').value = preset.category || 'other';
+    setQuickType(preset.type || 'expense');
+    show('quickAddDialog');
+    setTimeout(() => $('quickAmount').focus(), 50);
+  }
+
+  function saveQuickAdd(event) {
+    event.preventDefault();
+    const type = $('quickType').value;
+    const amount = Number($('quickAmount').value);
+    if (!Number.isFinite(amount) || amount <= 0) { toast('اكتب مبلغ أكبر من صفر.', 'error'); return; }
+    if (!list(state().wallets).length) { toast('أضف محفظة قبل تسجيل الحركة السريعة.', 'warning'); return; }
+    const currency = $('quickCurrency').value || 'EGP';
+    const walletKey = type === 'transfer' ? $('quickFromWallet').value : $('quickWallet').value;
+    const toWallet = type === 'transfer' ? $('quickToWallet').value : '';
+    if (!walletFor(walletKey)) { toast('اختار المحفظة الأول.', 'error'); return; }
+    if (type === 'transfer' && (!walletFor(toWallet) || walletKey === toWallet)) { toast('اختار محفظتين مختلفتين للتحويل.', 'error'); return; }
+    const record = {
+      id: uid('tx'), desc: $('quickDesc').value.trim() || (type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل بين محافظ' : $('quickCategory').selectedOptions[0]?.textContent?.replace(/^\S+\s/, '') || 'مصروف'),
+      amount, currency, type, cat: type === 'transfer' ? '' : $('quickCategory').value, catKey: type === 'transfer' ? '' : $('quickCategory').value,
+      wallet: walletKey, toWallet, date: safeDate($('quickDate').value), note: $('quickNote').value.trim(),
+    };
+    if ((type === 'expense' || type === 'transfer') && !hasEnough(walletFor(walletKey), amount, currency)) {
+      refreshQuickBalance(); toast('رصيد المحفظة غير كافٍ — راجع الرصيد الظاهر قبل الحفظ.', 'error'); return;
+    }
+    applyWalletEffect(record);
+    list(state().transactions).unshift(record);
+    if (purchaseItemId) {
+      const shopping = list(state().shoppingList).find(item => String(item.id) === String(purchaseItemId));
+      if (shopping) { shopping.bought = true; shopping.transactionId = record.id; shopping.boughtAt = record.date; }
+      purchaseItemId = '';
+    }
+    close('quickAddDialog');
+    commitChanges(type === 'transfer' ? 'تم التحويل بين المحافظ.' : 'اتحفظت الحركة السريعة على الجهاز.');
+  }
+
+  function hasEnough(wallet, amount, currency) {
+    return Number(wallet?.balance) >= converted(amount, currency, wallet?.currency || 'EGP') - 0.0001;
+  }
+
+  function applyWalletEffect(transaction, reverse = false) {
+    const direction = reverse ? -1 : 1;
+    const source = walletFor(transaction.wallet);
+    const target = walletFor(transaction.toWallet);
+    if (transaction.type === 'expense' && source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
+    if (transaction.type === 'income' && source) source.balance = round2(Number(source.balance || 0) + direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
+    if (transaction.type === 'transfer') {
+      if (source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
+      if (target) target.balance = round2(Number(target.balance || 0) + direction * converted(transaction.amount, transaction.currency, target.currency || 'EGP'));
+    }
+  }
+
+  function currentWealth() {
+    return calculateWealth({ wallets: state().wallets, debts: state().debts, investments: state().investments, rates: state().rates });
+  }
+
+  function wealthMarkup({ compact = false } = {}) {
+    const wealth = currentWealth();
+    const cards = [
+      ['السيولة في المحافظ', wealth.walletAssets, 'wallet'],
+      ['قيمة الاستثمارات', wealth.investmentAssets, 'invest'],
+      ['فلوس مستحقة ليا', wealth.receivables, 'receivable'],
+      ['ديون عليّ', wealth.liabilities, 'liability'],
+      ['إجمالي الأصول', wealth.totalAssets, 'assets'],
+      ['صافي الثروة', wealth.netWorth, 'net'],
+    ];
+    return `<div class="wealth-cards${compact ? ' is-compact' : ''}">${cards.map(([label, value, kind]) => `<div class="wealth-card wealth-${kind}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(money(value))}</strong></div>`).join('')}</div>`;
+  }
+
+  function renderWallets() {
+    const wallets = list(state().wallets);
+    const total = wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state().rates), 0);
+    const summary = $('walletSummary');
+    if (summary) summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(Number(state().rates?.USD) || 49.15))} / USD</strong></div>`;
+    const container = $('walletList');
+    if (!container) return;
+    if (!wallets.length) { container.innerHTML = '<div class="empty-state">لسه مفيش محافظ. أضف حساب البنك أو الكاش عشان تبدأ تسجيل الحركة.</div>'; return; }
+    const labels = { bank: 'بنك', cash: 'كاش', mobile: 'محفظة موبايل', digital: 'رقمية', crypto: 'كريبتو', other: 'أخرى' };
+    container.innerHTML = wallets.map(wallet => `<article class="wallet-card-new"><div class="wallet-card-head"><span class="wallet-emoji">${escapeHTML(wallet.icon || '🏦')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="تعديل المحفظة">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="حذف المحفظة">×</button></span></div><p class="wallet-type">${escapeHTML(labels[wallet.type] || 'محفظة')}</p><h3>${escapeHTML(wallet.name || 'محفظة')}</h3><strong class="wallet-balance">${escapeHTML(nativeMoney(wallet.balance, wallet.currency || 'EGP'))}</strong><p class="wallet-egp">≈ ${escapeHTML(fmtMoney(wallet.balance, wallet.currency || 'EGP'))}</p><small>${escapeHTML(list(state().transactions).filter(tx => String(tx.wallet) === String(wallet.key) || String(tx.toWallet) === String(wallet.key)).length)} حركة مرتبطة</small></article>`).join('');
+  }
+
+  function openWallet(wallet = null) {
+    $('walletForm').reset();
+    $('walletEditKey').value = wallet?.key || '';
+    $('walletDialogTitle').textContent = wallet ? 'تعديل المحفظة' : 'محفظة جديدة';
+    $('walletName').value = wallet?.name || '';
+    $('walletBalance').value = wallet?.balance ?? 0;
+    $('walletCurrency').value = wallet?.currency || 'EGP';
+    $('walletType').value = wallet?.type || 'bank';
+    $('walletIcon').value = wallet?.icon || '🏦';
+    show('walletDialog');
+  }
+
+  function saveWallet(event) {
+    event.preventDefault();
+    const key = $('walletEditKey').value;
+    const balance = Number($('walletBalance').value);
+    if (!Number.isFinite(balance)) { toast('اكتب رصيد صحيح.', 'error'); return; }
+    const old = walletFor(key);
+    const wallet = { ...(old || {}), key: old?.key || uid('wallet'), name: $('walletName').value.trim(), balance, currency: $('walletCurrency').value, type: $('walletType').value, icon: $('walletIcon').value.trim() || '🏦' };
+    if (!wallet.name) { toast('اكتب اسم المحفظة.', 'error'); return; }
+    if (old) state().wallets[state().wallets.indexOf(old)] = wallet; else state().wallets.unshift(wallet);
+    close('walletDialog'); commitChanges(old ? 'تم تعديل بيانات المحفظة.' : 'تمت إضافة المحفظة.');
+  }
+
+  function deleteWallet(key) {
+    const wallet = walletFor(key); if (!wallet) return;
+    if (!confirm(`حذف محفظة «${wallet.name}»؟ الحركات القديمة هتفضل محفوظة، لكن رصيد المحفظة مش هيظهر ضمن السيولة.`)) return;
+    state().wallets = list(state().wallets).filter(item => String(item.key) !== String(key));
+    commitChanges('تم حذف المحفظة مع الاحتفاظ بتاريخ الحركات.');
+  }
+
+  function renderDebtList(targetId, dir) {
+    const target = $(targetId); if (!target) return;
+    const debts = debtList(dir);
+    if (!debts.length) { target.innerHTML = '<div class="empty-state">مفيش ديون مسجلة هنا.</div>'; return; }
+    target.innerHTML = debts.map((debt, index) => {
+      const amount = Number(debt.amount) || 0;
+      const due = debt.dueDate ? `الاستحقاق ${escapeHTML(formatDate(debt.dueDate))}` : `بدأ ${escapeHTML(formatDate(debt.date))}`;
+      const status = debt.status === 'late' ? 'متأخر' : debt.status === 'soon' ? 'قريب' : debt.status === 'paid' || amount <= 0 ? 'اتسدد' : 'منتظم';
+      const statusClass = debt.status === 'late' ? 'is-danger' : debt.status === 'soon' ? 'is-warning' : debt.status === 'paid' || amount <= 0 ? 'is-good' : '';
+      return `<article class="debt-item-new"><div class="debt-avatar-new">${escapeHTML((debt.name || '؟').trim().slice(0, 1))}</div><div class="debt-copy"><strong>${escapeHTML(debt.name || 'بدون اسم')}</strong><small>${escapeHTML(debt.reason || debt.note || 'بدون ملاحظة')} · ${due}</small><span class="debt-status ${statusClass}">${status}</span></div><div class="debt-amount-copy"><strong>${escapeHTML(nativeMoney(amount, debt.currency || 'EGP'))}</strong><div class="row-actions"><button type="button" class="tx-action" data-action="partial-debt" data-dir="${dir}" data-index="${index}" aria-label="تسجيل سداد">↙</button><button type="button" class="tx-action" data-action="edit-debt" data-dir="${dir}" data-index="${index}" aria-label="تعديل">✎</button><button type="button" class="tx-action danger" data-action="delete-debt" data-dir="${dir}" data-index="${index}" aria-label="حذف">×</button></div></div></article>`;
+    }).join('');
+  }
+
+  function renderDebts() {
+    const owe = debtList('owe').reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, state().rates), 0);
+    const lent = debtList('lent').reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, state().rates), 0);
+    const summary = $('debtSummary');
+    if (summary) summary.innerHTML = `<div class="summary-stat"><span>عليّ</span><strong class="negative-value">${escapeHTML(money(owe))}</strong></div><div class="summary-stat"><span>ليا عند ناس</span><strong>${escapeHTML(money(lent))}</strong></div><div class="summary-stat"><span>صافي الديون</span><strong>${escapeHTML(money(lent - owe))}</strong></div>`;
+    renderDebtList('oweDebtList', 'owe'); renderDebtList('lentDebtList', 'lent');
+  }
+
+  function openDebt(dir, index = null) {
+    const old = index === null ? null : debtList(dir)[index];
+    $('debtForm').reset(); $('debtDir').value = dir; $('debtEditIndex').value = index === null ? '' : String(index);
+    $('debtDialogTitle').textContent = old ? 'تعديل الدين' : dir === 'owe' ? 'دين جديد عليّ' : 'فلوس ليا عند حد';
+    $('debtName').value = old?.name || ''; $('debtAmount').value = old?.amount ?? '';
+    $('debtCurrency').value = old?.currency || 'EGP'; $('debtDate').value = old?.date || today();
+    $('debtDueDate').value = old?.dueDate || ''; $('debtStatus').value = old?.status || 'ok'; $('debtNote').value = old?.reason || old?.note || '';
+    show('debtDialog');
+  }
+
+  function saveDebt(event) {
+    event.preventDefault();
+    const dir = $('debtDir').value === 'owe' ? 'owe' : 'lent';
+    const indexText = $('debtEditIndex').value; const index = indexText === '' ? -1 : Number(indexText);
+    const collection = debtList(dir); const old = index >= 0 ? collection[index] : null;
+    const amount = Number($('debtAmount').value);
+    if (!Number.isFinite(amount) || amount < 0) { toast('اكتب مبلغاً صحيحاً للدين.', 'error'); return; }
+    const note = $('debtNote').value.trim();
+    const debt = { ...(old || {}), name: $('debtName').value.trim(), amount, originalAmount: old?.originalAmount ?? amount, currency: $('debtCurrency').value, dir, date: safeDate($('debtDate').value), dueDate: $('debtDueDate').value, reason: note, note, status: amount <= 0 ? 'paid' : $('debtStatus').value };
+    if (!debt.name) { toast('اكتب اسم الشخص أو الجهة.', 'error'); return; }
+    if (old) collection[index] = debt; else collection.unshift(debt);
+    close('debtDialog'); commitChanges(old ? 'تم تحديث الدين.' : 'تم تسجيل الدين.');
+  }
+
+  function openPartialDebt(dir, index) {
+    const debt = debtList(dir)[index]; if (!debt || Number(debt.amount) <= 0) return;
+    $('partialDebtForm').reset(); $('partialDebtIndex').value = String(index); $('partialDebtDir').value = dir;
+    $('partialDebtRemaining').textContent = `المتبقي حالياً ${nativeMoney(debt.amount, debt.currency || 'EGP')}`;
+    $('partialDebtAmount').max = String(debt.amount); $('partialDebtAmount').value = '';
+    show('partialDebtDialog');
+  }
+
+  function payDebt(event) {
+    event.preventDefault();
+    const dir = $('partialDebtDir').value; const index = Number($('partialDebtIndex').value); const debt = debtList(dir)[index];
+    const paid = Number($('partialDebtAmount').value);
+    if (!debt || !Number.isFinite(paid) || paid <= 0 || paid > Number(debt.amount) + 0.0001) { toast('مبلغ السداد لازم يكون أكبر من صفر ومايزيدش عن المتبقي.', 'error'); return; }
+    debt.amount = round2(Number(debt.amount) - paid); debt.status = debt.amount <= .005 ? 'paid' : (debt.dueDate && debt.dueDate < today() ? 'late' : debt.status);
+    close('partialDebtDialog'); commitChanges(debt.amount <= 0 ? 'اتسجل السداد الكامل.' : 'اتسجل السداد الجزئي.');
+  }
+
+  function deleteDebt(dir, index) {
+    const debts = debtList(dir); if (!debts[index]) return;
+    if (!confirm(`حذف الدين المسجل باسم «${debts[index].name || 'بدون اسم'}»؟`)) return;
+    debts.splice(index, 1); commitChanges('تم حذف الدين.');
+  }
+
+  function renderInvestments() {
+    const investments = list(state().investments);
+    const current = investments.reduce((sum, item) => sum + toEGP(item.value, item.currency, state().rates), 0);
+    const cost = investments.reduce((sum, item) => sum + toEGP(item.cost ?? item.originalAmount ?? item.value, item.currency, state().rates), 0);
+    const profit = current - cost;
+    const summary = $('investmentSummary');
+    if (summary) summary.innerHTML = `<div class="summary-stat"><span>القيمة الحالية (EGP)</span><strong>${escapeHTML(money(current))}</strong></div><div class="summary-stat"><span>إجمالي التكلفة</span><strong>${escapeHTML(money(cost))}</strong></div><div class="summary-stat"><span>ربح / خسارة</span><strong class="${profit >= 0 ? '' : 'negative-value'}">${escapeHTML(money(profit, { sign: true }))}</strong></div>`;
+    const container = $('investmentList'); if (!container) return;
+    if (!investments.length) { container.innerHTML = '<div class="empty-state">مفيش استثمارات مسجلة. أضف الأصل وقيمته الحالية عشان يدخل في صافي الثروة.</div>'; return; }
+    const typeLabels = { thundr: 'Thndr', stocks: 'أسهم', gold: 'ذهب', crypto: 'كريبتو', cert: 'شهادات', real: 'عقارات', other: 'أخرى' };
+    container.innerHTML = investments.map((item, index) => {
+      const itemCost = Number(item.cost ?? item.originalAmount ?? item.value) || 0;
+      const gain = (Number(item.value) || 0) - itemCost;
+      const gainPct = item.returnPct ?? (itemCost ? gain / itemCost * 100 : 0);
+      return `<article class="investment-card-new"><div class="investment-card-top"><span class="investment-icon">${escapeHTML(item.type === 'gold' ? '🥇' : item.type === 'crypto' ? '₿' : item.type === 'real' ? '🏠' : '📈')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-investment" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-investment" data-index="${index}" aria-label="حذف">×</button></span></div><small>${escapeHTML(typeLabels[item.type] || item.type || 'استثمار')}</small><h3>${escapeHTML(item.name || 'استثمار')}</h3><strong class="investment-value">${escapeHTML(nativeMoney(item.value, item.currency || 'EGP'))}</strong><div class="investment-foot"><span>الأصل ${escapeHTML(nativeMoney(itemCost, item.currency || 'EGP'))}</span><strong class="${gain >= 0 ? 'is-good' : 'is-danger'}">${escapeHTML(money(toEGP(gain, item.currency, state().rates), { sign: true }))} · ${escapeHTML(`${Number(gainPct).toFixed(1)}%`)}</strong></div></article>`;
+    }).join('');
+  }
+
+  function openInvestment(index = null) {
+    const old = index === null ? null : list(state().investments)[index];
+    $('investmentForm').reset(); $('investmentEditIndex').value = index === null ? '' : String(index);
+    $('investmentDialogTitle').textContent = old ? 'تعديل الاستثمار' : 'استثمار جديد';
+    $('investmentName').value = old?.name || ''; $('investmentType').value = old?.type || 'stocks'; $('investmentCurrency').value = old?.currency || 'EGP';
+    $('investmentValue').value = old?.value ?? ''; $('investmentCost').value = old?.cost ?? old?.originalAmount ?? '';
+    $('investmentShares').value = old?.shares ?? ''; $('investmentPrice').value = old?.pricePerShare ?? '';
+    $('investmentNote').value = old?.note || ''; show('investmentDialog');
+  }
+
+  function saveInvestment(event) {
+    event.preventDefault();
+    const indexText = $('investmentEditIndex').value; const index = indexText === '' ? -1 : Number(indexText);
+    const previous = index >= 0 ? state().investments[index] : null;
+    const value = Number($('investmentValue').value); const costValue = $('investmentCost').value === '' ? value : Number($('investmentCost').value);
+    if (!Number.isFinite(value) || value < 0 || !Number.isFinite(costValue) || costValue < 0) { toast('راجع القيمة الحالية والتكلفة.', 'error'); return; }
+    const shares = Number($('investmentShares').value) || 0; const price = Number($('investmentPrice').value) || (shares > 0 ? value / shares : 0);
+    const cost = costValue;
+    const investment = { ...(previous || {}), name: $('investmentName').value.trim(), type: $('investmentType').value, currency: $('investmentCurrency').value, value, cost, shares, pricePerShare: price, returnPct: cost ? (value - cost) / cost * 100 : 0, note: $('investmentNote').value.trim() };
+    if (!investment.name) { toast('اكتب اسم الاستثمار.', 'error'); return; }
+    if (previous) state().investments[index] = investment; else state().investments.unshift(investment);
+    close('investmentDialog'); commitChanges(previous ? 'تم تحديث الاستثمار.' : 'تم تسجيل الاستثمار.');
+  }
+
+  function deleteInvestment(index) {
+    const investment = state().investments[index]; if (!investment) return;
+    if (!confirm(`حذف الاستثمار «${investment.name || 'بدون اسم'}»؟`)) return;
+    state().investments.splice(index, 1); commitChanges('تم حذف الاستثمار.');
+  }
+
+  function renderCategories() {
+    const target = $('managedCategoryList'); if (!target) return;
+    const categories = categoryList();
+    target.innerHTML = categories.map(category => `<div class="managed-category-row"><span class="category-color-dot" style="--category-color:${escapeHTML(category.color || '#7ce0b3')}">${escapeHTML(category.icon || '🧾')}</span><div class="managed-category-copy"><strong>${escapeHTML(category.name)}</strong><small>${category.essential ? 'أساسية — تدخل في حد اليوم' : 'ترفيهية / أخرى — لا تدخل في حد اليوم'}</small></div><label class="category-essential-inline"><input type="checkbox" data-action="toggle-category-essential" data-key="${escapeHTML(category.key)}"${category.essential ? ' checked' : ''}><span>أساسية</span></label><span class="row-actions"><button class="tx-action" type="button" data-action="edit-category" data-key="${escapeHTML(category.key)}" aria-label="تعديل الفئة">✎</button>${category.isCore ? '' : `<button class="tx-action danger" type="button" data-action="delete-category" data-key="${escapeHTML(category.key)}" aria-label="حذف الفئة">×</button>`}</span></div>`).join('');
+  }
+
+  function openCategory(category = null) {
+    $('categoryForm').reset(); $('categoryEditKey').value = category?.key || '';
+    $('categoryDialogTitle').textContent = category ? 'تعديل الفئة' : 'فئة جديدة';
+    $('categoryName').value = category?.name || ''; $('categoryIcon').value = category?.icon || '🧾'; $('categoryColor').value = category?.color || '#7ce0b3'; $('categoryEssential').checked = category?.essential === true;
+    show('categoryDialog');
+  }
+
+  function saveCategory(event) {
+    event.preventDefault();
+    const keyExisting = $('categoryEditKey').value; const old = keyExisting ? state().categories.find(item => String(item.key) === keyExisting) : null;
+    const core = keyExisting ? categoryList().find(item => item.key === keyExisting && item.isCore) : null;
+    const category = { ...(old || {}), key: keyExisting || uid('category'), name: $('categoryName').value.trim(), icon: $('categoryIcon').value.trim() || '🧾', color: $('categoryColor').value || '#7ce0b3', essential: $('categoryEssential').checked };
+    if (!category.name) { toast('اكتب اسم الفئة.', 'error'); return; }
+    if (old) state().categories[state().categories.indexOf(old)] = category;
+    else if (core) state().categories.push(category);
+    else state().categories.unshift(category);
+    close('categoryDialog'); commitChanges(core ? 'تم تحديث تصنيف الفئة الأساسية.' : old ? 'تم تعديل الفئة.' : 'تمت إضافة الفئة.');
+  }
+
+  function toggleCategory(key, essential) {
+    const meta = categoryList().find(item => item.key === key); if (!meta) return;
+    const old = state().categories.find(item => String(item.key) === String(key));
+    const record = { ...(old || meta), key, name: old?.name || meta.name, icon: old?.icon || meta.icon, color: old?.color || meta.color, essential };
+    if (old) state().categories[state().categories.indexOf(old)] = record; else state().categories.push(record);
+    commitChanges(essential ? 'الفئة بقت أساسية وتدخل في حد اليوم.' : 'الفئة بقت ترفيهية، ومخصصها محفوظ لو رجعتها أساسية.');
+  }
+
+  function deleteCategory(key) {
+    const category = categoryList().find(item => item.key === key);
+    if (!category || category.isCore) return;
+    if (!confirm(`حذف الفئة «${category.name}»؟ المعاملات القديمة هتفضل محفوظة.`)) return;
+    state().categories = list(state().categories).filter(item => String(item.key) !== String(key));
+    commitChanges('تم حذف الفئة مع الاحتفاظ بالحركات المرتبطة بها.');
+  }
+
+  function renderWeekly() {
+    const input = $('weeklyMonthPicker'); if (!input) return;
+    if (!input.value) input.value = currentMonthKey();
+    const month = input.value || currentMonthKey();
+    const weeks = calculateWeeklyBudgets({ transactions: state().transactions, weeklyBudgets: state().weeklyBudgets, monthKey: month, rates: state().rates });
+    const target = $('weeklyBudgetList'); if (!target) return;
+    target.innerHTML = weeks.map(week => `<article class="weekly-card"><div class="weekly-card-heading"><span>الأسبوع ${week.index}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small></div><div class="weekly-stats"><div><small>المتوقع</small><strong>${week.limit ? escapeHTML(money(week.limit)) : '—'}</strong></div><div><small>المصروف الفعلي</small><strong>${escapeHTML(money(week.spent))}</strong></div><div><small>المتبقي</small><strong class="${week.remaining < 0 ? 'is-danger' : ''}">${week.hasLimit ? escapeHTML(money(week.remaining, { sign: week.remaining < 0 })) : 'حدد السقف'}</strong></div></div><label class="weekly-limit-field">سقف الأسبوع (ج.م)<input type="number" min="0" step="50" inputmode="decimal" data-week-start="${week.start}" data-week-end="${week.end}" value="${week.limit || ''}" placeholder="المبلغ المتوقع"></label></article>`).join('');
+    renderWeeklyComparison(weeks);
+    const total = weeks.reduce((sum, week) => sum + week.limit, 0);
+    $('weeklyBudgetTotal').textContent = `إجمالي السقوف المدخلة: ${money(total)}`;
+  }
+
+  function renderWeeklyComparison(weeks) {
+    const target = $('weeklyComparison');
+    if (!target) return;
+    if (!weeks.length) { target.innerHTML = '<div class="weekly-compare-empty">مفيش أسابيع للمقارنة في الشهر ده.</div>'; return; }
+    const max = Math.max(1, ...weeks.flatMap(week => [Number(week.limit) || 0, Number(week.spent) || 0]));
+    const currentDate = today();
+    const width = value => Math.max(0, Math.min(100, (Number(value) || 0) / max * 100));
+    target.innerHTML = weeks.map(week => {
+      const current = currentDate >= week.start && currentDate <= week.end;
+      const over = week.hasLimit && week.remaining < 0;
+      const remaining = !week.hasLimit ? 'من غير سقف' : over ? `زيادة ${money(Math.abs(week.remaining))}` : `متبقي ${money(week.remaining)}`;
+      return `<div class="weekly-compare-item${current ? ' is-current' : ''}${over ? ' is-over' : ''}" role="listitem"><div class="weekly-compare-copy"><span class="weekly-compare-title">الأسبوع ${week.index}${current ? '<span class="weekly-current-tag">الحالي</span>' : ''}</span><small>${escapeHTML(formatDate(week.start))} – ${escapeHTML(formatDate(week.end))}</small><span class="weekly-compare-remaining${over ? ' is-danger' : ''}">${escapeHTML(remaining)}</span></div><div class="weekly-compare-bars"><div class="weekly-bar-row"><small>السقف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-limit" style="width:${width(week.limit)}%"></span></span><strong>${week.hasLimit ? escapeHTML(money(week.limit)) : '—'}</strong></div><div class="weekly-bar-row"><small>المصروف</small><span class="weekly-bar-track"><span class="weekly-bar-fill is-spent" style="width:${width(week.spent)}%"></span></span><strong>${escapeHTML(money(week.spent))}</strong></div></div></div>`;
+    }).join('');
+  }
+
+  function saveWeekly() {
+    const month = $('weeklyMonthPicker').value || currentMonthKey();
+    const slots = getMonthWeekSlots(month);
+    const entered = [...document.querySelectorAll('[data-week-start][data-week-end]')];
+    const current = list(state().weeklyBudgets);
+    const next = current.filter(item => !slots.some(slot => slot.start === item.start && slot.end === item.end));
+    for (const field of entered) {
+      const limit = field.value === '' ? 0 : Number(field.value);
+      if (!Number.isFinite(limit) || limit < 0) { toast('اكتب سقفاً صحيحاً لكل أسبوع أو اتركه فارغاً.', 'error'); return; }
+      const slot = slots.find(item => item.start === field.dataset.weekStart && item.end === field.dataset.weekEnd);
+      if (slot && field.value !== '') next.push({ start: slot.start, end: slot.end, limit });
+    }
+    state().weeklyBudgets = next;
+    const currentSlot = slots.find(slot => today() >= slot.start && today() <= slot.end);
+    if (month === currentMonthKey() && currentSlot) {
+      const saved = next.find(item => item.start === currentSlot.start && item.end === currentSlot.end);
+      state().weeklyBudget = { ...(state().weeklyBudget || {}), startDate: currentSlot.start, start: currentSlot.start, end: currentSlot.end, limit: saved?.limit || 0 };
+    }
+    commitChanges('اتحفظت ميزانيات الأسابيع.');
+  }
+
+  function renderShopping() {
+    const target = $('shoppingList'); if (!target) return;
+    const items = list(state().shoppingList);
+    const planned = items.filter(item => !item.bought).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    $('shoppingEstimate').textContent = `المخطط: ${money(planned)}`;
+    if (!items.length) { target.innerHTML = '<div class="empty-state">السلة فاضية. أضف احتياجاتك قبل ما تشتري.</div>'; return; }
+    target.innerHTML = items.map(item => `<article class="shopping-row${item.bought ? ' is-bought' : ''}"><span class="shopping-check">${item.bought ? '✓' : '◦'}</span><div class="shopping-copy"><strong>${escapeHTML(item.name || 'حاجة جديدة')}</strong><small>${item.date ? `مستهدف ${escapeHTML(formatDate(item.date))}` : 'بدون تاريخ'}${item.note ? ` · ${escapeHTML(item.note)}` : ''}</small></div><strong class="shopping-price">${item.price ? escapeHTML(money(item.price)) : 'بدون سعر'}</strong><span class="row-actions">${item.bought ? '<small class="subtle-tag">تم الشراء</small>' : `<button class="button button-mint button-small" type="button" data-action="purchase-shopping" data-id="${escapeHTML(item.id)}">اشتريت</button>`}<button class="tx-action" type="button" data-action="edit-shopping" data-id="${escapeHTML(item.id)}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-shopping" data-id="${escapeHTML(item.id)}" aria-label="حذف">×</button></span></article>`).join('');
+  }
+
+  function openShopping(item = null) {
+    $('shoppingForm').reset(); $('shoppingEditId').value = item?.id || ''; $('shoppingDialogTitle').textContent = item ? 'تعديل عنصر السلة' : 'إضافة للسلة';
+    $('shoppingName').value = item?.name || ''; $('shoppingPrice').value = item?.price ?? ''; $('shoppingDate').value = item?.date || ''; $('shoppingNote').value = item?.note || '';
+    show('shoppingDialog');
+  }
+
+  function saveShopping(event) {
+    event.preventDefault();
+    const id = $('shoppingEditId').value; const old = list(state().shoppingList).find(item => String(item.id) === id);
+    const price = $('shoppingPrice').value === '' ? 0 : Number($('shoppingPrice').value);
+    if (!Number.isFinite(price) || price < 0) { toast('اكتب سعراً صحيحاً أو اتركه فارغاً.', 'error'); return; }
+    const item = { ...(old || {}), id: old?.id || uid('shopping'), name: $('shoppingName').value.trim(), date: $('shoppingDate').value || '', price, note: $('shoppingNote').value.trim(), bought: old?.bought || false };
+    if (!item.name) { toast('اكتب اسم الحاجة.', 'error'); return; }
+    if (old) state().shoppingList[state().shoppingList.indexOf(old)] = item; else state().shoppingList.unshift(item);
+    close('shoppingDialog'); commitChanges(old ? 'تم تعديل عنصر السلة.' : 'اتضافت الحاجة للسلة.');
+  }
+
+  function purchaseShopping(id) {
+    const item = list(state().shoppingList).find(entry => String(entry.id) === String(id));
+    if (!item || item.bought) return;
+    openQuickAdd({ desc: item.name, amount: item.price || '', category: 'other', shoppingId: item.id });
+  }
+
+  function deleteShopping(id) {
+    if (!confirm('حذف الحاجة من سلة المشتريات؟')) return;
+    state().shoppingList = list(state().shoppingList).filter(item => String(item.id) !== String(id));
+    commitChanges('اتحذفت الحاجة من السلة.');
+  }
+
+  function renderRecurring() {
+    const target = $('recurringList'); if (!target) return;
+    ensureRecurringIds();
+    const recurring = list(state().recurring);
+    if (!recurring.length) { target.innerHTML = '<div class="empty-state">مفيش مصروفات متكررة لسه. أضف القوالب اللي بتحتاج تفتكرها كل شهر.</div>'; return; }
+    const month = currentMonthKey();
+    target.innerHTML = recurring.map((item, index) => {
+      const id = item.id;
+      const applied = list(state().transactions).some(tx => tx.recurringId === id && tx.recurringMonth === month);
+      const category = getCategory(item.catKey || item.cat, state().categories)?.name || item.catKey || 'أخرى';
+      const wallet = walletFor(item.walletKey || item.wallet)?.name || 'بدون محفظة';
+      return `<article class="recurring-row"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small>${escapeHTML(category)} · ${escapeHTML(wallet)} · يوم ${Number(item.day) || 1} من الشهر</small></div><strong>${escapeHTML(money(toEGP(item.amount, item.currency || 'EGP', state().rates)))}</strong><span class="row-actions">${applied ? '<span class="subtle-tag">اتسجل الشهر ده</span>' : `<button class="button button-mint button-small" type="button" data-action="apply-one-recurring" data-index="${index}">سجّل</button>`}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
+    }).join('');
+  }
+
+  function openRecurring(index = null) {
+    const old = index === null ? null : state().recurring[index];
+    $('recurringForm').reset(); $('recurringEditIndex').value = index === null ? '' : String(index);
+    $('recurringDesc').value = old?.desc || ''; $('recurringAmount').value = old?.amount ?? '';
+    $('recurringDay').value = old?.day || 1; $('recurringCategory').innerHTML = categoryOptions(old?.catKey || old?.cat || 'other');
+    $('recurringWallet').innerHTML = walletOptions(old?.walletKey || old?.wallet || '');
+    show('recurringDialog');
+  }
+
+  function saveRecurring(event) {
+    event.preventDefault();
+    const indexText = $('recurringEditIndex').value; const index = indexText === '' ? -1 : Number(indexText);
+    const old = index >= 0 ? state().recurring[index] : null;
+    const amount = Number($('recurringAmount').value); const day = Number($('recurringDay').value);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(day) || day < 1 || day > 31) { toast('راجع المبلغ ويوم الشهر.', 'error'); return; }
+    const record = { ...(old || {}), id: old?.id || uid('recurring'), desc: $('recurringDesc').value.trim(), amount, catKey: $('recurringCategory').value, walletKey: $('recurringWallet').value, day, currency: 'EGP' };
+    if (!record.desc) { toast('اكتب وصف المصروف.', 'error'); return; }
+    if (old) state().recurring[index] = record; else state().recurring.unshift(record);
+    close('recurringDialog'); commitChanges(old ? 'تم تعديل قالب المصروف.' : 'اتحفظ المصروف المتكرر.');
+  }
+
+  function applyRecurringOne(index) {
+    ensureRecurringIds();
+    const item = state().recurring[index]; if (!item) return false;
+    const month = currentMonthKey(); const id = item.id;
+    if (list(state().transactions).some(tx => tx.recurringId === id && tx.recurringMonth === month)) return false;
+    const walletKey = item.walletKey || item.wallet; const wallet = walletFor(walletKey);
+    if (!wallet) { toast(`اختار محفظة لقالب «${item.desc}» الأول.`, 'warning'); return false; }
+    const day = Math.min(Math.max(1, Number(item.day) || 1), daysInMonth(month));
+    const record = { id: uid('tx'), desc: item.desc, amount: Number(item.amount) || 0, currency: item.currency || 'EGP', type: 'expense', cat: item.catKey || item.cat || 'other', wallet: walletKey, toWallet: '', date: `${month}-${String(day).padStart(2, '0')}`, note: 'مصروف متكرر', recurring: true, recurringId: id, recurringMonth: month };
+    if (!hasEnough(wallet, record.amount, record.currency)) { toast(`رصيد محفظة «${wallet.name}» مش كفاية لتسجيل ${item.desc}.`, 'warning'); return false; }
+    applyWalletEffect(record); state().transactions.unshift(record); return true;
+  }
+
+  function applyRecurringDue() {
+    const currentDay = Number(today().slice(8, 10)); let count = 0;
+    list(state().recurring).forEach((item, index) => { if ((Number(item.day) || 1) <= currentDay && applyRecurringOne(index)) count += 1; });
+    if (!count) { toast('مفيش مصروفات مستحقة جديدة للتسجيل.', 'warning'); return; }
+    commitChanges(`اتسجل ${count} مصروف متكرر من غير تكرار للحركات السابقة.`);
+  }
+
+  function deleteRecurring(index) {
+    const item = state().recurring[index]; if (!item || !confirm(`حذف قالب «${item.desc || 'مصروف متكرر'}»؟`)) return;
+    state().recurring.splice(index, 1); commitChanges('تم حذف قالب المصروف المتكرر.');
+  }
+
+  function getSummaryDates(range) {
+    const now = today();
+    if (range === 'today') return [now, now];
+    if (range === 'yesterday') { const y = dateOffset(now, -1); return [y, y]; }
+    if (range === 'week') return [dateOffset(now, -6), now];
+    if (range === 'month') return [`${currentMonthKey()}-01`, now];
+    return [safeDate($('summaryStart').value), safeDate($('summaryEnd').value)];
+  }
+
+  function openSummary() {
+    $('summaryRange').value = 'month'; $('summaryCustomRange').classList.add('is-hidden');
+    $('summaryStart').value = `${currentMonthKey()}-01`; $('summaryEnd').value = today(); summaryDetailsOpen = false;
+    $('summaryDetailsWrap').classList.add('is-hidden'); $('toggleSummaryDetails').textContent = 'عرض التفاصيل';
+    renderSummary(); show('summaryDialog');
+  }
+
+  function renderSummary() {
+    const range = $('summaryRange').value || 'month';
+    $('summaryCustomRange').classList.toggle('is-hidden', range !== 'custom');
+    const [start, end] = getSummaryDates(range);
+    if (start > end) { $('summaryResult').innerHTML = '<p class="inline-warning">تاريخ البداية لازم يكون قبل النهاية.</p>'; return; }
+    const transactions = list(state().transactions).filter(tx => tx.date >= start && tx.date <= end);
+    const income = transactions.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
+    const expenses = transactions.filter(tx => tx.type === 'expense').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
+    $('summaryResult').innerHTML = `<div class="summary-result-period">${escapeHTML(formatDate(start))} — ${escapeHTML(formatDate(end))} · ${transactions.length} حركة</div><div class="summary-result-cards"><div><span>الدخل</span><strong>${escapeHTML(money(income))}</strong></div><div><span>المصروف</span><strong>${escapeHTML(money(expenses))}</strong></div><div><span>الصافي</span><strong class="${income - expenses < 0 ? 'is-danger' : ''}">${escapeHTML(money(income - expenses, { sign: true }))}</strong></div></div>`;
+    const totals = new Map();
+    for (const tx of transactions.filter(item => item.type === 'expense')) {
+      const key = getTransactionCategoryKey(tx, 'other'); const meta = getCategory(key, state().categories);
+      totals.set(key, { name: meta?.name || tx.cat || tx.category || 'أخرى', icon: meta?.icon || '🧾', amount: (totals.get(key)?.amount || 0) + toEGP(tx.amount, tx.currency, state().rates) });
+    }
+    const categories = [...totals.values()].sort((a, b) => b.amount - a.amount).slice(0, 6); const max = Math.max(1, ...categories.map(item => item.amount));
+    $('summaryCategories').innerHTML = categories.length ? categories.map(item => `<div class="category-row"><span class="category-name"><span class="category-emoji">${escapeHTML(item.icon)}</span><span>${escapeHTML(item.name)}</span></span><span class="category-meter"><span style="width:${Math.max(3, item.amount / max * 100)}%"></span></span><strong class="category-amount">${escapeHTML(money(item.amount))}</strong></div>`).join('') : '<div class="category-empty">مفيش مصروفات في الفترة دي.</div>';
+    $('summaryDetails').innerHTML = transactions.length ? [...transactions].sort((a, b) => String(b.date).localeCompare(String(a.date))).map(tx => { const key = getTransactionCategoryKey(tx); const category = getCategory(key, state().categories); return `<div class="tx-row"><span class="tx-icon">${tx.type === 'income' ? '↙' : tx.type === 'transfer' ? '⇄' : escapeHTML(category?.icon || '🧾')}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || tx.cat || tx.category || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(formatDate(tx.date))} · ${escapeHTML(tx.type === 'income' ? 'دخل' : tx.type === 'transfer' ? 'تحويل' : category?.name || tx.cat || tx.category || 'مصروف')}</small></span><strong class="tx-amount">${escapeHTML(tx.type === 'income' ? '+' : tx.type === 'expense' ? '−' : '')}${escapeHTML(nativeMoney(tx.amount, tx.currency || 'EGP'))}</strong></div>`; }).join('') : '<div class="empty-state">مفيش حركات مسجلة في المدة دي.</div>';
+    $('summaryDetailsWrap').classList.toggle('is-hidden', !summaryDetailsOpen);
+  }
+
+  function summaryText() {
+    const result = $('summaryResult').innerText.replace(/\s+/g, ' ').trim();
+    const categories = $('summaryCategories').innerText.replace(/\s+/g, ' ').trim();
+    return `ملخص فلوسي: ${result}. ${categories}`;
+  }
+
+  async function shareText(text) {
+    try {
+      if (navigator.share) await navigator.share({ title: 'ملخص فلوسي', text });
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); toast('اتنسخ الملخص — تقدر تبعته في أي تطبيق.'); }
+      else { window.prompt('انسخ الملخص:', text); }
+    } catch (error) { if (error?.name !== 'AbortError') toast('تعذرت مشاركة الملخص.', 'error'); }
+  }
+
+  function openWealth() {
+    const wealth = currentWealth();
+    $('wealthDialogContent').innerHTML = `${wealthMarkup()}<div class="wealth-caveat">القيم بالدولار اتحولت بسعر ${escapeHTML(money(Number(state().rates?.USD) || 49.15))} لكل دولار. غيّر السعر من البيانات عند الحاجة؛ ده تقدير مش سعر سوق لحظي.</div>`;
+    show('wealthDialog');
+  }
+
+  function openWrapped() {
+    const month = previousMonthKey(currentMonthKey());
+    const transactions = list(state().transactions).filter(tx => String(tx.date || '').startsWith(month));
+    const income = transactions.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
+    const expenses = transactions.filter(tx => tx.type === 'expense').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
+    if (!transactions.length) $('wrappedContent').innerHTML = `<div class="empty-state">مفيش معاملات محفوظة في ${escapeHTML(formatMonth(month))}، فمش هنخمن أرقام Wrapped.</div>`;
+    else {
+      const categoryTotals = new Map();
+      for (const tx of transactions.filter(item => item.type === 'expense')) {
+        const key = getTransactionCategoryKey(tx, 'other'); const meta = getCategory(key, state().categories);
+        categoryTotals.set(key, { name: meta?.name || tx.cat || tx.category || 'أخرى', amount: (categoryTotals.get(key)?.amount || 0) + toEGP(tx.amount, tx.currency, state().rates) });
+      }
+      const topCategory = [...categoryTotals.values()].sort((a, b) => b.amount - a.amount)[0];
+      const biggest = transactions.filter(tx => tx.type !== 'transfer').sort((a, b) => toEGP(b.amount, b.currency, state().rates) - toEGP(a.amount, a.currency, state().rates))[0];
+      $('wrappedContent').innerHTML = `<p class="wrapped-month">${escapeHTML(formatMonth(month))}</p><div class="wrapped-highlight"><span>صافي الشهر</span><strong>${escapeHTML(money(income - expenses, { sign: true }))}</strong><small>دخل ${escapeHTML(money(income))} · مصروف ${escapeHTML(money(expenses))}</small></div><div class="wrapped-facts"><div><span>أكبر فئة</span><strong>${escapeHTML(topCategory?.name || 'مفيش مصروفات')}</strong><small>${topCategory ? escapeHTML(money(topCategory.amount)) : ''}</small></div><div><span>أكبر حركة</span><strong>${escapeHTML(biggest?.desc || '—')}</strong><small>${biggest ? escapeHTML(money(toEGP(biggest.amount, biggest.currency, state().rates))) : ''}</small></div><div><span>عدد الحركات</span><strong>${transactions.length}</strong><small>من البيانات المسجلة فقط</small></div></div>`;
+    }
+    show('wrappedDialog');
+  }
+
+  function renderDashboardWealth() {
+    const target = $('dashboardWealth'); if (target) target.innerHTML = wealthMarkup({ compact: true });
+  }
+
+  function renderAll() {
+    renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderInvestments(); renderCategories(); renderWeekly(); renderShopping(); renderRecurring();
+    if ($('quickAddDialog')?.open) { refreshQuickSelectors(); refreshQuickBalance(); }
+    if ($('summaryDialog')?.open) renderSummary();
+  }
+
+  function handleAction(button) {
+    const action = button.dataset.action; const key = button.dataset.key; const index = Number(button.dataset.index);
+    if (action === 'quick-category') openQuickAdd({ category: button.dataset.category || key, type: 'expense' });
+    else if (action === 'quick-add' || action === 'new-transaction') openQuickAdd();
+    else if (action === 'summary') openSummary();
+    else if (action === 'how-much' || action === 'quick-how-much') openWealth();
+    else if (action === 'wrapped') openWrapped();
+    else if (action === 'new-wallet') openWallet();
+    else if (action === 'edit-wallet') openWallet(walletFor(key));
+    else if (action === 'delete-wallet') deleteWallet(key);
+    else if (action === 'new-debt-owe') openDebt('owe');
+    else if (action === 'new-debt-lent') openDebt('lent');
+    else if (action === 'edit-debt') openDebt(button.dataset.dir, index);
+    else if (action === 'partial-debt') openPartialDebt(button.dataset.dir, index);
+    else if (action === 'delete-debt') deleteDebt(button.dataset.dir, index);
+    else if (action === 'new-investment') openInvestment();
+    else if (action === 'edit-investment') openInvestment(index);
+    else if (action === 'delete-investment') deleteInvestment(index);
+    else if (action === 'new-category') openCategory();
+    else if (action === 'edit-category') openCategory(categoryList().find(item => item.key === key));
+    else if (action === 'delete-category') deleteCategory(key);
+    else if (action === 'toggle-category-essential') toggleCategory(key, button.checked);
+    else if (action === 'new-shopping') openShopping();
+    else if (action === 'edit-shopping') openShopping(list(state().shoppingList).find(item => String(item.id) === String(button.dataset.id)));
+    else if (action === 'purchase-shopping') purchaseShopping(button.dataset.id);
+    else if (action === 'delete-shopping') deleteShopping(button.dataset.id);
+    else if (action === 'new-recurring') openRecurring();
+    else if (action === 'edit-recurring') openRecurring(index);
+    else if (action === 'delete-recurring') deleteRecurring(index);
+    else if (action === 'apply-one-recurring') {
+      if (applyRecurringOne(index)) commitChanges('اتسجل المصروف المتكرر مرة واحدة للشهر ده.');
+    }
+    else if (action === 'apply-recurring') applyRecurringDue();
+    else if (action === 'share-summary') void shareText(summaryText());
+    else if (action === 'share-wrapped') void shareText($('wrappedContent').innerText.replace(/\s+/g, ' ').trim());
+  }
+
+  function bind() {
+    document.addEventListener('click', event => {
+      const typeButton = event.target.closest('[data-quick-type]');
+      if (typeButton) { setQuickType(typeButton.dataset.quickType); return; }
+      if (event.target.closest('#toggleSummaryDetails')) {
+        summaryDetailsOpen = !summaryDetailsOpen; $('summaryDetailsWrap').classList.toggle('is-hidden', !summaryDetailsOpen);
+        $('toggleSummaryDetails').textContent = summaryDetailsOpen ? 'إخفاء التفاصيل' : 'عرض التفاصيل'; return;
+      }
+    });
+    document.addEventListener('change', event => {
+      if (event.target.id === 'quickWallet' || event.target.id === 'quickFromWallet' || event.target.id === 'quickCurrency' || event.target.id === 'quickType') refreshQuickBalance();
+      if (event.target.id === 'summaryRange') renderSummary();
+      if (event.target.id === 'weeklyMonthPicker') renderWeekly();
+      if (event.target.matches('[data-action="toggle-category-essential"]')) handleAction(event.target);
+    });
+    document.addEventListener('input', event => {
+      if (event.target.id === 'quickAmount') refreshQuickBalance();
+      if (event.target.id === 'summaryStart' || event.target.id === 'summaryEnd') renderSummary();
+    });
+    $('quickAddForm').addEventListener('submit', saveQuickAdd);
+    $('walletForm').addEventListener('submit', saveWallet);
+    $('debtForm').addEventListener('submit', saveDebt);
+    $('partialDebtForm').addEventListener('submit', payDebt);
+    $('investmentForm').addEventListener('submit', saveInvestment);
+    $('categoryForm').addEventListener('submit', saveCategory);
+    $('shoppingForm').addEventListener('submit', saveShopping);
+    $('recurringForm').addEventListener('submit', saveRecurring);
+    $('saveWeeklyBudgetsBtn').addEventListener('click', saveWeekly);
+  }
+
+  bind();
+  return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped };
+}
