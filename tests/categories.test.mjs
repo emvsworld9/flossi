@@ -90,3 +90,20 @@ test('a sheet that already carries tombstones does not duplicate them', () => {
   const merged = mergeCategoriesFromSheet(HIS_SHEET_CATEGORIES, HIS_SHEET_CATEGORIES.filter(item => item.hidden));
   assert.equal(merged.length, 17);
 });
+
+test('a stale copy of a deleted category cannot come back from the sheet', () => {
+  const live = [
+    { key: 'اكل_1', name: 'اكل' },
+    { key: 'هديه_2', name: 'هديه' },
+  ];
+  const deleted = [
+    { key: 'اكل_1', name: 'اكل' },
+    { key: 'هديه_2', name: 'هديه' },
+  ];
+  const merged = mergeCategoriesFromSheet(live, deleted);
+  assert.deepEqual(getCategories(merged), [], 'the deletion record wins over the stale live rows');
+  assert.equal(merged.filter(item => item.hidden).length, 2);
+  const split = splitCategoriesForSheet(merged);
+  assert.equal(split.live.length, 0, 'and nothing live is written back to the sheet');
+  assert.equal(split.deleted.length, 2);
+});

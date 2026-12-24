@@ -10,11 +10,21 @@ test('transaction category lookup keeps catKey, cat, and category-only records u
   assert.equal(getTransactionCategoryKey({}), 'transport');
 });
 
-test('daily allowance uses only the five essential category limits, not the monthly expected plan', () => {
+const HIS_CATEGORIES = [
+  { key: 'transport', name: 'مواصلات', essential: true },
+  { key: 'gym', name: 'جيم', essential: true },
+  { key: 'barber', name: 'حلاق', essential: true },
+  { key: 'medicine', name: 'دواء', essential: true },
+  { key: 'credit', name: 'رصيد', essential: true },
+  { key: 'food', name: 'اكل', essential: false },
+];
+
+test('daily allowance uses only the essential categories he set, not the monthly expected plan', () => {
   const metrics = calculateMonthMetrics({
     monthKey: '2025-03',
     today: '2025-03-05',
     expectedMonthly: 90000,
+    categories: HIS_CATEGORIES,
     coreBudget: { transport: 3000, gym: 1500, barber: 0, medicine: 0, credit: 0 },
     transactions: [
       { type: 'expense', cat: 'transport', amount: 100, currency: 'EGP', date: '2025-03-05' },
@@ -33,6 +43,7 @@ test('daily allowance uses only the five essential category limits, not the mont
 test('daily remaining can go below zero when essential spending exceeds its daily limit', () => {
   const metrics = calculateMonthMetrics({
     monthKey: '2025-04', today: '2025-04-12',
+    categories: HIS_CATEGORIES,
     coreBudget: { transport: 3000 },
     transactions: [{ type: 'expense', cat: 'مواصلات', amount: 200, date: '2025-04-12' }],
   });
@@ -49,8 +60,9 @@ test('Arabic legacy category labels resolve to the intended essential category',
   assert.equal(resolveCoreCategory('مصروف البيت'), '');
 });
 
-test('legacy category budgets and explicit new budgets coexist without losing zero allocations', () => {
+test('only his own categories carry a cap, and an explicitly saved zero still wins', () => {
   const result = getCoreBudgetMap({
+    categories: HIS_CATEGORIES,
     budget: [
       { cat: 'مواصلات', total: 800 },
       { cat: 'الجيم', limit: 500 },
@@ -58,9 +70,30 @@ test('legacy category budgets and explicit new budgets coexist without losing ze
     ],
     coreBudget: { transport: 0, barber: 250 },
   });
-  assert.equal(result.transport, 0, 'an explicitly saved zero takes precedence over an old cap');
+  assert.equal(result.transport, 0, 'an explicitly saved zero takes precedence over the sheet row');
   assert.equal(result.gym, 500);
   assert.equal(result.barber, 250);
+  assert.deepEqual(Object.keys(result).sort(), ['barber', 'credit', 'food', 'gym', 'medicine', 'transport'],
+    'a cap never lands on a category he does not have');
+});
+
+test('nothing is built in: with no saved categories there are no categories and no caps', () => {
+  assert.deepEqual(getCategories([]), []);
+  assert.deepEqual(getCategories(undefined), []);
+  assert.deepEqual(getEssentialCategories([]), []);
+  assert.deepEqual(getCoreBudgetMap({ coreBudget: { transport: 1400, gym: 400 } }), {});
+  assert.deepEqual(getCoreBudgetMap({ budget: [{ cat: 'المواصلات', total: 1400 }] }), {});
+});
+
+test('an old built-in key lands on the category he actually has with that name', () => {
+  const map = getCoreBudgetMap({ categories: HIS_CATEGORIES, coreBudget: { transport: 1700, gym: 400 } });
+  assert.equal(map.transport, 1700);
+  assert.equal(map.gym, 400);
+  const totals = categoryTotals([
+    { type: 'expense', amount: 40, cat: 'transport', catKey: 'transport', date: '2025-05-04' },
+    { type: 'expense', amount: 60, cat: 'بنزين', date: '2025-05-05' },
+  ], '2025-05', HIS_CATEGORIES);
+  assert.equal(totals.find(row => row.key === 'transport').amount, 100, 'old keys and old labels report under his own مواصلات');
 });
 
 test('calendar day count handles February in both leap and common years', () => {
@@ -102,10 +135,10 @@ test('custom essential categories are included in daily allowance, while discret
       { type: 'expense', cat: 'coffee', amount: 100, date: '2025-03-05' },
     ],
   });
-  assert.equal(metrics.coreMonthlyTotal, 930);
-  assert.equal(metrics.dailyLimit, 30);
+  assert.equal(metrics.coreMonthlyTotal, 620, 'only his essential category counts, and no built-in category adds to it');
+  assert.equal(metrics.dailyLimit, 20);
   assert.equal(metrics.coreTodaySpent, 30);
-  assert.deepEqual(getEssentialCategories(categories).map(item => item.key), ['transport', 'gym', 'barber', 'medicine', 'credit', 'pets']);
+  assert.deepEqual(getEssentialCategories(categories).map(item => item.key), ['pets']);
 });
 
 test('custom essential category allocation is preserved while classified as discretionary', () => {
@@ -216,12 +249,15 @@ test('the USD rate is whatever the user saved, and a blank or zero rate can neve
 });
 
 test('a deleted category disappears from the lists but keeps a tombstone record', () => {
-  const categories = [{ key: 'gym', name: 'الجيم', icon: '🏋️', essential: true, hidden: true }];
-  assert.equal(isDeletedCategory('gym', categories), true);
-  assert.equal(isDeletedCategory('transport', categories), false);
-  assert.equal(getCategories(categories).some(category => category.key === 'gym'), false);
-  assert.equal(getCategories(categories).length, 4);
-  assert.deepEqual(getEssentialCategories(categories).map(category => category.key), ['transport', 'barber', 'medicine', 'credit']);
+  const categories = [
+    { key: 'gym_1', name: 'جيم', icon: '🏋️', essential: true, hidden: true },
+    { key: 'coffee_2', name: 'قهوة', icon: '☕', essential: true },
+  ];
+  assert.equal(isDeletedCategory('gym_1', categories), true);
+  assert.equal(isDeletedCategory('gym_2', categories), false);
+  assert.equal(getCategories(categories).some(category => category.key === 'gym_1'), false);
+  assert.deepEqual(getCategories(categories).map(category => category.key), ['coffee_2']);
+  assert.deepEqual(getEssentialCategories(categories).map(category => category.key), ['coffee_2']);
 });
 
 test('transactions of a deleted category survive and report under «أخرى»', () => {
@@ -243,11 +279,14 @@ test('transactions of a deleted category survive and report under «أخرى»',
 });
 
 test('a deleted essential category stops feeding the daily limit and the budget map', () => {
-  const categories = [{ key: 'gym', name: 'الجيم', essential: true, hidden: true }];
+  const categories = [
+    { key: 'transport', name: 'مواصلات', essential: true },
+    { key: 'gym', name: 'جيم', essential: true, hidden: true },
+  ];
   const map = getCoreBudgetMap({
     categories,
     coreBudget: { transport: 3100, gym: 1500 },
-    budget: [{ catKey: 'gym', cat: 'الجيم', total: 1500 }],
+    budget: [{ catKey: 'gym', cat: 'جيم', total: 1500 }],
   });
   assert.equal(map.gym, undefined);
   assert.equal(map.transport, 3100);

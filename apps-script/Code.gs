@@ -1,5 +1,5 @@
 // ╔══════════════════════════════════════════════════════════════════╗
-// ║          فلوسي — Google Apps Script  (Code.gs)  v9             ║
+// ║          فلوسي — Google Apps Script  (Code.gs)  v10             ║
 // ║                                                                  ║
 // ║  🔧 الإصلاح في v8:                                              ║
 // ║   • إضافة شيت "سلة المشتريات" (shoppingList)                   ║
@@ -65,6 +65,13 @@ function doPost(e) {
     // فجهاز ناقصه صف كان بيمسح صف جهاز تاني. هنا بنضم صفوف الطرفين بمفتاح (البداية والنهاية)،
     // والصف اللي جاي في الطلب بيفوز، فمسح السقف بيتم بصف قيمته صفر مش بحذف الصف.
     if (incoming.weeklyBudgets !== undefined) merged.weeklyBudgets = _mergeWeeklyBudgets(previous.weeklyBudgets, incoming.weeklyBudgets);
+    // ونفس الحكاية للفئات: فئة اتشالت مبتترجعش من نسخة قديمة على جهاز تاني.
+    if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) {
+      var cats = _mergeCategories(previous, incoming);
+      merged.categories = cats.categories;
+      merged.hiddenCategories = cats.hiddenCategories;
+      delete merged.restoreCategories;
+    }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     _processData(ss, merged);
     var savedAt = new Date().toISOString();
@@ -115,6 +122,41 @@ function _mergeWeeklyBudgets(base, patch) {
   return JSON.parse(JSON.stringify(out));
 }
 
+/**
+ * الفئات: شاهد الحذف بيكسب.
+ * جهاز فيه نسخة قديمة كان بيرجّع الفئات اللي اتشالت ويمسح شواهد الحذف كلها،
+ * فالمرة دي الشواهد بتتضم (القديمة والجديدة) وأي فئة ليها شاهد حذف مبتتحفظش كحياة.
+ * الرجوع الوحيد المسموح: الطلب يقول صراحةً restoreCategories فيه مفتاح الفئة.
+ */
+function _mergeCategories(base, patch) {
+  var key = function(row) { return String((row && row.key) || ""); };
+  var tombstones = {}, order = [];
+  var addTomb = function(row) {
+    var k = key(row);
+    if (!k) return;
+    if (!tombstones[k]) { tombstones[k] = row; order.push(k); }
+  };
+  ((base && Array.isArray(base.hiddenCategories)) ? base.hiddenCategories : []).forEach(addTomb);
+  ((patch && Array.isArray(patch.hiddenCategories)) ? patch.hiddenCategories : []).forEach(addTomb);
+  ((patch && Array.isArray(patch.restoreCategories)) ? patch.restoreCategories : []).forEach(function(k) {
+    k = String(k || "");
+    if (tombstones[k]) { delete tombstones[k]; order = order.filter(function(x){ return x !== k; }); }
+  });
+  var live = Array.isArray(patch && patch.categories) ? patch.categories
+    : ((base && Array.isArray(base.categories)) ? base.categories : []);
+  var liveOut = [], seen = {};
+  live.forEach(function(row) {
+    var k = key(row);
+    if (!k || tombstones[k] || seen[k]) return;
+    seen[k] = 1;
+    liveOut.push(row);
+  });
+  return {
+    categories: liveOut,
+    hiddenCategories: order.map(function(k) { return tombstones[k]; })
+  };
+}
+
 function _loadRevisionMap(props) { try { return JSON.parse(props.getProperty("SYNC_REVISIONS") || "{}"); } catch(e) { return {}; } }
 function _deepMerge(base, patch) {
   if (Array.isArray(patch)) return JSON.parse(JSON.stringify(patch));
@@ -140,8 +182,8 @@ function doGet(e) {
   if (action === "restore") {
     var lock=LockService.getScriptLock(); try { lock.waitLock(30000); var saved2=_loadFromProperties(); if (!saved2) return _respJsonp({status:"empty",message:"لا توجد بيانات محفوظة"},callback); _processData(SpreadsheetApp.getActiveSpreadsheet(),saved2); return _respJsonp({status:"ok",data:saved2,message:"تم استعادة البيانات ✅"},callback); } catch(err2) { return _respJsonp({status:"error",message:err2.message},callback); } finally { try { lock.releaseLock(); } catch(ignore) {} }
   }
-  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, merged=_deepMerge(_loadFromProperties()||{},incoming); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
-  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v9)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore</p>");
+  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
+  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v10)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore</p>");
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -747,7 +789,6 @@ function onOpen() {
     .addItem("🔄 استعادة آخر بيانات", "restoreFromProperties")
     .addItem("📤 عرض الداتا (للمطورين)", "showDataJson")
     .addItem("🗑️ مسح كل البيانات", "clearAllSheets")
-    .addItem("🧪 تشغيل بيانات تجريبية", "testRun")
     .addSeparator()
     .addItem("ℹ️ معلومات عن النسخة", "showVersion")
     .addToUi();
@@ -862,57 +903,6 @@ function _contrastColor(hex) {
 // ══════════════════════════════════════════════════════════════════
 //  اختبار يدوي
 // ══════════════════════════════════════════════════════════════════
-function testRun() {
-  var d = {
-    exportedAt  : new Date().toISOString(),
-    rates       : { USD: 50.5 },
-    profile     : { name: "أحمد", currency: "EGP" },
-    transactions: [
-      {date:"2026-06-01",desc:"راتب",       type:"income", cat:"salary",   amount:15000,currency:"EGP",wallet:"b1"},
-      {date:"2026-06-03",desc:"سوبر ماركت", type:"expense",cat:"food",     amount:850,  currency:"EGP",wallet:"b1"},
-      {date:"2026-06-10",desc:"بنزين",      type:"expense",cat:"transport",amount:300,  currency:"EGP",wallet:"c1"},
-      {date:"2026-06-15",desc:"كهرباء",     type:"expense",cat:"bills",    amount:420,  currency:"EGP",wallet:"b1"},
-    ],
-    wallets: [
-      {key:"b1",name:"بنك مصر",type:"bank", balance:12500,currency:"EGP",icon:"🏦"},
-      {key:"c1",name:"كاش",    type:"cash", balance:1200, currency:"EGP",icon:"💵"},
-    ],
-    debts: [],
-    goals: [],
-    investments: [],
-    budget: [
-      {cat:"طعام",    catKey:"food",     icon:"ti-shopping-cart",color:"#4f9cf9",total:3000,spent:0},
-      {cat:"مواصلات", catKey:"transport",icon:"ti-car",          color:"#22c55e",limit:1000,spent:0},
-      {cat:"فواتير",  catKey:"bills",    icon:"ti-bolt",         color:"#f5a623",total:1500,limit:1500,spent:0},
-    ],
-    weeklyBudgets: [
-      {start:"2026-06-01",end:"2026-06-07",limit:1500},
-      {start:"2026-06-08",end:"2026-06-14",limit:1500},
-    ],
-    categories: [
-      {key:"food",     name:"طعام",    icon:"ti-shopping-cart",color:"#4f9cf9"},
-      {key:"transport",name:"مواصلات", icon:"ti-car",          color:"#22c55e"},
-      {key:"bills",    name:"فواتير",  icon:"ti-bolt",         color:"#f5a623"},
-      {key:"salary",   name:"راتب",    icon:"ti-briefcase",    color:"#a78bfa"},
-    ],
-    shoppingList: [
-      {id:1, name:"حذاء رياضة", date:"2026-06-12", price:1200, note:"ماركة معينة", bought:false},
-      {id:2, name:"شاحن لابتوب", date:"2026-06-20", price:800,  note:"",            bought:false},
-    ]
-  };
-
-  d.weeklyBudgets = _calcWeeklySpent(d.weeklyBudgets, d.transactions);
-
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  _saveToProperties(d);
-  _processData(ss, d);
-
-  SpreadsheetApp.getUi().alert(
-    "✅ الاختبار نجح! (v8)\n\n" +
-    "هتلاقي شيت جديد اسمه \"سلة المشتريات\" فيه عنصرين تجربة"
-  );
-}
-
 function fixCache(){
   PropertiesService.getScriptProperties().deleteAllProperties();
 }

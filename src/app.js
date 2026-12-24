@@ -1,6 +1,6 @@
 import {
-  CORE_CATEGORIES,
   DEFAULT_STATE,
+  LEGACY_CATEGORY_ALIASES,
   LEGACY_STORAGE_KEY,
   calculateDailyRollover,
   calculateMonthMetrics,
@@ -30,10 +30,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224z5';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z5';
-import { mountExtendedFeatures } from './extended.js?v=20261224z5';
-import { mountDatePickers } from './datepicker.js?v=20261224z5';
+} from './finance.js?v=20261224z6';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z6';
+import { mountExtendedFeatures } from './extended.js?v=20261224z6';
+import { mountDatePickers } from './datepicker.js?v=20261224z6';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -242,7 +242,7 @@ function getCategoryName(value) {
   const stored = getCategory(value, state.categories);
   if (stored) return stored.name;
   const key = resolveCoreCategory(value, state.categories);
-  if (key) return CORE_CATEGORIES.find(category => category.key === key)?.label || String(value);
+  if (key) return LEGACY_CATEGORY_ALIASES.find(category => category.key === key)?.label || String(value);
   const existing = state.categories.find(category => String(category.key) === String(value) || String(category.name) === String(value));
   return existing?.name || (String(value || '') === 'other' ? 'أخرى' : String(value || 'مصروف'));
 }
@@ -252,7 +252,7 @@ function getCategoryIcon(value) {
   const stored = getCategory(value, state.categories);
   if (stored?.icon) return stored.icon;
   const key = resolveCoreCategory(value, state.categories);
-  const core = CORE_CATEGORIES.find(category => category.key === key);
+  const core = LEGACY_CATEGORY_ALIASES.find(category => category.key === key);
   if (core) return categoryEmoji(core.icon, core.label, core.key);
   const record = state.categories.find(category => String(category.key) === String(value));
   return categoryEmoji(record?.icon, record?.name, record?.key);
@@ -538,7 +538,7 @@ function renderCategoryBreakdown(container, monthKey, limit = Infinity) {
   }
   const max = Math.max(...items.map(item => item.amount), 1);
   container.innerHTML = items.map(item => {
-    const core = CORE_CATEGORIES.find(category => category.key === item.key);
+    const core = LEGACY_CATEGORY_ALIASES.find(category => category.key === item.key);
     const color = core?.color || '#7ce0b3';
     return `<div class="category-row"><span class="category-name"><span class="category-emoji">${escapeHTML(getCategoryIcon(item.key))}</span><span>${escapeHTML(item.name)}</span></span><span class="category-meter"><span style="width:${Math.max(3, item.amount / max * 100)}%;--category-color:${color}"></span></span><strong class="category-amount">${escapeHTML(money(item.amount))}</strong></div>`;
   }).join('');

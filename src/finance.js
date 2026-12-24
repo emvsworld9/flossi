@@ -3,7 +3,12 @@ export const LEGACY_STORAGE_KEY = 'floosi_v3';
 /** Editable in Settings; every USD→EGP conversion reads state.rates.USD. */
 export const DEFAULT_USD_RATE = 49.15;
 
-export const CORE_CATEGORIES = [
+/**
+ * الحسابات القديمة كان عندها خمس فئات أساسية ثابتة قبل ما الفئات تبقى بتاعته هو.
+ * الجدول ده بيترجم مفاتيح وأسماء قديمة بس (عشان حركاته القديمة تفضل مفهومة)،
+ * وعمره ما بيضيف فئة للتطبيق: الفئات بتيجي من بياناته هو وبس.
+ */
+export const LEGACY_CATEGORY_ALIASES = [
   { key: 'transport', label: 'المواصلات', icon: '🚌', color: '#70cdb8', aliases: ['مواصلات', 'مواصلات عامة', 'تنقل', 'بنزين', 'وقود', 'transport', 'transportation', 'commute', 'transit', 'fuel', 'taxi', 'uber'] },
   { key: 'gym', label: 'الجيم', icon: '🏋️', color: '#9b8af4', aliases: ['جيم', 'gym', 'fitness', 'fitness club'] },
   { key: 'barber', label: 'الحلاق', icon: '💈', color: '#e9b86e', aliases: ['حلاق', 'حلاقة', 'barber', 'haircut'] },
@@ -76,13 +81,25 @@ export function splitCategoriesForSheet(categories = []) {
   return { live: list.filter(item => !item.hidden), deleted: list.filter(item => item.hidden) };
 }
 
+/**
+ * الشيت هو المرجع: اللي مكتوب هناك حي، واللي عنده شاهد حذف ميت.
+ * شاهد الحذف بيكسب دايمًا — نسخة قديمة من جهاز تاني مش بترجّع فئة هو مسحها.
+ */
 export function mergeCategoriesFromSheet(live = [], deleted = []) {
-  const list = (Array.isArray(live) ? live : []).filter(item => item && typeof item === 'object');
-  const keys = new Set(list.map(item => String(item.key)));
-  const tombstones = (Array.isArray(deleted) ? deleted : [])
-    .filter(item => item && typeof item === 'object' && item.key && !keys.has(String(item.key)))
-    .map(item => ({ ...item, hidden: true }));
-  return [...list, ...tombstones];
+  const list = (Array.isArray(live) ? live : []).filter(item => item && typeof item === 'object' && item.key);
+  const tombstones = (Array.isArray(deleted) ? deleted : []).filter(item => item && typeof item === 'object' && item.key);
+  const hiddenByKey = new Map();
+  for (const item of list.filter(entry => entry.hidden)) hiddenByKey.set(String(item.key), { ...item, hidden: true });
+  for (const item of tombstones) hiddenByKey.set(String(item.key), { ...item, hidden: true });
+  const kept = [];
+  const seen = new Set();
+  for (const item of list) {
+    const key = String(item.key);
+    if (item.hidden || hiddenByKey.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    kept.push(item);
+  }
+  return [...kept, ...hiddenByKey.values()];
 }
 
 export const DEFAULT_STATE = {
@@ -102,7 +119,7 @@ export function normalizeText(value) {
 function matchCoreKey(value) {
   const text = normalizeText(value);
   if (!text) return '';
-  for (const category of CORE_CATEGORIES) {
+  for (const category of LEGACY_CATEGORY_ALIASES) {
     const choices = [category.key, category.label, ...category.aliases].map(normalizeText);
     if (choices.some(alias => text === alias || (alias.length >= 4 && text.includes(alias)))) return category.key;
   }
@@ -129,20 +146,24 @@ export function isDeletedCategory(value, categories = []) {
   return (Array.isArray(categories) ? categories : []).some(item => item?.hidden && String(item?.key) === key);
 }
 
-/** Base categories are virtual for old accounts; custom records override their metadata/classification. */
+/** فئاته هو وبس: مفيش أي فئة مبنية جوه الكود. اللي مش محفوظ في بياناته مش موجود. */
 export function getCategories(categories = []) {
-  const saved = (Array.isArray(categories) ? categories : []).filter(item => item && !item.hidden);
-  const deleted = new Set((Array.isArray(categories) ? categories : []).filter(item => item?.hidden).map(item => String(item.key)));
-  const result = CORE_CATEGORIES.filter(base => !deleted.has(base.key)).map(base => {
-    const override = saved.find(item => String(item?.key) === base.key || normalizeText(item?.name) === normalizeText(base.label));
-    const name = override?.name || base.label;
-    return { ...base, ...(override || {}), key: base.key, name, icon: categoryEmoji(override?.icon || base.icon, name, base.key), essential: override?.essential ?? true, isCore: true };
-  });
-  for (const item of saved) {
-    if (!item?.key || !item?.name || result.some(category => category.key === String(item.key))) continue;
-    result.push({ color: '#7ce0b3', essential: false, isCore: false, ...item, icon: categoryEmoji(item.icon, item.name, item.key), key: String(item.key) });
+  const seen = new Set();
+  const result = [];
+  for (const item of Array.isArray(categories) ? categories : []) {
+    if (!item || typeof item !== 'object' || item.hidden || !item.key || !item.name) continue;
+    const key = String(item.key);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ color: '#7ce0b3', essential: false, isCore: false, ...item,
+      key, name: String(item.name), icon: categoryEmoji(item.icon, item.name, key) });
   }
   return result;
+}
+
+/** «المواصلات» و«مواصلات» نفس الاسم: بنشيل «ال» التعريف قبل المقارنة. */
+function looseName(value) {
+  return normalizeText(value).replace(/^ال/, '').trim();
 }
 
 export function getCategory(value, categories = []) {
@@ -150,10 +171,16 @@ export function getCategory(value, categories = []) {
   if (value && typeof value === 'object') value = value.key ?? value.name ?? value.label;
   const raw = String(value ?? '');
   const norm = normalizeText(raw);
-  const exact = list.find(item => String(item.key) === raw || normalizeText(item.name) === norm);
+  const loose = looseName(raw);
+  const exact = list.find(item => String(item.key) === raw || normalizeText(item.name) === norm || looseName(item.name) === loose);
   if (exact) return exact;
-  const coreKey = matchCoreKey(raw);
-  return coreKey ? list.find(item => item.key === coreKey) : undefined;
+  // مفتاح أو اسم من الفئات الخمس القديمة: بنوديه على فئته هو اللي بنفس الاسم، لو موجودة.
+  const legacyKey = matchCoreKey(raw);
+  if (!legacyKey) return undefined;
+  const legacy = LEGACY_CATEGORY_ALIASES.find(category => category.key === legacyKey);
+  if (!legacy) return undefined;
+  const labels = [legacy.label, ...legacy.aliases].map(looseName);
+  return list.find(item => labels.includes(looseName(item.name)));
 }
 
 export function getTransactionCategoryKey(transaction, fallback = 'transport') {
@@ -230,24 +257,25 @@ function categoryKey(value, categories = []) {
   const meta = getCategory(value, categories);
   if (meta) return meta.key;
   const raw = String(value ?? '');
-  if (isDeletedCategory(raw, categories)) return 'other';
-  const key = resolveCoreCategory(raw, categories) || raw;
-  return isDeletedCategory(key, categories) ? 'other' : key;
+  return isDeletedCategory(raw, categories) ? 'other' : raw;
 }
 
 /** Keeps allocations for inactive/non-essential categories so changing their type never loses a cap. */
 export function getCoreBudgetMap({ coreBudget = {}, budget = [], categories = [] } = {}) {
-  const result = Object.fromEntries(getCategories(categories).map(category => [category.key, 0]));
+  const live = getCategories(categories);
+  const liveKeys = new Set(live.map(category => String(category.key)));
+  const result = Object.fromEntries(live.map(category => [String(category.key), 0]));
   for (const row of Array.isArray(budget) ? budget : []) {
-    const raw = row?.catKey || row?.cat || row?.category;
-    if (isDeletedCategory(resolveCoreCategory(raw, categories) || String(raw ?? ''), categories)) continue;
-    const key = categoryKey(raw, categories);
-    if (key) result[key] = (Number(result[key]) || 0) + budgetAmount(row);
+    const raw = String(row?.catKey || row?.cat || row?.category || '');
+    if (!raw) continue;
+    const key = liveKeys.has(raw) ? raw : (getCategory(raw, categories)?.key || '');
+    if (!key) continue;
+    result[key] = (Number(result[key]) || 0) + budgetAmount(row);
   }
   for (const [key, value] of Object.entries(coreBudget || {})) {
     if (value === undefined || value === null || value === '') continue;
-    if (isDeletedCategory(key, categories)) continue;
-    result[key] = Math.max(0, Number(value) || 0);
+    if (!liveKeys.has(String(key))) continue;
+    result[String(key)] = Math.max(0, Number(value) || 0);
   }
   return result;
 }

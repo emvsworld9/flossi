@@ -72,3 +72,33 @@ test('rows without a period are ignored instead of corrupting the list', () => {
   assert.equal(merged.length, 1);
   assert.equal(merged[0].start, '2026-12-22');
 });
+
+test('a deleted category cannot come back from an old device that still lists it', () => {
+  const previous = {
+    categories: [{ key: 'اكل_1', name: 'اكل' }, { key: 'مواصلات_2', name: 'مواصلات' }],
+    hiddenCategories: [{ key: 'هديه_3', name: 'هديه' }],
+  };
+  const stale = {
+    categories: [{ key: 'اكل_1', name: 'اكل' }, { key: 'هديه_3', name: 'هديه' }, { key: 'مواصلات_2', name: 'مواصلات' }],
+    hiddenCategories: [],
+  };
+  const merged = context._mergeCategories(previous, stale);
+  assert.equal(merged.categories.map(row => row.key).join(','), 'اكل_1,مواصلات_2', 'the deleted one stays out');
+  assert.equal(merged.hiddenCategories.map(row => row.key).join(','), 'هديه_3', 'and its tombstone survives an empty list');
+});
+
+test('a device that deletes a category adds its tombstone without losing older ones', () => {
+  const previous = { categories: [{ key: 'اكل_1', name: 'اكل' }, { key: 'خروج_4', name: 'خروج' }], hiddenCategories: [{ key: 'هديه_3', name: 'هديه' }] };
+  const patch = { categories: [{ key: 'اكل_1', name: 'اكل' }], hiddenCategories: [{ key: 'خروج_4', name: 'خروج' }] };
+  const merged = context._mergeCategories(previous, patch);
+  assert.equal(merged.categories.map(row => row.key).join(','), 'اكل_1');
+  assert.equal(merged.hiddenCategories.map(row => row.key).sort().join(','), 'خروج_4,هديه_3');
+});
+
+test('an explicit restore is the only way a tombstoned key becomes live again', () => {
+  const previous = { categories: [{ key: 'اكل_1', name: 'اكل' }], hiddenCategories: [{ key: 'مواصلات_2', name: 'مواصلات' }] };
+  const patch = { categories: [{ key: 'اكل_1', name: 'اكل' }, { key: 'مواصلات_2', name: 'مواصلات' }], hiddenCategories: [], restoreCategories: ['مواصلات_2'] };
+  const merged = context._mergeCategories(previous, patch);
+  assert.equal(merged.categories.map(row => row.key).join(','), 'اكل_1,مواصلات_2');
+  assert.equal(merged.hiddenCategories.length, 0);
+});
