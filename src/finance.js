@@ -107,6 +107,8 @@ export const DEFAULT_STATE = {
   transactions: [], debts: { owe: [], lent: [] }, goals: [], investments: [], wallets: [],
   budget: [], coreBudget: {}, monthlyPlans: {}, categories: [], weeklyBudget: { limit: 0, startDate: '' },
   weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: DEFAULT_USD_RATE },
+  // متوقع الصرف لكل يوم: {'2026-12-25': 300}. رقم بيكتبه هو، ومش بيدخل في حساب الميزانية.
+  dailyExpectations: {},
   sheets: { url: '' }, recurring: [], shoppingList: [],
 };
 
@@ -497,6 +499,31 @@ export function dailyResultCopy(rollover = {}, formatMoney = value => String(Mat
   const remaining = Number(rollover.remainingToday) || 0;
   if (remaining < 0) return `تجاوزت المتاح اليوم بـ ${formatMoney(Math.abs(remaining))}.`;
   return `المتبقي بعد صرف ${formatMoney(Number(rollover.essentialSpentToday) || 0)} من الفئات الأساسية.`;
+}
+
+/**
+ * متوقع الصرف النهارده: رقم بيكتبه هو لكل يوم، وبيتقارن بإجمالي اللي اتصرف النهارده
+ * من كل الفئات (نفس رقم «الصرف اليومي ككل»). المتوقع ده رقمه هو للمقارنة بس،
+ * وعمره ما بيدخل في حساب ميزانية اليوم ولا في خطة الشهر.
+ */
+export function dailyExpectationSummary({ transactions = [], expectations = {}, today = getCairoDate(), rates = {} } = {}) {
+  const expected = Math.max(0, Number(expectations && expectations[today]) || 0);
+  const spent = (Array.isArray(transactions) ? transactions : [])
+    .filter(tx => tx?.type === 'expense' && String(tx?.date || '') === today)
+    .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+  const remaining = expected - spent;
+  return {
+    date: today, hasExpectation: expected > 0, expected, spent, remaining,
+    ratio: expected > 0 ? spent / expected : (spent > 0 ? 1 : 0),
+  };
+}
+
+/** جملة تحليل اليوم: نفس الأرقام اللي فوق في كلمات. */
+export function dailyExpectationCopy(summary = {}, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
+  if (!summary?.hasExpectation) return 'اكتب متوقع صرفك النهارده عشان تشوف إنت ماشي إزاي قبل ما اليوم يخلص.';
+  const remaining = Number(summary.remaining) || 0;
+  if (remaining < 0) return `عدّيت متوقعك النهارده بـ ${formatMoney(Math.abs(remaining))}.`;
+  return `فاضل ${formatMoney(remaining)} من متوقعك النهارده.`;
 }
 
 /**

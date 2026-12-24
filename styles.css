@@ -969,3 +969,22 @@ body.is-key-locked { overflow: hidden; }
   .key-gate-intro h1 { font-size: 21px; }
   .key-gate-lead, .key-gate-foot { display: none; }
 }
+
+/* ══ تحليل اليوم: متوقع الصرف النهارده مقابل اللي اتصرف فعلاً ══ */
+.today-expect { margin-bottom: 16px; }
+.today-expect .panel-heading { margin-bottom: 12px; }
+.today-expect-input { margin: 0 0 12px; }
+.today-expect-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.today-expect-facts div { min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 11px; background: rgba(8, 15, 11, .22); }
+.today-expect-facts span { display: block; color: var(--muted); font-size: 9px; }
+.today-expect-facts strong { display: block; margin-top: 3px; overflow: hidden; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.today-expect-facts strong.is-negative { color: var(--danger); }
+.today-expect .meter-track { margin-top: 12px; }
+.today-expect-copy { margin: 10px 0 0; }
+@media (max-width: 700px) {
+  .today-expect { padding: 14px; margin-bottom: 10px; }
+  .today-expect-facts { gap: 7px; }
+  .today-expect-facts div { padding: 8px 9px; border-radius: 10px; }
+  .today-expect-facts span { font-size: 8px; }
+  .today-expect-facts strong { font-size: 11px; }
+}

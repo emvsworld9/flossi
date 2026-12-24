@@ -11,6 +11,8 @@ import {
   categoryMonthSpent,
   categoryTotals,
   currentMonthKey,
+  dailyExpectationCopy,
+  dailyExpectationSummary,
   dailyResultCopy,
   describeCategoryCap,
   getBudgetCategories,
@@ -30,10 +32,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224zd';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zd';
-import { mountExtendedFeatures } from './extended.js?v=20261224zd';
-import { mountDatePickers } from './datepicker.js?v=20261224zd';
+} from './finance.js?v=20261224ze';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224ze';
+import { mountExtendedFeatures } from './extended.js?v=20261224ze';
+import { mountDatePickers } from './datepicker.js?v=20261224ze';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -148,6 +150,7 @@ function loadState() {
     rates: { ...DEFAULT_STATE.rates, USD: normalizeUsdRate(saved.rates?.USD) },
     sheets: { ...DEFAULT_STATE.sheets, ...(saved.sheets || {}) },
     monthlyPlans: plans,
+    dailyExpectations: saved.dailyExpectations && typeof saved.dailyExpectations === 'object' && !Array.isArray(saved.dailyExpectations) ? saved.dailyExpectations : {},
     coreBudget: getCoreBudgetMap({ coreBudget: saved.coreBudget || {}, budget: saved.budget || [], categories: saved.categories || [] }),
   };
   if (!next.sheets.url) next.sheets.url = SHEETS_HARDCODED_URL;
@@ -505,6 +508,30 @@ function renderDashboard() {
   renderTransactionRows(byId('recentTransactions'), [...state.transactions].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0)).slice(0, 5));
   renderGoalPreview();
   renderDashboardCaps();
+  renderTodayExpectation();
+}
+
+/* تحليل اليوم: متوقع الصرف النهارده (رقمه هو) مقابل اللي اتصرف فعلاً،
+   من كل الفئات — نفس رقم «الصرف اليومي ككل» في كارت ميزانية اليوم. */
+function renderTodayExpectation() {
+  const today = getCairoDate();
+  const summary = dailyExpectationSummary({
+    transactions: state.transactions, expectations: state.dailyExpectations, today, rates: state.rates,
+  });
+  const input = byId('todayExpectInput');
+  if (input && document.activeElement !== input) input.value = summary.hasExpectation ? String(summary.expected) : '';
+  byId('todayExpectTag').textContent = formatDate(today);
+  byId('todayExpectValue').textContent = summary.hasExpectation ? money(summary.expected) : 'مش محدد';
+  byId('todaySpentValue').textContent = money(summary.spent);
+  const diff = byId('todayDiffValue');
+  const over = summary.hasExpectation && summary.remaining < 0;
+  diff.textContent = summary.hasExpectation ? money(summary.remaining, { sign: true }) : '—';
+  diff.classList.toggle('is-negative', over);
+  byId('todayDiffLabel').textContent = over ? 'زيادة عن المتوقع' : 'الباقي من المتوقع';
+  const bar = byId('todayExpectProgress');
+  bar.style.width = summary.hasExpectation ? `${Math.max(summary.ratio > 0 ? 3 : 0, Math.min(100, summary.ratio * 100))}%` : '0%';
+  bar.style.background = summary.hasExpectation && summary.ratio > 1 ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : '';
+  byId('todayExpectCopy').textContent = dailyExpectationCopy(summary, money);
 }
 
 function dateOffset(dateKey, offset) {
@@ -1124,6 +1151,8 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   next.weeklyBudgets = Array.isArray(data.weeklyBudgets) ? data.weeklyBudgets : clone(DEFAULT_STATE.weeklyBudgets);
   next.weeklyBudget = data.weeklyBudget && typeof data.weeklyBudget === 'object' ? data.weeklyBudget : clone(DEFAULT_STATE.weeklyBudget);
   next.dailyBudget = data.dailyBudget && typeof data.dailyBudget === 'object' ? data.dailyBudget : clone(DEFAULT_STATE.dailyBudget);
+  next.dailyExpectations = data.dailyExpectations && typeof data.dailyExpectations === 'object' && !Array.isArray(data.dailyExpectations)
+    ? data.dailyExpectations : clone(DEFAULT_STATE.dailyExpectations);
   if (data.debts) {
     if (Array.isArray(data.debts)) {
       next.debts = {
@@ -1286,6 +1315,20 @@ function scheduleRemoteCheck(delay = remotePollDelay) {
 function startRemoteWatch() {
   if (remotePollTimer) return;
   scheduleRemoteCheck();
+}
+
+/* متوقع النهارده بيتحفظ في بياناته زي أي حاجة تانية: localStorage + نفس المزامنة.
+   الصفر معناه «مفيش متوقع» — بنحفظه كصفر مش بنحذف الصف، عشان الدمج مع الشيت ما يرجّعش رقم قديم. */
+function saveTodayExpectation() {
+  const input = byId('todayExpectInput');
+  if (!input) return;
+  const raw = String(input.value || '').trim();
+  const value = raw === '' ? 0 : Number(raw);
+  if (!Number.isFinite(value) || value < 0) { toast('اكتب مبلغاً صحيحاً موجباً أو صفراً.', 'error'); return; }
+  const today = getCairoDate();
+  state.dailyExpectations = { ...(state.dailyExpectations || {}) };
+  state.dailyExpectations[today] = Math.round(value * 100) / 100;
+  commitChanges(value > 0 ? 'اتحفظ متوقع النهارده.' : 'اتشال متوقع النهارده.');
 }
 
 function saveMonthlyPlan(inputId = 'monthlyPlanInput') {
@@ -1601,6 +1644,12 @@ function initEvents() {
   }
   byId('saveMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('monthlyPlanInput'));
   byId('saveBudgetMonthlyPlanBtn').addEventListener('click', () => saveMonthlyPlan('budgetMonthlyPlanInput'));
+  const saveTodayExpectBtn = byId('saveTodayExpectBtn');
+  if (saveTodayExpectBtn) saveTodayExpectBtn.addEventListener('click', saveTodayExpectation);
+  const todayExpectInput = byId('todayExpectInput');
+  if (todayExpectInput) todayExpectInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); saveTodayExpectation(); }
+  });
   byId('saveCoreBudgetBtn').addEventListener('click', saveCoreBudget);
   byId('transactionMonth').addEventListener('change', renderRecentTransactions);
   byId('transactionType').addEventListener('change', renderRecentTransactions);
