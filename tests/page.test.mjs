@@ -62,6 +62,10 @@ test('the carry rules on the budget page describe what the app actually does', (
   assert.equal(rules.includes('بيتضاف لسقف الأسبوع اللي بعده'), true, 'the weekly carry stays');
   assert.equal(rules.includes('مفيش حاجة بتعدّي من شهر لشهر'), true, 'nothing crosses the month line');
   assert.equal(html.includes('id="budgetDailyCarry"'), false, 'the carry row is gone from the daily facts');
+  assert.equal(html.includes('واللي مش بتصرفه بيتحول لبكرة'), false, 'the page intro no longer promises a daily carry');
+  const explainer = html.slice(html.indexOf('budget-explainer'), html.indexOf('budget-layout'));
+  assert.equal(explainer.includes('زايد اللي فضل من الأيام اللي فاتت'), false, 'the equation at the top does not add up earlier days');
+  assert.equal(explainer.includes('ناقص اللي صرفته النهارده'), true, 'it says today is the allowance minus today');
 });
 
 test('every date field opens the month calendar and stays typeable', () => {
