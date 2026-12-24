@@ -1284,11 +1284,75 @@ function initEvents() {
   });
 }
 
+/* سحب من فوق لتحديث البيانات من الشيت: لمس بس، ومن أول الصفحة بس، ومش بيعطّل السكرول العادي. */
+function initPullToRefresh() {
+  const indicator = byId('pullRefresh');
+  const label = indicator?.querySelector('.pull-refresh-label');
+  if (!indicator || !('ontouchstart' in window)) return;
+  const threshold = 62;
+  let startY = 0;
+  let distance = 0;
+  let tracking = false;
+  let busy = false;
+
+  const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+  const paint = () => {
+    indicator.style.setProperty('--pull', `${distance}px`);
+    indicator.classList.toggle('is-ready', distance >= threshold);
+    if (label) label.textContent = distance >= threshold ? 'سيب عشان تحدّث' : 'اسحب للتحديث';
+  };
+  const reset = () => {
+    tracking = false;
+    distance = 0;
+    indicator.classList.remove('is-pulling', 'is-ready');
+    indicator.style.setProperty('--pull', '0px');
+  };
+
+  document.addEventListener('touchstart', event => {
+    if (busy || event.touches.length !== 1 || !atTop() || document.querySelector('dialog[open]')) { tracking = false; return; }
+    startY = event.touches[0].clientY;
+    tracking = true;
+    distance = 0;
+    indicator.classList.add('is-pulling');
+  }, { passive: true });
+
+  document.addEventListener('touchmove', event => {
+    if (!tracking || busy) return;
+    if (event.touches.length !== 1) { reset(); return; }
+    const delta = event.touches[0].clientY - startY;
+    // سكرول عادي (فوق أو الصفحة مش في الأول) — نسيب المتصفح يعمل شغله.
+    if (delta <= 0 || !atTop()) { if (distance) { distance = 0; paint(); } return; }
+    event.preventDefault();
+    distance = Math.min(96, delta * 0.55);
+    paint();
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => {
+    if (!tracking || busy) return;
+    const shouldRefresh = distance >= threshold;
+    reset();
+    if (!shouldRefresh) return;
+    busy = true;
+    indicator.classList.add('is-busy');
+    if (label) label.textContent = 'بيحدّث من الشيت…';
+    // نفس تحميل الشيت، من غير سؤال إلا لو فيه تغييرات لسه ما وصلتش للشيت.
+    void loadFromSheets({ silent: false, confirmReplace: Boolean(readOutbox()) }).finally(() => {
+      busy = false;
+      indicator.classList.remove('is-busy');
+      indicator.style.setProperty('--pull', '0px');
+      if (label) label.textContent = 'اسحب للتحديث';
+    });
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', () => { if (!busy) reset(); }, { passive: true });
+}
+
 async function init() {
   initializeSyncQueue();
   injectIcons();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
   initEvents();
+  initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
   const pending = readOutbox();

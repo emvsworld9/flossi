@@ -33,8 +33,16 @@
   -moz-osx-font-smoothing: grayscale;
 }
 * { box-sizing: border-box; }
-html { min-width: 320px; background: var(--bg); scroll-behavior: smooth; }
-body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html { min-width: 320px; background: var(--bg); scroll-behavior: smooth; overscroll-behavior-y: contain; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; -webkit-text-size-adjust: 100%; overscroll-behavior-y: contain; }
+/* سحب من فوق لتحديث بيانات الشيت — بيبان بس وقت السحب، ومش بياخد لمس. */
+.pull-refresh { position: fixed; inset-inline: 0; top: 0; z-index: 70; display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin-inline: auto; padding: 7px 13px; border: 1px solid var(--line-strong); border-radius: 0 0 13px 13px; background: rgba(19, 28, 23, .97); color: var(--muted); font-size: 9px; font-weight: 650; box-shadow: 0 10px 26px rgba(0, 0, 0, .28); pointer-events: none; transform: translateY(calc(-100% + var(--pull, 0px))); transition: transform 170ms cubic-bezier(.2, .7, .25, 1); }
+.pull-refresh.is-pulling { transition: none; }
+.pull-refresh.is-ready { color: var(--mint); border-color: rgba(124, 224, 179, .34); }
+.pull-refresh-spinner { width: 12px; height: 12px; flex: 0 0 auto; border: 1.6px solid rgba(124, 224, 179, .26); border-top-color: var(--mint); border-radius: 50%; }
+.pull-refresh.is-busy { transform: translateY(0); color: var(--mint); border-color: rgba(124, 224, 179, .34); }
+.pull-refresh.is-busy .pull-refresh-spinner { animation: pullSpin 720ms linear infinite; }
+@keyframes pullSpin { to { transform: rotate(360deg); } }
 button, input, select, textarea { font: inherit; }
 button { color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
