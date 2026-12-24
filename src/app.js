@@ -906,21 +906,54 @@ function jsonp(url, timeoutMs = 9000) {
    ══════════════════════════════════════════════════════════════════ */
 let keyGateBusy = false;
 let keyGateOpen = false;
+let keyGateWelcomeNote = '';
+
+/* صفحة الترحيب ليها شكلين: أول مرة (ترحيب) وإعادة كتابة المفتاح (قفل السكريبت).
+   نفس العناصر ونفس السلوك، الكلام بس هو اللي بيتغير. */
+function paintKeyGate({ refused }) {
+  const gate = byId('keyGate');
+  if (!gate) return;
+  gate.classList.toggle('is-refused', refused);
+  const eyebrow = byId('keyGateEyebrow');
+  if (eyebrow) eyebrow.textContent = refused ? 'قفل السكريبت' : 'أهلاً بيك';
+  const title = byId('keyGateTitle');
+  if (title) title.textContent = refused ? 'مفتاح الوصول' : 'فلوسك كلها في مكان واحد';
+  const lead = byId('keyGateLead');
+  if (lead) lead.textContent = refused
+    ? 'اكتب مفتاح الوصول الجديد عشان المزامنة ترجع.'
+    : 'مصاريفك وميزانيتك وادخارك قدامك على طول. حاجة واحدة بس وندخل سوا.';
+  const cta = byId('keyGateSubmit');
+  if (cta) cta.textContent = refused ? 'جرّب المفتاح' : 'ادخل على فلوسي';
+}
+
+function setKeyGateStatus(message, mode = '') {
+  const status = byId('keyGateStatus');
+  if (!status) return;
+  status.textContent = message || '';
+  status.className = 'key-gate-status' + (mode ? ` is-${mode}` : '');
+}
 
 function openKeyGate(note) {
   const gate = byId('keyGate');
   if (!gate) return;
   keyGateOpen = true;
-  if (note) {
-    const noteNode = byId('keyGateNote');
-    if (noteNode) noteNode.textContent = note;
+  const noteNode = byId('keyGateNote');
+  if (noteNode) {
+    if (!keyGateWelcomeNote) keyGateWelcomeNote = noteNode.textContent;
+    noteNode.textContent = note || keyGateWelcomeNote;
   }
+  paintKeyGate({ refused: Boolean(note) });
   gate.hidden = false;
   document.body.classList.add('is-key-locked');
-  const status = byId('keyGateStatus');
-  if (status) status.textContent = '';
+  setKeyGateStatus('');
   const input = byId('keyGateInput');
+  const reveal = byId('keyGateReveal');
+  if (reveal) {
+    reveal.textContent = 'إظهار';
+    reveal.setAttribute('aria-pressed', 'false');
+  }
   if (input) {
+    input.type = 'password';
     input.value = '';
     setTimeout(() => { try { input.focus(); } catch { /* مش مهم */ } }, 80);
   }
@@ -944,30 +977,29 @@ async function probeAccessKey(candidate) {
 async function submitKeyGate() {
   if (keyGateBusy) return;
   const input = byId('keyGateInput');
-  const status = byId('keyGateStatus');
   const button = byId('keyGateSubmit');
   const value = String(input?.value || '').trim();
   if (!value) {
-    if (status) status.textContent = 'اكتب المفتاح الأول.';
+    setKeyGateStatus('اكتب المفتاح الأول.', 'bad');
     return;
   }
   keyGateBusy = true;
   if (button) button.disabled = true;
-  if (status) status.textContent = 'بنتأكد من المفتاح…';
+  setKeyGateStatus('بنتأكد من المفتاح…', 'checking');
   try {
     const ok = await probeAccessKey(value);
     if (!ok) {
-      if (status) status.textContent = 'المفتاح مش مقبول. راجع المفتاح اللي جالك واكتبه تاني.';
+      setKeyGateStatus('المفتاح مش مقبول. راجع المفتاح اللي جالك واكتبه تاني.', 'bad');
       return;
     }
     rememberAccessKey(value);
     if (input) input.value = '';
-    if (status) status.textContent = '';
+    setKeyGateStatus('');
     closeKeyGate();
     toast('اتحفظ المفتاح على الجهاز.');
     resumeAfterKey();
   } catch {
-    if (status) status.textContent = 'مش قادر أوصل للسكريبت دلوقتي. اتأكد من النت وجرب تاني.';
+    setKeyGateStatus('مش قادر أوصل للسكريبت دلوقتي. اتأكد من النت وجرب تاني.', 'bad');
   } finally {
     keyGateBusy = false;
     if (button) button.disabled = false;
@@ -1577,6 +1609,19 @@ function initEvents() {
   byId('saveProfileBtn').addEventListener('click', saveProfile);
   byId('saveSheetsUrlBtn').addEventListener('click', saveSheetsUrl);
   byId('keyGateForm').addEventListener('submit', event => { event.preventDefault(); void submitKeyGate(); });
+  // إظهار المفتاح: مفيد لو الرقم طويل أو اتكتب غلط، وبيرجع مخفي مع كل فتحة للصفحة.
+  const keyGateReveal = byId('keyGateReveal');
+  if (keyGateReveal) keyGateReveal.addEventListener('click', () => {
+    const field = byId('keyGateInput');
+    if (!field) return;
+    const showing = field.type === 'text';
+    field.type = showing ? 'password' : 'text';
+    keyGateReveal.textContent = showing ? 'إظهار' : 'إخفاء';
+    keyGateReveal.setAttribute('aria-pressed', String(!showing));
+    try { field.focus(); } catch { /* مش مهم */ }
+  });
+  // أول ما يبدأ يكتب تاني، رسالة الرفض القديمة تتشال.
+  byId('keyGateInput').addEventListener('input', () => setKeyGateStatus(''));
   const changeKeyBtn = byId('changeKeyBtn');
   if (changeKeyBtn) changeKeyBtn.addEventListener('click', () => openKeyGate('اكتب مفتاح الوصول الجديد. المفتاح القديم بيتلغي لما تحفظ الجديد من ناحية الشيت.'));
   byId('exportBtn').addEventListener('click', exportData);

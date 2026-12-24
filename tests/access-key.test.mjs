@@ -54,3 +54,29 @@ test('a refused key is caught on every read path, not only on the first one', ()
     assert.match(body, /status === 'unauthorized'[\s\S]{0,120}handleUnauthorized\(\)/, `${anchor} must react to a refused key`);
   }
 });
+
+test('the gate is a welcome page, not a bare form', () => {
+  const gate = html.slice(html.indexOf('<div class="key-gate"'), html.indexOf('class="toast-region"'));
+  assert.match(gate, /class="key-gate-wordmark"><strong>فلوسي<\/strong>/, 'it carries the app identity');
+  assert.equal(html.includes('id="keyGateEyebrow"'), true);
+  assert.equal(html.includes('id="keyGateTitle"'), true);
+  assert.equal(html.includes('id="keyGateLead"'), true, 'a short warm line');
+  assert.match(html, /<h1 id="keyGateTitle">[^<]+<\/h1>/, 'the welcome headline is a real heading');
+  assert.match(html, /id="keyGateReveal"[^>]*aria-pressed="false"/, 'the key can be revealed while typing');
+  assert.match(html, /id="keyGateSubmit"[^>]*>ادخل على فلوسي</, 'the entry button speaks the app voice');
+  assert.match(css, /\.key-gate-panel \{/, 'the page has its own centred layout');
+  assert.match(css, /\.key-gate-cta \{/, 'a full-width primary button');
+  assert.match(css, /\.key-gate\.is-refused \.key-gate-note \{/, 'a refused key is called out');
+  assert.match(css, /\.key-gate-status\.is-bad \{/, 'a wrong key reads as an error');
+});
+
+test('the welcome page keeps the existing behaviour: test, then save, then resume', () => {
+  assert.match(app, /function paintKeyGate\(\{ refused \}\)/, 'welcome and re-key share one layout');
+  assert.match(app, /function setKeyGateStatus\(message, mode = ''\)/, 'the status line is set in one place');
+  assert.match(app, /setKeyGateStatus\('بنتأكد من المفتاح…', 'checking'\)/);
+  assert.match(app, /if \(!ok\) \{\n      setKeyGateStatus\('المفتاح مش مقبول/, 'a refused key is never saved');
+  assert.match(app, /rememberAccessKey\(value\);\n    if \(input\) input\.value = '';/, 'only an accepted key is stored');
+  assert.match(app, /keyGateReveal\.addEventListener\('click'/, 'the reveal button works');
+  assert.match(app, /byId\('keyGateInput'\)\.addEventListener\('input', \(\) => setKeyGateStatus\(''\)\)/, 'typing clears the last refusal');
+  assert.match(app, /input\.type = 'password';/, 'each opening starts hidden');
+});
