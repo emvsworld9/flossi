@@ -1,5 +1,8 @@
 // ╔══════════════════════════════════════════════════════════════════╗
-// ║          فلوسي — Google Apps Script  (Code.gs)  v10             ║
+// ║          فلوسي — Google Apps Script  (Code.gs)  v11             ║
+// ║                                                                  ║
+// ║  🔒 v11: كل طلب (قراءة أو كتابة) لازم ييجي معاه مفتاح الوصول.  ║
+// ║     المفتاح في Script Properties باسم WEB_APP_KEY، مش في الكود. ║
 // ║                                                                  ║
 // ║  🔧 الإصلاح في v8:                                              ║
 // ║   • إضافة شيت "سلة المشتريات" (shoppingList)                   ║
@@ -37,9 +40,51 @@ var COLORS = {
 };
 
 // ══════════════════════════════════════════════════════════════════
+//  مفتاح الوصول — الحارس على كل مسار
+// ══════════════════════════════════════════════════════════════════
+// المفتاح بيتخزن في Project Settings > Script properties باسم WEB_APP_KEY.
+// مش في الكود، ومش في الموقع، ومش في الشيت. تغيير المفتاح = تعديل الخاصية دي بس،
+// من غير أي تعديل كود ولا نشر جديد. لو الخاصية مش موجودة، كل الطلبات بتترفض (قفل آمن).
+var ACCESS_KEY_PROPERTY = "WEB_APP_KEY";
+
+function _expectedAccessKey() {
+  try { return String(PropertiesService.getScriptProperties().getProperty(ACCESS_KEY_PROPERTY) || ""); }
+  catch (err) { return ""; }
+}
+
+function _requestAccessKey(e) {
+  if (!e || !e.parameter) return "";
+  var key = e.parameter.key;
+  if (key === undefined || key === null || key === "") key = e.parameter.access_key;
+  return String(key || "");
+}
+
+/** مقارنة بوقت ثابت: مفيش رجوع بدري عند أول حرف مختلف. */
+function _sameAccessKey(given, expected) {
+  var a = String(given || ""), b = String(expected || "");
+  if (!a || !b || a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < b.length; i++) diff |= (a.charCodeAt(i) ^ b.charCodeAt(i));
+  return diff === 0;
+}
+
+/** كل مسار بيعدي من هنا قبل ما يقرا أو يكتب أي حاجة. */
+function _authorized(e) {
+  return _sameAccessKey(_requestAccessKey(e), _expectedAccessKey());
+}
+
+function _unauthorized(callback) {
+  return _respJsonp({
+    status: "unauthorized",
+    message: "مفتاح الوصول مطلوب أو غير صحيح."
+  }, callback);
+}
+
+// ══════════════════════════════════════════════════════════════════
 //  doPost — استقبال البيانات من التطبيق
 // ══════════════════════════════════════════════════════════════════
 function doPost(e) {
+  if (!_authorized(e)) return _unauthorized("");
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(30000);
@@ -196,6 +241,7 @@ function _deepMerge(base, patch) {
 // ══════════════════════════════════════════════════════════════════
 function doGet(e) {
   var action=(e&&e.parameter&&e.parameter.action)||"", callback=(e&&e.parameter&&e.parameter.callback)||"";
+  if (!_authorized(e)) return _unauthorized(callback);
   if (action === "ping") return _respJsonp({status:"ok",message:"فلوسي جاهز 🎉"},callback);
   if (action === "getdata") {
     try {
@@ -208,7 +254,7 @@ function doGet(e) {
     var lock=LockService.getScriptLock(); try { lock.waitLock(30000); var saved2=_loadFromProperties(); if (!saved2) return _respJsonp({status:"empty",message:"لا توجد بيانات محفوظة"},callback); _processData(SpreadsheetApp.getActiveSpreadsheet(),saved2); return _respJsonp({status:"ok",data:saved2,message:"تم استعادة البيانات ✅"},callback); } catch(err2) { return _respJsonp({status:"error",message:err2.message},callback); } finally { try { lock.releaseLock(); } catch(ignore) {} }
   }
   if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } _pruneCategoryData(merged); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
-  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v10)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore</p>");
+  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v11)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore<br>• ?action=sync (POST)<br><br>كل المسارات دي محتاجة مفتاح الوصول (?key=…).</p>");
 }
 
 // ══════════════════════════════════════════════════════════════════

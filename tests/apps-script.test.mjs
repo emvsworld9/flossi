@@ -114,3 +114,83 @@ test('a cap or budget row for a category he no longer has is dropped on save', (
   assert.equal(data.budget.length, 1);
   assert.equal(data.budget[0].catKey, 'اكل_1');
 });
+
+/* ── مفتاح الوصول: السكريبت بيرفض أي طلب من غيره ─────────────────── */
+function accessContext(properties = {}) {
+  const store = { ...properties };
+  const textOutput = text => ({
+    text: String(text),
+    mime: null,
+    setMimeType(mime) { this.mime = mime; return this; },
+    getContent() { return this.text; },
+  });
+  const context = {
+    Utilities: { formatDate: () => '2025-04-10' },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: key => (key in store ? store[key] : null),
+        setProperty: (key, value) => { store[key] = String(value); },
+        deleteProperty: key => { delete store[key]; },
+      }),
+    },
+    ContentService: {
+      createTextOutput: text => textOutput(text),
+      MimeType: { JSON: 'json', JAVASCRIPT: 'javascript' },
+    },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({}) },
+    HtmlService: { createHtmlOutput: text => textOutput(text) },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context, { filename: 'Code.gs' });
+  return { context, store };
+}
+
+const readStatus = result => JSON.parse(result.text).status;
+
+test('every GET route refuses a request that carries no access key', () => {
+  const { context } = accessContext({ WEB_APP_KEY: 'the-real-key-1234' });
+  for (const action of ['getdata', 'restore', 'ping', '']) {
+    const result = context.doGet({ parameter: action ? { action } : {} });
+    assert.equal(readStatus(result), 'unauthorized', `action "${action}" must be refused`);
+  }
+});
+
+test('a wrong key is refused the same way as no key', () => {
+  const { context } = accessContext({ WEB_APP_KEY: 'the-real-key-1234' });
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata', key: 'the-real-key-123' } })), 'unauthorized');
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata', key: 'the-real-key-12345' } })), 'unauthorized');
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata', key: 'THE-REAL-KEY-1234' } })), 'unauthorized');
+});
+
+test('the right key still gets through, including the JSONP shape the app uses', () => {
+  const { context } = accessContext({ WEB_APP_KEY: 'the-real-key-1234' });
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'ping', key: 'the-real-key-1234' } })), 'ok');
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata', key: 'the-real-key-1234' } })), 'empty');
+  const jsonp = context.doGet({ parameter: { action: 'getdata', key: 'the-real-key-1234', callback: '__floosi_cb__' } });
+  assert.match(jsonp.text, /^__floosi_cb__\(\{/);
+  const refused = context.doGet({ parameter: { action: 'getdata', callback: '__floosi_cb__' } });
+  assert.match(refused.text, /^__floosi_cb__\(\{"status":"unauthorized"/);
+});
+
+test('a write without the key is refused before anything is written', () => {
+  const { context, store } = accessContext({ WEB_APP_KEY: 'the-real-key-1234' });
+  const result = context.doPost({ parameter: { action: 'sync' }, postData: { contents: 'data=' + encodeURIComponent(JSON.stringify({ transactions: [] })) } });
+  assert.equal(readStatus(result), 'unauthorized');
+  assert.equal(store.DATA_CHUNKS, undefined, 'nothing reached storage');
+  const ping = context.doPost({ parameter: { action: 'ping', key: 'the-real-key-1234' } });
+  assert.equal(readStatus(ping), 'ok', 'the same route works with the key');
+});
+
+test('no key configured on the server means everything stays shut', () => {
+  const { context } = accessContext({});
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata' } })), 'unauthorized');
+  assert.equal(readStatus(context.doGet({ parameter: { action: 'getdata', key: '' } })), 'unauthorized');
+});
+
+test('the key lives in script properties, never in the code', () => {
+  assert.equal(source.includes('WEB_APP_KEY'), true);
+  assert.match(source, /PropertiesService\.getScriptProperties\(\)\.getProperty\(ACCESS_KEY_PROPERTY\)/);
+  assert.equal(/var\s+WEB_APP_KEY\s*=\s*["']/.test(source), false, 'no hardcoded key value');
+  assert.equal(/key\s*=\s*["'][A-Za-z0-9_-]{12,}["']/.test(source), false, 'no literal key anywhere');
+});

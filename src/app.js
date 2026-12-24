@@ -30,15 +30,17 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224z7';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z7';
-import { mountExtendedFeatures } from './extended.js?v=20261224z7';
-import { mountDatePickers } from './datepicker.js?v=20261224z7';
+} from './finance.js?v=20261224z8';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z8';
+import { mountExtendedFeatures } from './extended.js?v=20261224z8';
+import { mountDatePickers } from './datepicker.js?v=20261224z8';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
 const CLIENT_ID_KEY = 'floosi_sync_client_id_v1';
+// مفتاح الوصول بتاع السكريبت. بيتحفظ على الجهاز ده بس — مش في الكود ولا في الموقع.
+const ACCESS_KEY_STORAGE = 'floosi_access_key_v1';
 const LAST_SYNC_KEY = 'floosi_lastSync';
 const REMOTE_REV_KEY = 'floosi_remote_saved_at';
 const REMOTE_POLL_MS = 25000;
@@ -102,6 +104,23 @@ let toastTimer = null;
 function safeRead(key, fallback = null) {
   try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); }
   catch { return fallback; }
+}
+
+/* مفتاح الوصول: قراءة/حفظ/مسح على الجهاز. مفيش مفتاح في الكود ولا في الشيت. */
+function storedAccessKey() {
+  try { return String(localStorage.getItem(ACCESS_KEY_STORAGE) || ''); } catch { return ''; }
+}
+
+function rememberAccessKey(value) {
+  try { localStorage.setItem(ACCESS_KEY_STORAGE, String(value || '')); } catch { /* الحفظ فشل — البوابة هتفضل مفتوحة */ }
+}
+
+function forgetAccessKey() {
+  try { localStorage.removeItem(ACCESS_KEY_STORAGE); } catch { /* لا شيء */ }
+}
+
+function hasAccessKey() {
+  return storedAccessKey() !== '';
 }
 
 function loadState() {
@@ -733,6 +752,12 @@ function renderSettings() {
   if (rateStatus) rateStatus.textContent = `الدولار = ${money(normalizeUsdRate(state.rates?.USD), { precise: true })} في كل التحويلات`;
   const last = localStorage.getItem(LAST_SYNC_KEY);
   byId('syncSettingsStatus').textContent = last ? formatSyncTime(last) : (readOutbox() ? 'في انتظار الإرسال' : 'لم تتم المزامنة بعد');
+  const keyStatus = byId('accessKeyStatus');
+  if (keyStatus) {
+    keyStatus.textContent = hasAccessKey()
+      ? 'المفتاح متسجل على الجهاز ده'
+      : 'مفيش مفتاح على الجهاز — المزامنة موقوفة لحد ما تكتبه';
+  }
 }
 
 function renderAll() {
@@ -838,6 +863,11 @@ function appendAction(url, action, extra = {}) {
   const target = new URL(url);
   target.searchParams.set('action', action);
   Object.entries(extra).forEach(([key, value]) => target.searchParams.set(key, String(value)));
+  // كل طلب بياخد مفتاح الوصول بتاع الجهاز، إلا لو الطلب حدد مفتاح بنفسه (وقت التجربة قبل الحفظ).
+  if (extra.key === undefined) {
+    const key = storedAccessKey();
+    if (key) target.searchParams.set('key', key);
+  }
   return target.toString();
 }
 
@@ -869,11 +899,110 @@ function jsonp(url, timeoutMs = 9000) {
   });
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   بوابة مفتاح الوصول: السكريبت بيرفض أي طلب من غير مفتاح، فالجهاز اللي لسه
+   معهوش مفتاح بيطلب من المستخدم يكتبه مرة واحدة، وبيحفظه لو السكريبت قبله.
+   لو المفتاح اتغير من ناحية الشيت، البوابة بتفتح تاني وتطلب الجديد.
+   ══════════════════════════════════════════════════════════════════ */
+let keyGateBusy = false;
+let keyGateOpen = false;
+
+function openKeyGate(note) {
+  const gate = byId('keyGate');
+  if (!gate) return;
+  keyGateOpen = true;
+  if (note) {
+    const noteNode = byId('keyGateNote');
+    if (noteNode) noteNode.textContent = note;
+  }
+  gate.hidden = false;
+  document.body.classList.add('is-key-locked');
+  const status = byId('keyGateStatus');
+  if (status) status.textContent = '';
+  const input = byId('keyGateInput');
+  if (input) {
+    input.value = '';
+    setTimeout(() => { try { input.focus(); } catch { /* مش مهم */ } }, 80);
+  }
+  renderSettings();
+}
+
+function closeKeyGate() {
+  const gate = byId('keyGate');
+  if (gate) gate.hidden = true;
+  keyGateOpen = false;
+  document.body.classList.remove('is-key-locked');
+}
+
+/* تجربة مفتاح من غير ما نحفظه: ping بيرجع ok لو المفتاح صح، unauthorized لو غلط. */
+async function probeAccessKey(candidate) {
+  const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+  const result = await jsonp(appendAction(url, 'ping', { callback: '__floosi_cb__', key: candidate, _: Date.now() }), 9000);
+  return result?.status === 'ok';
+}
+
+async function submitKeyGate() {
+  if (keyGateBusy) return;
+  const input = byId('keyGateInput');
+  const status = byId('keyGateStatus');
+  const button = byId('keyGateSubmit');
+  const value = String(input?.value || '').trim();
+  if (!value) {
+    if (status) status.textContent = 'اكتب المفتاح الأول.';
+    return;
+  }
+  keyGateBusy = true;
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'بنتأكد من المفتاح…';
+  try {
+    const ok = await probeAccessKey(value);
+    if (!ok) {
+      if (status) status.textContent = 'المفتاح مش مقبول. راجع المفتاح اللي جالك واكتبه تاني.';
+      return;
+    }
+    rememberAccessKey(value);
+    if (input) input.value = '';
+    closeKeyGate();
+    toast('اتحفظ المفتاح على الجهاز.');
+    resumeAfterKey();
+  } catch {
+    if (status) status.textContent = 'مش قادر أوصل للسكريبت دلوقتي. اتأكد من النت وجرب تاني.';
+  } finally {
+    keyGateBusy = false;
+    if (button) button.disabled = false;
+  }
+}
+
+/* السكريبت رفض المفتاح المحفوظ (اتغير من ناحية الشيت، أو مفيش مفتاح على الخادم):
+   نمسح المفتاح القديم ونوقف المتابعة ونفتح البوابة برسالة واضحة. */
+function handleUnauthorized() {
+  if (keyGateOpen) return;
+  forgetAccessKey();
+  clearTimeout(remotePollTimer);
+  remotePollTimer = null;
+  setConnection('السكريبت رفض المفتاح — اكتب مفتاح الوصول الجديد', 'bad');
+  openKeyGate('السكريبت رفض المفتاح المحفوظ على الجهاز. اكتب مفتاح الوصول الجديد عشان المزامنة ترجع.');
+}
+
+/* بعد ما المفتاح يتحفظ: نكمّل اللي كان واقف — إرسال معلّق، أو أول تحميل، ومتابعة الشيت. */
+function resumeAfterKey() {
+  if (!hasAccessKey()) return;
+  if (readOutbox()) {
+    setConnection('في انتظار إرسال تغييرات محفوظة', 'idle');
+    if (navigator.onLine) scheduleSync(200);
+  } else if (!hasLocalData() && navigator.onLine) {
+    void loadFromSheets({ silent: false, confirmReplace: false });
+  }
+  startRemoteWatch();
+  renderSettings();
+}
+
 async function verifyRevision(item) {
   const url = state.sheets?.url || SHEETS_HARDCODED_URL;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 7000);
+      if (result?.status === 'unauthorized') { handleUnauthorized(); return false; }
       const perClient = result?.syncRevisions?.[item.clientId];
       if (perClient && Number(perClient.revision) >= Number(item.revision) &&
           (Number(perClient.revision) > Number(item.revision) || !item.requestId || perClient.requestId === item.requestId)) return true;
@@ -1027,6 +1156,11 @@ async function runSheetLoad({ silent = false, confirmReplace = true } = {}) {
       if (!response.ok || text.trim().startsWith('<')) throw new Error('Apps Script لم يعُد JSON صالحاً');
       result = JSON.parse(text);
     }
+    if (result?.status === 'unauthorized') {
+      handleUnauthorized();
+      if (!silent) toast('السكريبت رفض مفتاح الوصول. اكتب المفتاح الجديد عشان تقرا من الشيت.', 'error');
+      return false;
+    }
     if (result?.status === 'empty') {
       setConnection('الشيت فاضي — بياناتك المحلية سليمة', 'idle');
       if (!silent) toast('مفيش نسخة محفوظة في الشيت لسه.', 'warning');
@@ -1088,6 +1222,7 @@ async function checkRemoteChange() {
   try {
     const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 8000);
     remotePollDelay = REMOTE_POLL_MS;
+    if (result?.status === 'unauthorized') { handleUnauthorized(); return; }
     if (result?.status !== 'ok' || !isNewerRemote(result.savedAt, remoteBaseline())) { showRemoteNote(false); return; }
     // فيه نسخة أحدث على الشيت
     if (readOutbox()) { showRemoteNote(true); return; }
@@ -1439,6 +1574,9 @@ function initEvents() {
   byId('analyticsMonth').addEventListener('change', renderAnalytics);
   byId('saveProfileBtn').addEventListener('click', saveProfile);
   byId('saveSheetsUrlBtn').addEventListener('click', saveSheetsUrl);
+  byId('keyGateForm').addEventListener('submit', event => { event.preventDefault(); void submitKeyGate(); });
+  const changeKeyBtn = byId('changeKeyBtn');
+  if (changeKeyBtn) changeKeyBtn.addEventListener('click', () => openKeyGate('اكتب مفتاح الوصول الجديد. المفتاح القديم بيتلغي لما تحفظ الجديد من ناحية الشيت.'));
   byId('exportBtn').addEventListener('click', exportData);
   byId('importFileInput').addEventListener('change', event => importData(event.target.files?.[0]));
   for (const id of ['syncBtn', 'syncSettingsBtn']) {
@@ -1581,6 +1719,11 @@ async function init() {
   if (normalizedLocal.changed) {
     state.categories = normalizedLocal.categories;
     commitChanges('');
+  }
+  // من غير مفتاح وصول المزامنة مش هتشتغل أصلاً: نطلب المفتاح مرة واحدة بدل ما كل طلب يفشل في صمت.
+  if (!hasAccessKey()) {
+    openKeyGate();
+    return;
   }
   const pending = readOutbox();
   if (pending) {
