@@ -941,8 +941,8 @@ body {
 .key-gate-wordmark small { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .key-gate-intro { margin-top: 7px; }
 .key-gate-intro .eyebrow { margin: 0 0 6px; color: var(--mint); font-size: 10px; font-weight: 750; letter-spacing: .09em; }
-.key-gate-intro h1 { margin: 0; font-size: 24px; font-weight: 850; line-height: 1.3; letter-spacing: -.7px; }
-.key-gate-lead { margin: 7px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.85; }
+.key-gate-intro h1 { margin: 0; font-size: 24px; font-weight: 850; line-height: 1.32; letter-spacing: -.7px; text-wrap: balance; }
+.key-gate-lead { margin: 7px 0 0; color: var(--text-soft); font-size: 12.5px; line-height: 1.85; }
 .key-gate-label { margin-top: 7px; color: var(--muted); font-size: 10px; font-weight: 700; }
 .key-gate-field { position: relative; }
 .key-gate-field input { width: 100%; min-height: 47px; padding: 12px 71px 12px 15px; border: 1px solid var(--line-strong); border-radius: 14px; outline: none; background: rgba(8,15,11,.55); color: var(--text); font: inherit; font-size: 15px; letter-spacing: .09em; font-variant-numeric: tabular-nums; transition: border-color var(--ease), box-shadow var(--ease); }
@@ -956,9 +956,9 @@ body {
 .key-gate-status.is-checking { color: var(--mint); }
 .key-gate-status.is-bad { color: var(--danger); }
 .key-gate-cta { width: 100%; min-height: 46px; margin-top: 5px; border-radius: 14px; font-size: 13px; font-weight: 800; }
-.key-gate-note { margin: 3px 0 0; color: var(--faint); font-size: 10px; line-height: 1.8; }
+.key-gate-note { margin: 3px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.8; }
 .key-gate.is-refused .key-gate-note { color: var(--amber); }
-.key-gate-foot { margin: 0; padding: 0 8px; color: var(--faint); font-size: 9.5px; line-height: 1.8; text-align: center; }
+.key-gate-foot { margin: 0; padding: 0 8px; color: var(--muted); font-size: 10px; line-height: 1.8; text-align: center; }
 body.is-key-locked { overflow: hidden; }
 @media (max-width: 380px) {
   .key-gate-card { padding: 18px 15px 16px; }
