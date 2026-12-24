@@ -33,6 +33,7 @@ test('a device without a key asks for it once and stays locked until it is accep
   assert.match(app, /function resumeAfterKey\(\)/, 'work resumes after the key is saved');
   assert.equal(html.includes('id="keyGate"'), true);
   assert.equal(html.includes('id="keyGateInput"'), true);
+  assert.match(html, /id="keyGateInput" type="password" inputmode="numeric" pattern="\[0-9\]\*"/, 'iOS and Android are asked to show a numeric keypad');
   assert.equal(html.includes('id="keyGateForm"'), true);
   assert.equal(html.includes('id="keyGateStatus"'), true);
   assert.match(css, /\.key-gate \{ position: fixed; inset: 0; z-index: 130/, 'the gate covers the app');

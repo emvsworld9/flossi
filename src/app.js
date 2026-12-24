@@ -30,10 +30,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224z9';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224z9';
-import { mountExtendedFeatures } from './extended.js?v=20261224z9';
-import { mountDatePickers } from './datepicker.js?v=20261224z9';
+} from './finance.js?v=20261224zd';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zd';
+import { mountExtendedFeatures } from './extended.js?v=20261224zd';
+import { mountDatePickers } from './datepicker.js?v=20261224zd';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
