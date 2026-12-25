@@ -72,7 +72,7 @@ test('the gate is a welcome page, not a bare form', () => {
 });
 
 test('the welcome page keeps the existing behaviour: test, then save, then resume', () => {
-  assert.match(app, /function paintKeyGate\(\{ refused \}\)/, 'welcome and re-key share one layout');
+  assert.match(app, /function paintKeyGate\(\{ refused, mode \}\)/, 'welcome, re-key and the Face ID fallback share one layout');
   assert.match(app, /function setKeyGateStatus\(message, mode = ''\)/, 'the status line is set in one place');
   assert.match(app, /setKeyGateStatus\('بنتأكد من المفتاح…', 'checking'\)/);
   assert.match(app, /if \(!ok\) \{\n      setKeyGateStatus\('المفتاح مش مقبول/, 'a refused key is never saved');

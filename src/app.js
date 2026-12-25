@@ -32,10 +32,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224zh';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zh';
-import { mountExtendedFeatures } from './extended.js?v=20261224zh';
-import { mountDatePickers } from './datepicker.js?v=20261224zh';
+} from './finance.js?v=20261224zi';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zi';
+import { mountExtendedFeatures } from './extended.js?v=20261224zi';
+import { mountDatePickers } from './datepicker.js?v=20261224zi';
 import {
   enrollFaceId,
   faceIdSupported,
@@ -43,7 +43,7 @@ import {
   hasFaceId,
   platformAuthenticatorAvailable,
   unlockWithFaceId,
-} from './faceid.js?v=20261224zh';
+} from './faceid.js?v=20261224zi';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -941,22 +941,42 @@ let keyGateBusy = false;
 let keyGateOpen = false;
 let keyGateWelcomeNote = '';
 
-/* صفحة الترحيب ليها شكلين: أول مرة (ترحيب) وإعادة كتابة المفتاح (قفل السكريبت).
-   نفس العناصر ونفس السلوك، الكلام بس هو اللي بيتغير. */
-function paintKeyGate({ refused }) {
+/* صفحة الترحيب ليها تلات أشكال بنفس العناصر ونفس السلوك، الكلام بس هو اللي بيتغير:
+   أول مرة (ترحيب)، والسكريبت اللي رفض المفتاح، والرجوع للمفتاح لما البصمة ماتعرفش. */
+const KEY_GATE_COPY = {
+  welcome: {
+    eyebrow: 'أهلاً بيك',
+    title: 'فلوسك كلها في مكان واحد',
+    lead: 'مصاريفك وميزانيتك وادخارك قدامك على طول. حاجة واحدة بس وندخل سوا.',
+    cta: 'ادخل على فلوسي',
+  },
+  refused: {
+    eyebrow: 'قفل السكريبت',
+    title: 'مفتاح الوصول',
+    lead: 'اكتب مفتاح الوصول الجديد عشان المزامنة ترجع.',
+    cta: 'جرّب المفتاح',
+  },
+  fallback: {
+    eyebrow: 'مفتاح الوصول',
+    title: 'اكتب مفتاح الوصول',
+    lead: 'البصمة مامشيتش، والمفتاح هو اللي بيفتح التطبيق.',
+    cta: 'ادخل على فلوسي',
+  },
+};
+
+function paintKeyGate({ refused, mode }) {
   const gate = byId('keyGate');
   if (!gate) return;
   gate.classList.toggle('is-refused', refused);
+  const copy = KEY_GATE_COPY[mode] || KEY_GATE_COPY.welcome;
   const eyebrow = byId('keyGateEyebrow');
-  if (eyebrow) eyebrow.textContent = refused ? 'قفل السكريبت' : 'أهلاً بيك';
+  if (eyebrow) eyebrow.textContent = copy.eyebrow;
   const title = byId('keyGateTitle');
-  if (title) title.textContent = refused ? 'مفتاح الوصول' : 'فلوسك كلها في مكان واحد';
+  if (title) title.textContent = copy.title;
   const lead = byId('keyGateLead');
-  if (lead) lead.textContent = refused
-    ? 'اكتب مفتاح الوصول الجديد عشان المزامنة ترجع.'
-    : 'مصاريفك وميزانيتك وادخارك قدامك على طول. حاجة واحدة بس وندخل سوا.';
+  if (lead) lead.textContent = copy.lead;
   const cta = byId('keyGateSubmit');
-  if (cta) cta.textContent = refused ? 'جرّب المفتاح' : 'ادخل على فلوسي';
+  if (cta) cta.textContent = copy.cta;
 }
 
 function setKeyGateStatus(message, mode = '') {
@@ -966,16 +986,17 @@ function setKeyGateStatus(message, mode = '') {
   status.className = 'key-gate-status' + (mode ? ` is-${mode}` : '');
 }
 
-function openKeyGate(note) {
+function openKeyGate(note, { mode } = {}) {
   const gate = byId('keyGate');
   if (!gate) return;
   keyGateOpen = true;
+  const kind = mode || (note ? 'refused' : 'welcome');
   const noteNode = byId('keyGateNote');
   if (noteNode) {
     if (!keyGateWelcomeNote) keyGateWelcomeNote = noteNode.textContent;
     noteNode.textContent = note || keyGateWelcomeNote;
   }
-  paintKeyGate({ refused: Boolean(note) });
+  paintKeyGate({ refused: kind === 'refused', mode: kind });
   gate.hidden = false;
   document.body.classList.add('is-key-locked');
   setKeyGateStatus('');
@@ -1064,13 +1085,24 @@ function handleUnauthorized() {
 let faceIdSupport = null;
 let faceLockAttempt = 0;
 let faceLockResolve = null;
+/* البصمة اللي مابتفهمش: عدّاد المحاولات اللي هو عملها بنفسه، مش المحاولة اللي بتحصل لوحدها. */
+let faceLockFailures = 0;
+const FACE_LOCK_TRIES = 2;
+const FACE_LOCK_HINT = 'دوس في أي حتة في الشاشة وهو هيسأل Face ID على طول.';
+
+function setFaceLockHint(message) {
+  const hint = byId('faceLockHint');
+  if (hint) hint.textContent = message || '';
+}
 
 function openFaceLock() {
   const lock = byId('faceLock');
   if (!lock) return;
+  faceLockFailures = 0;
   lock.hidden = false;
   document.body.classList.add('is-key-locked');
   setFaceLockStatus('');
+  setFaceLockHint(FACE_LOCK_HINT);
 }
 
 function closeFaceLock() {
@@ -1087,13 +1119,16 @@ function setFaceLockStatus(message, mode = '') {
 }
 
 /* قفل التطبيق لحد ما الوش يعدّي، أو لحد ما يختار مفتاح الوصول.
-   مفيش محاولة أوتوماتيك: سفاري بيطلب لمسة من المستخدم قبل أي طلب بصمة،
-   فالمحاولة الأوتوماتيك بتفشل على الآيفون وبتخلي الشاشة تبان مكسورة.
-   الزرار الكبير هو اللي بيبدأ الطلب، وبكده البصمة بتظهر على طول. */
+   سفاري بيرفض طلب البصمة من غير لمسة، فالشاشة كلها بقت هي اللمسة:
+   أي دوسة في أي حتة بتبدأ الطلب فوراً، والزرار الكبير لسه موجود ومكتوب عليه.
+   وبنحاول كمان لوحدنا أول ما القفل يظهر: المتصفح اللي بيسمح بالطلب من غير
+   لمسة (زي ما بنتمنى على الآيفون) هيفتح الوش على طول، واللي بيرفضه بيرجع
+   في صمت ومفيش أي رسالة خطأ بتظهر. */
 function waitForFaceId() {
   return new Promise(resolve => {
     faceLockResolve = resolve;
     openFaceLock();
+    void attemptFaceId({ auto: true });
   });
 }
 
@@ -1104,30 +1139,43 @@ function settleFaceLock(opened) {
   if (resolve) resolve(opened);
 }
 
-async function attemptFaceId() {
-  // الزرار بيفضل شغال: لمسة تانية بتلغي الطلب اللي فاتت وتبدأ واحدة جديدة،
-  // فمفيش حالة يقف فيها على «بنسأل Face ID…» من غير ما يقدر يجرب تاني.
+async function attemptFaceId({ auto = false } = {}) {
+  // أي محاولة جديدة بتلغي اللي قبلها، فالزرار والدوسة في أي حتة مابيتعاركوش.
   const attempt = ++faceLockAttempt;
-  setFaceLockStatus('بنسأل Face ID…', 'checking');
+  if (!auto) setFaceLockStatus('بنسأل Face ID…', 'checking');
   try {
     const result = await unlockWithFaceId();
     if (attempt !== faceLockAttempt) return false;
     if (result.ok) {
+      faceLockFailures = 0;
       settleFaceLock(true);
       return true;
     }
     if (result.reason === 'missing') {
       settleFaceLock(false);
-      openKeyGate('البصمة اللي على الجهاز مابقتش موجودة. اكتب مفتاح الوصول، وبعدها فعّل Face ID تاني من الإعدادات.');
+      openKeyGate('البصمة اللي على الجهاز مابقتش موجودة. اكتب مفتاح الوصول، وبعدها فعّل Face ID تاني من الإعدادات.', { mode: 'fallback' });
       return false;
     }
-    setFaceLockStatus('Face ID مااتعرفش. جرب تاني، أو افتح بمفتاح الوصول.', 'bad');
-    return false;
+    return failFaceLock({ auto });
   } catch {
     if (attempt !== faceLockAttempt) return false;
-    setFaceLockStatus('مش قادر أستخدم Face ID دلوقتي. جرب تاني، أو افتح بمفتاح الوصول.', 'bad');
+    return failFaceLock({ auto });
+  }
+}
+
+/* المحاولة اللي من غير لمسة بتترفض في صمت على الآيفون، فمش بنحسبها محاولة
+   ومش بنخضّ الشاشة برسالة. اللمس هو اللي بيتحسب: مرتين وبعدهم مفتاح الوصول. */
+function failFaceLock({ auto }) {
+  if (auto) return false;
+  faceLockFailures += 1;
+  if (faceLockFailures >= FACE_LOCK_TRIES) {
+    settleFaceLock(false);
+    openKeyGate('Face ID مافتحش مرتين ورا بعض. اكتب مفتاح الوصول عشان تدخل.', { mode: 'fallback' });
     return false;
   }
+  setFaceLockStatus('Face ID مااتعرفش. جرب تاني، أو افتح بمفتاح الوصول.', 'bad');
+  setFaceLockHint(`فاضل ${FACE_LOCK_TRIES - faceLockFailures} محاولة، وبعدها هطلب مفتاح الوصول.`);
+  return false;
 }
 
 /* شاشة الإعدادات: بتقول الحالة الحقيقية، ومابتوعدش بحاجة المتصفح مابيدعمهاش. */
@@ -1170,7 +1218,7 @@ async function toggleFaceId() {
     return;
   }
   if (!hasAccessKey()) {
-    openKeyGate('اكتب مفتاح الوصول الأول، وبعدها فعّل Face ID من الإعدادات.');
+    openKeyGate('اكتب مفتاح الوصول الأول، وبعدها فعّل Face ID من الإعدادات.', { mode: 'fallback' });
     return;
   }
   button.disabled = true;
@@ -1802,10 +1850,18 @@ function initEvents() {
   byId('keyGateInput').addEventListener('input', () => setKeyGateStatus(''));
   const faceLockBtn = byId('faceLockBtn');
   if (faceLockBtn) faceLockBtn.addEventListener('click', () => { void attemptFaceId(); });
+  // الشاشة كلها زرار: أي دوسة برّه الزرارين بتبدأ البصمة على طول، بنفس اللمسة
+  // اللي المتصفح مستنيها. الزرارين ليهم معالجهم، فمفيش محاولتين من دوسة واحدة.
+  const faceLock = byId('faceLock');
+  if (faceLock) faceLock.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest('#faceLockBtn, #faceLockKeyBtn')) return;
+    void attemptFaceId();
+  });
   const faceLockKeyBtn = byId('faceLockKeyBtn');
   if (faceLockKeyBtn) faceLockKeyBtn.addEventListener('click', () => {
     settleFaceLock(false);
-    openKeyGate('اكتب مفتاح الوصول عشان تفتح. تقدر تفعّل Face ID تاني من الإعدادات بعد كده.');
+    openKeyGate('اكتب مفتاح الوصول عشان تفتح. تقدر تفعّل Face ID تاني من الإعدادات بعد كده.', { mode: 'fallback' });
   });
   const faceIdToggleBtn = byId('faceIdToggleBtn');
   if (faceIdToggleBtn) faceIdToggleBtn.addEventListener('click', () => { void toggleFaceId(); });

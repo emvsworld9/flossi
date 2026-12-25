@@ -71,3 +71,33 @@ test('settings offers Face ID, and says the truth when the browser cannot do it'
   assert.match(app, /if \(faceIdSupport === false\) \{\n    status\.textContent = 'المتصفح ده مابيدعمش الفتح بالبصمة/, 'an unsupported browser is told plainly');
   assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    openKeyGate\('اكتب مفتاح الوصول الأول/, 'Face ID is never offered without a key behind it');
 });
+
+test('the whole lock screen is the trigger, not only the button', () => {
+  assert.equal(html.includes('id="faceLockHint"'), true, 'the screen says that a tap anywhere starts it');
+  assert.match(html, /id="faceLockBtn"[^>]*aria-describedby="faceLockHint"/, 'the button points at that line');
+  assert.match(css, /\.face-lock-hint \{/, 'the line has its own quiet style');
+  assert.match(app, /const faceLock = byId\('faceLock'\);\n  if \(faceLock\) faceLock\.addEventListener\('click', event => \{/, 'a tap anywhere on the lock is wired');
+  assert.match(app, /if \(target && target\.closest\('#faceLockBtn, #faceLockKeyBtn'\)\) return;/, 'the two buttons keep their own handlers, so one tap is one attempt');
+  assert.match(app, /void attemptFaceId\(\);\n  \}\);/, 'and any other tap starts Face ID straight away');
+});
+
+test('the first attempt is made on open, quietly, and never counts against him', () => {
+  assert.match(app, /openFaceLock\(\);\n    void attemptFaceId\(\{ auto: true \}\);/, 'the lock tries once as soon as it appears');
+  assert.match(app, /function failFaceLock\(\{ auto \}\) \{\n  if \(auto\) return false;/, 'a silent attempt that the browser refuses is not a failed try');
+  assert.match(app, /if \(!auto\) setFaceLockStatus\('بنسأل Face ID…', 'checking'\);/, 'the quiet attempt does not leave a stuck "asking" line on screen');
+});
+
+test('two failed tries bring the key field up by itself, with the reason on screen', () => {
+  assert.match(app, /const FACE_LOCK_TRIES = 2;/, 'two tries, as he asked');
+  assert.match(app, /faceLockFailures \+= 1;/, 'his own attempts are counted');
+  assert.match(app, /if \(faceLockFailures >= FACE_LOCK_TRIES\) \{\n    settleFaceLock\(false\);\n    openKeyGate\('Face ID مافتحش مرتين ورا بعض\. اكتب مفتاح الوصول عشان تدخل\.', \{ mode: 'fallback' \}\);/, 'the second failure opens the key gate and says why');
+  assert.match(app, /setFaceLockHint\(`فاضل \$\{FACE_LOCK_TRIES - faceLockFailures\} محاولة/, 'after the first failure the screen says what comes next');
+  assert.match(app, /faceLockFailures = 0;/, 'the count starts clean every time the lock opens');
+});
+
+test('the Face ID fallback speaks as a fallback, not as a rejected key', () => {
+  assert.match(app, /fallback: \{\n    eyebrow: 'مفتاح الوصول',\n    title: 'اكتب مفتاح الوصول',/, 'its own heading');
+  assert.match(app, /lead: 'البصمة مامشيتش، والمفتاح هو اللي بيفتح التطبيق\.'/, 'and it explains why the key screen appeared');
+  assert.equal(/fallback: \{[^}]*الجديد/.test(app), false, 'nothing tells him to type a new key when the old one still works');
+  assert.match(app, /refused: kind === 'refused', mode: kind/, 'only a key the script refused wears the refused look');
+});
