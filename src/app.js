@@ -33,11 +33,13 @@ import {
   toEGP,
   isWithdrawal,
   withdrawalSummary,
+  goalLinkedSaved,
+  planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261225e';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225e';
-import { mountExtendedFeatures } from './extended.js?v=20261225e';
-import { mountDatePickers } from './datepicker.js?v=20261225e';
+} from './finance.js?v=20261225f';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225f';
+import { mountExtendedFeatures } from './extended.js?v=20261225f';
+import { mountDatePickers } from './datepicker.js?v=20261225f';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -762,7 +764,12 @@ function renderGoals() {
     const ratio = target > 0 ? Math.min(100, saved / target * 100) : 0;
     const remaining = Math.max(0, target - saved);
     const date = goal.deadline || goal.date;
-    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div></article>`;
+    const wallet = goal.wallet ? walletFor(goal.wallet) : null;
+    const linked = goalLinkedSaved(goal);
+    const walletNote = wallet
+      ? `<p class="goal-wallet-note">بيتدخر من «${escapeHTML(wallet.name || 'محفظتك')}»${linked > 0 ? ` · ${escapeHTML(money(linked))} مخصومة من رصيدها` : ''}</p>`
+      : '';
+    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>${walletNote}</article>`;
   }).join('');
   injectIcons(grid);
 }
@@ -1422,6 +1429,17 @@ function walletOptions(selected = '') {
   return options.join('');
 }
 
+/** اختيار المحفظة اللي بيتدخر منها: بالرصيد، عشان يعرف قبل ما يخصم. */
+function goalWalletOptions(selected = '') {
+  const options = ['<option value="">بدون محفظة (مفيش خصم من رصيد)</option>'];
+  state.wallets.forEach(wallet => {
+    const balance = preciseFormat.format(Number(wallet.balance) || 0);
+    const isSelected = String(wallet.key) === String(selected) ? ' selected' : '';
+    options.push(`<option value="${escapeHTML(wallet.key)}"${isSelected}>${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(balance)} ${escapeHTML(wallet.currency || 'EGP')}</option>`);
+  });
+  return options.join('');
+}
+
 function defaultCashWalletKey() {
   const wallet = state.wallets.find(item => String(item.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(item.name || '')))
     || state.wallets[0];
@@ -1559,7 +1577,27 @@ function openGoalDialog(index = null) {
   byId('goalTargetInput').value = goal?.target ?? '';
   byId('goalSavedInput').value = goal?.saved ?? 0;
   byId('goalDateInput').value = goal?.deadline || goal?.date || '';
+  byId('goalWalletInput').innerHTML = goalWalletOptions(goal?.wallet || '');
+  byId('goalWalletInput').value = goal?.wallet || '';
+  const linked = goalLinkedSaved(goal);
+  byId('goalWalletHint').textContent = linked > 0
+    ? `مخصوم من محفظتك لحد دلوقتي ${money(linked)}. لو زوّدت المدخر، الفرق بس هو اللي هيتخصم.`
+    : 'اختار المحفظة اللي بتدخر منها، وأي مبلغ تدخره هيتخصم من رصيدها.';
   byId('goalDialog').showModal();
+}
+
+/**
+ * بتنفّذ حركة فلوس الهدف على المحافظ. بترجّع linkedSaved الجديد، أو null لو المحفظة مش مكفية.
+ * نفس الدالة مستخدمة في تعديل الهدف وفي «أضف مبلغ»، عشان الحساب يفضل واحد.
+ */
+function applyGoalWalletMove(previous, next) {
+  const plan = planGoalWalletMove({
+    previous, saved: next.saved, wallet: next.wallet, wallets: state.wallets, rates: state.rates,
+  });
+  if (plan.error === 'insufficient') { toast('رصيد المحفظة مش كافي للمبلغ ده.', 'error'); return null; }
+  if (plan.error === 'wallet-missing') { toast('المحفظة اللي اختارتها مش موجودة.', 'error'); return null; }
+  plan.moves.forEach(move => alterWallet(move.wallet, Math.abs(move.amountEGP), 'EGP', move.amountEGP < 0 ? -1 : 1));
+  return plan.linkedSaved;
 }
 
 function saveGoal(event) {
@@ -1571,11 +1609,50 @@ function saveGoal(event) {
   const indexValue = byId('goalEditIndex').value;
   const index = indexValue === '' ? -1 : Number(indexValue);
   const previous = index >= 0 ? state.goals[index] : null;
-  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target };
+  const wallet = byId('goalWalletInput').value || '';
+  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target, wallet };
+  const linkedSaved = applyGoalWalletMove(previous, goal);
+  if (linkedSaved === null) return;
+  goal.linkedSaved = linkedSaved;
   if (index >= 0) state.goals[index] = goal;
   else state.goals.unshift(goal);
   byId('goalDialog').close();
-  commitChanges(index >= 0 ? 'تم تحديث هدفك.' : 'تم إضافة هدف الادخار.');
+  const moved = linkedSaved - goalLinkedSaved(previous);
+  commitChanges(moved > 0
+    ? `تم حفظ الهدف، وخصمنا ${money(moved)} من محفظتك.`
+    : index >= 0 ? 'تم تحديث هدفك.' : 'تم إضافة هدف الادخار.');
+}
+
+function openGoalSaveDialog(index) {
+  const goal = state.goals[index];
+  if (!goal) return;
+  byId('goalSaveForm').reset();
+  byId('goalSaveIndex').value = String(index);
+  byId('goalSaveTitle').textContent = `ادخر في «${goal.name || 'هدفك'}»`;
+  byId('goalSaveWallet').innerHTML = goalWalletOptions(goal.wallet || defaultCashWalletKey());
+  byId('goalSaveWallet').value = goal.wallet || defaultCashWalletKey() || '';
+  byId('goalSaveDialog').showModal();
+  byId('goalSaveAmount').focus({ preventScroll: true });
+}
+
+function saveGoalDeposit(event) {
+  event.preventDefault();
+  const index = Number(byId('goalSaveIndex').value);
+  const goal = state.goals[index];
+  const amount = Number(byId('goalSaveAmount').value);
+  if (!goal) return;
+  if (!Number.isFinite(amount) || amount <= 0) { toast('اكتب مبلغ أكبر من صفر.', 'error'); return; }
+  const wallet = byId('goalSaveWallet').value || '';
+  if (!wallet) { toast('اختار المحفظة اللي بتدخر منها.', 'error'); return; }
+  const next = { ...goal, wallet, saved: (Number(goal.saved) || 0) + amount };
+  const linkedSaved = applyGoalWalletMove(goal, next);
+  if (linkedSaved === null) return;
+  next.linkedSaved = linkedSaved;
+  next.achieved = Number(next.saved) >= (Number(next.target) || 0);
+  state.goals[index] = next;
+  byId('goalSaveDialog').close();
+  const walletName = walletFor(wallet)?.name || 'محفظتك';
+  commitChanges(`ادخرت ${money(amount)} من «${walletName}» في «${goal.name || 'هدفك'}».`);
 }
 
 function handleAction(button) {
@@ -1591,11 +1668,18 @@ function handleAction(button) {
     case 'delete-transaction': deleteTransaction(button.dataset.id); return true;
     case 'new-goal': openGoalDialog(); return true;
     case 'edit-goal': openGoalDialog(Number(button.dataset.index)); return true;
+    case 'save-to-goal': openGoalSaveDialog(Number(button.dataset.index)); return true;
     case 'delete-goal': {
       const index = Number(button.dataset.index);
-      if (state.goals[index] && window.confirm(`حذف هدف «${state.goals[index].name || 'ادخار'}»؟`)) {
+      const goal = state.goals[index];
+      if (!goal) return true;
+      const linked = goalLinkedSaved(goal);
+      const wallet = linked > 0 ? walletFor(goal.wallet) : null;
+      const refundNote = wallet ? `\n${money(linked)} هيرجعوا لرصيد محفظة «${wallet.name || 'محفظتك'}».` : '';
+      if (window.confirm(`حذف هدف «${goal.name || 'ادخار'}»؟${refundNote}`)) {
+        if (wallet) alterWallet(goal.wallet, linked, 'EGP', 1);
         state.goals.splice(index, 1);
-        commitChanges('تم حذف الهدف.');
+        commitChanges(wallet ? 'تم حذف الهدف ورجّعنا المبلغ للمحفظة.' : 'تم حذف الهدف.');
       }
       return true;
     }
@@ -1691,6 +1775,7 @@ function initEvents() {
   setupMoreMenu();
   byId('transactionForm').addEventListener('submit', saveTransaction);
   byId('goalForm').addEventListener('submit', saveGoal);
+  byId('goalSaveForm').addEventListener('submit', saveGoalDeposit);
   byId('txType').addEventListener('change', toggleTransactionFields);
   for (const id of ['txAmount', 'txCategory', 'txType', 'txCurrency', 'txDate']) {
     const field = byId(id);

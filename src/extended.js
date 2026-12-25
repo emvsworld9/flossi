@@ -16,7 +16,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225e';
+} from './finance.js?v=20261225f';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -281,7 +281,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function currentWealth() {
-    return calculateWealth({ wallets: state().wallets, debts: state().debts, investments: state().investments, rates: state().rates });
+    return calculateWealth({ wallets: state().wallets, debts: state().debts, investments: state().investments, goals: state().goals, rates: state().rates });
   }
 
   function wealthMarkup({ compact = false, egpWalletsOnly = false } = {}) {
@@ -299,6 +299,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const cards = [
       assetsCard,
       ...(cashCard ? [cashCard] : []),
+      ...(wealth.savedAssets > 0 ? [['مدخرات الأهداف', wealth.savedAssets, 'saved', 'خرجت من المحافظ ولسه في أصولك']] : []),
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
       ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
       ['ديون عليّ', wealth.liabilities, 'liability', ''],

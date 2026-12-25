@@ -627,6 +627,56 @@ export function withdrawalSummary({ transactions = [], monthKey = currentMonthKe
   };
 }
 
+/**
+ * «الادخار»: المبلغ اللي بيتحوّل من محفظة لهدف ادخار.
+ * linkedSaved هو الجزء اللي خرج من محفظة فعلاً — مش كل المدخر — عشان الأصول
+ * تتحسب مرة واحدة بس: المحفظة نقصت والمدخر زاد بنفس المبلغ.
+ */
+export function goalLinkedSaved(goal) {
+  const saved = Math.max(0, Number(goal?.saved) || 0);
+  return Math.min(saved, Math.max(0, Number(goal?.linkedSaved) || 0));
+}
+
+/** إجمالي المدخر اللي خرج من المحافظ، عشان يتحسب في الأصول بدل ما يختفي من الإجمالي. */
+export function goalsSavedAssets(goals = []) {
+  return (Array.isArray(goals) ? goals : []).reduce((sum, goal) => sum + goalLinkedSaved(goal), 0);
+}
+
+/**
+ * خطة تحريك فلوس الهدف من غير ما تلمس أي حالة:
+ * زيادة المدخر بتتخصم من المحفظة اللي اختارها، وتقليله بيرجّع الفرق لنفس المحفظة،
+ * وتغيير المحفظة بيرجّع القديم كله ويخصم الجديد كله.
+ * الحركات بالجنيه: سالب = خصم من المحفظة، موجب = رجوع للمحفظة.
+ */
+export function planGoalWalletMove({ previous = null, saved = 0, wallet = '', wallets = [], rates = {} } = {}) {
+  const prevWallet = String(previous?.wallet || '');
+  const prevLinked = goalLinkedSaved(previous);
+  const nextSaved = Math.max(0, Number(saved) || 0);
+  const nextWallet = String(wallet || '');
+  const moves = [];
+  if (!nextWallet) {
+    if (prevWallet && prevLinked > 0) moves.push({ wallet: prevWallet, amountEGP: prevLinked });
+    return { moves, linkedSaved: 0, error: null };
+  }
+  const target = (Array.isArray(wallets) ? wallets : []).find(item => String(item?.key) === nextWallet);
+  if (!target) return { moves: [], linkedSaved: prevLinked, error: 'wallet-missing' };
+  const available = toEGP(target.balance, target.currency, rates);
+  if (prevWallet && prevWallet !== nextWallet) {
+    if (nextSaved > available + 0.005) return { moves: [], linkedSaved: prevLinked, error: 'insufficient' };
+    if (prevLinked > 0) moves.push({ wallet: prevWallet, amountEGP: prevLinked });
+    if (nextSaved > 0) moves.push({ wallet: nextWallet, amountEGP: -nextSaved });
+    return { moves, linkedSaved: nextSaved, error: null };
+  }
+  const delta = nextSaved - prevLinked;
+  if (delta > 0) {
+    if (delta > available + 0.005) return { moves: [], linkedSaved: prevLinked, error: 'insufficient' };
+    moves.push({ wallet: nextWallet, amountEGP: -delta });
+  } else if (delta < 0) {
+    moves.push({ wallet: nextWallet, amountEGP: -delta });
+  }
+  return { moves, linkedSaved: Math.max(0, Math.min(nextSaved, prevLinked + delta)), error: null };
+}
+
 function dateKeyUTC(date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }
@@ -672,7 +722,7 @@ export function hasMeaningfulData(state = {}, defaults = DEFAULT_STATE) {
     (Array.isArray(state[key]) ? state[key].length > 0 : typeof state[key] === 'object' ? Object.keys(state[key]).length > 0 : state[key] !== ''));
 }
 
-export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, investments = [], rates = {} } = {}) {
+export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, investments = [], goals = [], rates = {} } = {}) {
   const owe = Array.isArray(debts) ? debts.filter(debt => debt.dir === 'owe') : (debts?.owe || []);
   const lent = Array.isArray(debts) ? debts.filter(debt => debt.dir !== 'owe') : (debts?.lent || []);
   const walletList = Array.isArray(wallets) ? wallets : [];
@@ -688,10 +738,12 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   const investmentAssets = (Array.isArray(investments) ? investments : []).reduce((sum, investment) => sum + toEGP(investment.value, investment.currency, rates), 0);
   const receivables = lent.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
   const liabilities = owe.reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, rates), 0);
-  const totalAssets = walletAssets + investmentAssets + receivables;
+  // المدخر في الأهداف اللي خرج من محفظة: فلوسه لسه موجودة، بس مش في المحافظ.
+  const savedAssets = goalsSavedAssets(goals);
+  const totalAssets = walletAssets + investmentAssets + receivables + savedAssets;
   return {
     walletAssets, egpWalletAssets, egpWalletCount: egpWallets.length, otherWalletCount: walletList.length - egpWallets.length,
     cashAssets, cashWalletCount: cashWallets.length, otherCashCount: cashWallets.length - egpCashWallets.length,
-    investmentAssets, receivables, liabilities, totalAssets, netWorth: totalAssets - liabilities,
+    investmentAssets, receivables, savedAssets, liabilities, totalAssets, netWorth: totalAssets - liabilities,
   };
 }
