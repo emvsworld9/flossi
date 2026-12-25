@@ -138,6 +138,6 @@ test('الواجهة: خانة المحفظة في نموذج الاستثمار
   assert.match(ext, /investment\.linkedCost = linkedCost/, 'الجزء المخصوم بيتحفظ مع الاستثمار');
   assert.match(ext, /moveWalletMoney\(investment\.wallet, linked\)/, 'حذف الاستثمار بيرجّع المبلغ للمحفظة');
   assert.match(ext, /investment-wallet-note/, 'الاستثمار بيوضح المحفظة اللي طلع منها');
-  assert.match(app, /20261225h/, 'نسخة الأب مش متأخرة');
-  assert.equal(version.build, '20261225h', 'رقم النسخة اتزاد');
+  assert.match(app, /20261225i/, 'نسخة الأب مش متأخرة');
+  assert.equal(version.build, '20261225i', 'رقم النسخة اتزاد');
 });

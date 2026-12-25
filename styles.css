@@ -309,6 +309,34 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .goal-card .meter-track { height: 6px; }
 .goal-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--faint); font-size: 9px; }
 .goal-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
+
+.goal-analytics-panel { margin-top: 15px; }
+.goal-analytics-note { color: var(--faint); font-size: 9px; }
+.goal-analytics-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px; overflow: hidden; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--line); }
+.goal-analytics-stats > div { display: grid; gap: 3px; padding: 12px 14px; background: var(--surface); }
+.goal-analytics-stats span { color: var(--muted); font-size: 9px; }
+.goal-analytics-stats strong { color: var(--text); font-size: 15px; }
+.goal-analytics-stats small { color: var(--faint); font-size: 8px; line-height: 1.5; }
+.goal-analytics-block { margin-top: 16px; }
+.goal-analytics-block h4 { margin: 0 0 8px; color: var(--text-soft); font-size: 11px; font-weight: 720; }
+.goal-analytics-block .small-copy { margin: 0 0 10px; line-height: 1.8; }
+.goal-analytics-row { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr); gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 7px; border: 1px solid var(--line); border-radius: 11px; background: rgba(255,255,255,.02); }
+.goal-analytics-row.is-overdue { border-color: rgba(238,139,157,.34); background: rgba(238,139,157,.05); }
+.gar-name { display: grid; gap: 2px; min-width: 0; }
+.gar-name strong { overflow: hidden; color: var(--text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.gar-name span { color: var(--faint); font-size: 8px; line-height: 1.6; }
+.gar-num { display: grid; gap: 2px; }
+.gar-num span { color: var(--faint); font-size: 8px; }
+.gar-num strong { color: var(--text); font-size: 11px; }
+.goal-analytics-item { padding: 12px 13px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+.gai-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.gai-head strong { color: var(--text); font-size: 11px; }
+.gai-diff { font-size: 10px; font-weight: 760; }
+.gai-diff.is-up { color: var(--mint); }
+.gai-diff.is-down { color: #ee8b9d; }
+.gai-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; color: var(--faint); font-size: 8px; }
+.gai-nums strong { color: var(--text-soft); font-size: 9px; }
+.gai-foot { margin: 7px 0 0; color: var(--faint); font-size: 8px; line-height: 1.7; }
 .investment-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
 .wealth-card.wealth-saved { border-color: rgba(124,224,179,.26); }
 .wealth-card.wealth-saved > strong { color: var(--mint); }
@@ -466,6 +494,11 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
   .goal-summary-strip strong { font-size: 12px; }
   .goal-summary-strip span { font-size: 8px; }
   .goal-grid { grid-template-columns: 1fr; gap: 9px; }
+  .goal-analytics-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .goal-analytics-stats strong { font-size: 12px; }
+  .goal-analytics-row { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 8px; padding: 9px 10px; }
+  .gar-num:nth-child(3) { grid-column: 1 / -1; }
+  .gai-nums { gap: 3px 10px; }
   .goal-card { padding: 15px; }
   .insight-cards { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 10px; }
   .insight-cards .metric-card { min-height: 106px; }

@@ -36,10 +36,11 @@ import {
   goalLinkedSaved,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261225h';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225h';
-import { mountExtendedFeatures } from './extended.js?v=20261225h';
-import { mountDatePickers } from './datepicker.js?v=20261225h';
+} from './finance.js?v=20261225i';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225i';
+import { mountExtendedFeatures } from './extended.js?v=20261225i';
+import { mountDatePickers } from './datepicker.js?v=20261225i';
+import { goalAnalytics } from './goal-analytics.js?v=20261225i';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -753,6 +754,7 @@ function renderGoals() {
   byId('goalActiveCount').textContent = String(goals.filter(goal => !goal.achieved).length);
   byId('goalSavedTotal').textContent = money(savedTotal);
   byId('goalTargetTotal').textContent = money(targetTotal);
+  renderGoalAnalytics();
   const grid = byId('goalGrid');
   if (!goals.length) {
     grid.innerHTML = '<div class="panel empty-state" style="grid-column:1/-1">مفيش أهداف لسه. ابدأ بهدف صغير وواضح — حتى لو مبلغ بسيط.</div>';
@@ -769,9 +771,70 @@ function renderGoals() {
     const walletNote = wallet
       ? `<p class="goal-wallet-note">بيتدخر من «${escapeHTML(wallet.name || 'محفظتك')}»${linked > 0 ? ` · ${escapeHTML(money(linked))} مخصومة من رصيدها` : ''}</p>`
       : '';
-    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>${walletNote}</article>`;
+    const itemNote = goal.item ? `<p class="goal-wallet-note">البند في التحليلات: «${escapeHTML(goal.item)}»</p>` : '';
+    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>${walletNote}${itemNote}</article>`;
   }).join('');
   injectIcons(grid);
+}
+
+/** مصروفات الشهر بالجنيه ومعاها اسم الفئة، عشان التحليلات تقارن المدخر بالمصروف. */
+function goalSpendingRows() {
+  return (state.transactions || [])
+    .filter(tx => (tx.type || 'expense') === 'expense' && !isWithdrawal(tx))
+    .map(tx => ({
+      desc: tx.desc || '',
+      category: getCategoryName(getTransactionCategoryKey(tx)),
+      amountEGP: toEGP(tx.amount, tx.currency, state.rates),
+      date: String(tx.date || ''),
+    }));
+}
+
+/**
+ * تحليلات أهداف الادخار: الإجمالي المطلوب، المطلوب تحوشه الشهر ده لكل هدف حسب موعده،
+ * ومقارنة تراكمية لكل بند بين اللي ادخرته واللي صرفته عليه.
+ */
+function renderGoalAnalytics() {
+  const stats = byId('goalAnalyticsStats');
+  const rowsBox = byId('goalAnalyticsRows');
+  const itemsBox = byId('goalAnalyticsItems');
+  if (!stats || !rowsBox || !itemsBox) return;
+  const analysis = goalAnalytics({
+    goals: state.goals || [],
+    transactions: goalSpendingRows(),
+    today: getCairoDate(),
+    month: currentMonthKey(),
+  });
+  const totals = analysis.totals;
+  byId('goalAnalyticsNote').textContent = totals.active
+    ? `${totals.active} هدف نشط${totals.overdue ? ` · ${totals.overdue} فات موعده` : ''}`
+    : '';
+
+  stats.innerHTML = `
+    <div><span>محتاج تجمّعه كله</span><strong>${escapeHTML(money(totals.remaining))}</strong><small>${escapeHTML(money(totals.saved))} مدخر من ${escapeHTML(money(totals.target))}</small></div>
+    <div><span>تحوش الشهر ده</span><strong>${escapeHTML(money(totals.monthly))}</strong><small>${totals.monthlyCount ? `موزعة على ${totals.monthlyCount} هدف بموعد` : 'حدد مواعيد الأهداف'}</small></div>
+    <div><span>أهداف خلصت</span><strong>${totals.achieved}</strong><small>من ${analysis.rows.length} هدف</small></div>
+    <div><span>أهداف فات موعدها</span><strong>${totals.overdue}</strong><small>${totals.overdue ? 'المتبقي مطلوب حالاً' : 'مفيش تأخير'}</small></div>`;
+
+  rowsBox.innerHTML = analysis.rows.length
+    ? analysis.rows.map(row => {
+      const deadlineText = row.deadline
+        ? `${row.overdue ? 'فات موعده' : 'الموعد'} ${formatDate(row.deadline)}${!row.overdue && row.months ? ` · ${row.months} شهر` : ''}`
+        : 'بدون موعد — المتبقي كله من غير خطة شهرية';
+      const monthlyText = row.achieved ? 'خلص' : row.monthly > 0 ? money(row.monthly) : 'حدد موعد';
+      return `<div class="goal-analytics-row${row.overdue ? ' is-overdue' : ''}"><div class="gar-name"><strong>${escapeHTML(row.name)}</strong><span>${escapeHTML(deadlineText)}${row.item ? ` · بند «${escapeHTML(row.item)}»` : ''}</span></div><div class="gar-num"><span>متبقي</span><strong>${escapeHTML(money(row.remaining))}</strong></div><div class="gar-num"><span>الشهر ده</span><strong>${escapeHTML(monthlyText)}</strong></div></div>`;
+    }).join('')
+    : '<div class="category-empty">ضيف هدف ومعاه موعد، وهنا هتشوف المطلوب تحوشه الشهر ده.</div>';
+
+  itemsBox.innerHTML = analysis.items.length
+    ? analysis.items.map(item => {
+      const foot = [
+        `${item.goals} هدف`,
+        item.monthly > 0 ? `تحوش الشهر ده ${money(item.monthly)}` : '',
+        item.spentTotal > 0 ? `الفرق ${money(item.difference, { sign: true })}` : 'مفيش صرف متسجل على البند ده',
+      ].filter(Boolean).join(' · ');
+      return `<div class="goal-analytics-item"><div class="gai-head"><strong>${escapeHTML(item.label)}</strong><span class="gai-diff ${item.difference >= 0 ? 'is-up' : 'is-down'}">${escapeHTML(money(item.difference, { sign: true }))}</span></div><div class="gai-nums"><span>ادخرت <strong>${escapeHTML(money(item.saved))}</strong></span><span>صرفت الشهر ده <strong>${escapeHTML(money(item.spentMonth))}</strong></span><span>صرفت كله <strong>${escapeHTML(money(item.spentTotal))}</strong></span></div><div class="meter-track"><span style="width:${Math.max(2, item.ratio)}%"></span></div><p class="gai-foot">${escapeHTML(foot)}</p></div>`;
+    }).join('')
+    : '<div class="category-empty">ضيف هدف، وهنا هتشوف لكل بند ادخرت له قد إيه وصرفت عليه قد إيه.</div>';
 }
 
 function renderAnalytics() {
@@ -1568,6 +1631,18 @@ function deleteTransaction(id) {
   commitChanges('تم حذف الحركة.');
 }
 
+/** اقتراحات بند التحليل: فئاتك الحالية وأي بند استخدمته قبل كده، عشان نفس البند يتكتب بنفس الاسم. */
+function goalItemSuggestions() {
+  const values = [];
+  const push = value => {
+    const text = String(value || '').trim();
+    if (text && !values.some(item => item.toLowerCase() === text.toLowerCase())) values.push(text);
+  };
+  (state.categories || []).filter(category => !category.hidden).forEach(category => push(category.name));
+  (state.goals || []).forEach(goal => push(goal.item));
+  return values;
+}
+
 function openGoalDialog(index = null) {
   const goal = index === null ? null : state.goals[index];
   byId('goalForm').reset();
@@ -1577,6 +1652,9 @@ function openGoalDialog(index = null) {
   byId('goalTargetInput').value = goal?.target ?? '';
   byId('goalSavedInput').value = goal?.saved ?? 0;
   byId('goalDateInput').value = goal?.deadline || goal?.date || '';
+  byId('goalItemInput').value = goal?.item || '';
+  byId('goalItemOptions').innerHTML = goalItemSuggestions()
+    .map(value => `<option value="${escapeHTML(value)}"></option>`).join('');
   byId('goalWalletInput').innerHTML = goalWalletOptions(goal?.wallet || '');
   byId('goalWalletInput').value = goal?.wallet || '';
   const linked = goalLinkedSaved(goal);
@@ -1610,7 +1688,8 @@ function saveGoal(event) {
   const index = indexValue === '' ? -1 : Number(indexValue);
   const previous = index >= 0 ? state.goals[index] : null;
   const wallet = byId('goalWalletInput').value || '';
-  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target, wallet };
+  const item = byId('goalItemInput').value.trim();
+  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target, wallet, item };
   const linkedSaved = applyGoalWalletMove(previous, goal);
   if (linkedSaved === null) return;
   goal.linkedSaved = linkedSaved;
