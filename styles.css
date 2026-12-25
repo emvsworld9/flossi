@@ -989,3 +989,26 @@ body.is-key-locked { overflow: hidden; }
   .today-expect-facts span { font-size: 8px; }
   .today-expect-facts strong { font-size: 11px; }
 }
+
+/* ══ الزوم عند اللمس على الموبايل ══
+   سفاري على iOS بيعمل زوم على الصفحة ويسيبها مزوّمة لو الخانة اللي عليها التركيز خطها
+   أصغر من 16px، وبيعمل زوم كمان بالضغط المزدوج على أي حاجة مش متحدد لها touch-action.
+   عشان كده: خط الخانات 16px على الشاشات اللمس (الشكل بقى أوضح للقراية كمان)، ولمسة
+   الصفحة كلها manipulation — بيلغي الضغط المزدوج وبيسيب زوم الإصبعين شغال زي ما هو. */
+html { touch-action: manipulation; }
+body { touch-action: manipulation; text-size-adjust: 100%; }
+
+/* كل حاجة بتتلمس وبتعمل حاجة — كروت وصفوف وأزرار وروابط: الضغط المزدوج ما يعملش زوم
+   عليها، وزوم الإصبعين بيفضل شغال في كل الحالات. */
+a, button, [role="button"], [data-page], [data-action], [data-close],
+.metric-card, .panel, .card, .tx-row, .category-row, .budget-category-row, .budget-spent-row,
+.goal-preview-row, .recurring-row, .shopping-row, .managed-category-row, .weekly-bar-row,
+.nav-link, .date-picker-day { touch-action: manipulation; }
+
+@media (max-width: 700px), (pointer: coarse) {
+  /* الخانات اللي بتاخد تركيز وبتفتح كيبورد. ماعدا خانة المبلغ الكبيرة (32px أصلاً)
+     والتشيك بوكس والراديو واللون والملفات — دول مش بيعملوا زوم. */
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not(#quickAmount),
+  select,
+  textarea { font-size: 16px !important; }
+}

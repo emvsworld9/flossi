@@ -138,3 +138,20 @@ test('خطة الشهر بقت مجموع سقوف الفئات، ومفيش خ�
   const budgetPanel = html.slice(html.indexOf('id="budgetMonthlyPlan"'), html.indexOf('id="budgetMonthlyRemaining"'));
   assert.equal(budgetPanel.includes('<input'), false, 'صفحة الميزانية بتعرض الخطة المحسوبة من غير خانة');
 });
+
+test('tapping the screen on a phone never zooms the page in and leaves it there', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const viewport = html.match(/<meta name="viewport" content="([^"]+)"/)[1];
+  assert.equal(/maximum-scale|user-scalable/.test(viewport), false, 'زوم الإصبعين لازم يفضل شغال، فمفيش قفل للمقياس');
+  assert.equal(viewport.includes('width=device-width'), true);
+
+  const touchBlock = css.slice(css.indexOf('@media (max-width: 700px), (pointer: coarse)'));
+  assert.ok(touchBlock.length > 0, 'في قاعدة مخصوصة للشاشات اللمس');
+  assert.match(touchBlock, /font-size: 16px !important/, 'iOS بيعمل زوم لو خط الخانة أصغر من 16px');
+  assert.match(touchBlock, /input:not\(\[type="hidden"\]\)/, 'كل الخانات داخلة');
+  assert.match(touchBlock, /select,/, 'والقوايم كمان');
+  assert.match(touchBlock, /textarea/, 'والملاحظات');
+  assert.equal(touchBlock.includes('#quickAmount'), true, 'خانة المبلغ الكبيرة مستثناة لأن خطها 32px أصلاً');
+  assert.match(css, /html \{ touch-action: manipulation; \}/, 'الضغط المزدوج ما يعملش زوم، والإصبعين بيفضل شغال');
+  assert.match(css, /body \{ touch-action: manipulation;/, 'ونفس الحاجة على الصفحة');
+});
