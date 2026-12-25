@@ -24,7 +24,7 @@ test('every request the app makes carries the stored key', () => {
 });
 
 test('a device without a key asks for it once and stays locked until it is accepted', () => {
-  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    openKeyGate\(\);\n    return;/, 'init stops before any sync attempt');
+  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    void refreshFaceIdSupport\(\);\n    openKeyGate\(\);\n    return;\n  \}/, 'init stops before any sync attempt');
   assert.match(app, /async function probeAccessKey\(candidate\)/, 'the key is tested before it is saved');
   assert.match(app, /appendAction\(url, 'ping', \{ callback: '__floosi_cb__', key: candidate/, 'the probe uses the typed key, not the stored one');
   assert.match(app, /rememberAccessKey\(value\);/, 'only a key the server accepted is saved');

@@ -962,6 +962,12 @@ body {
 .key-gate.is-refused .key-gate-note { color: var(--amber); }
 .key-gate-foot { margin: 0; padding: 0 8px; color: var(--muted); font-size: 10px; line-height: 1.8; text-align: center; }
 body.is-key-locked { overflow: hidden; }
+/* أول رسم قبل شاشة القفل: المحتوى مستخبي بمكانه (مش متشال) عشان القياسات تفضل صح
+   والتطبيق يبقى جاهز ورا القفل. السكريبت في index.html بيحط الكلاس ده قبل الرسم. */
+html.is-face-locked body { background: #0b110e; }
+html.is-face-locked .app-shell,
+html.is-face-locked .mobile-quick-fab,
+html.is-face-locked .pull-refresh { visibility: hidden; }
 @media (max-width: 380px) {
   .key-gate-card { padding: 18px 15px 16px; }
   .key-gate-intro h1 { font-size: 22px; }

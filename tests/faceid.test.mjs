@@ -53,8 +53,9 @@ test('an answer that did not come from this device is not accepted', () => {
 });
 
 test('a device with Face ID opens on the lock, and the key screen is still the way back in', () => {
-  assert.match(app, /if \(hasFaceId\(\)\) \{\n    const opened = await waitForFaceId\(\);\n    if \(!opened\) return;\n  \}/, 'the lock comes before any sync work');
-  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    openKeyGate\(\);\n    return;\n  \}/, 'a device with no key still gets the key screen first');
+  assert.match(app, /const faceLock = needsFaceLock \? waitForFaceId\(\) : null;/, 'the lock is opened before the app is built');
+  assert.match(app, /if \(faceLock\) \{\n    const opened = await faceLock;\n    if \(!opened\) return;\n  \}/, 'and nothing syncs until it is answered');
+  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    void refreshFaceIdSupport\(\);\n    openKeyGate\(\);\n    return;\n  \}/, 'a device with no key still gets the key screen first');
   assert.match(app, /faceLockKeyBtn\.addEventListener\('click', \(\) => \{\n    settleFaceLock\(false\);\n    openKeyGate\(/, 'the fallback opens the key gate');
   assert.match(app, /if \(result\.reason === 'missing'\) \{\n      settleFaceLock\(false\);\n      openKeyGate\(/, 'a credential that no longer exists falls back instead of locking him out');
   assert.match(app, /const result = await unlockWithFaceId\(\);/, 'the lock asks the biometric module');
@@ -76,9 +77,32 @@ test('the whole lock screen is the trigger, not only the button', () => {
   assert.equal(html.includes('id="faceLockHint"'), true, 'the screen says that a tap anywhere starts it');
   assert.match(html, /id="faceLockBtn"[^>]*aria-describedby="faceLockHint"/, 'the button points at that line');
   assert.match(css, /\.face-lock-hint \{/, 'the line has its own quiet style');
-  assert.match(app, /const faceLock = byId\('faceLock'\);\n  if \(faceLock\) faceLock\.addEventListener\('click', event => \{/, 'a tap anywhere on the lock is wired');
+  assert.match(app, /lock\.addEventListener\('click', event => \{/, 'a tap anywhere on the lock is wired');
   assert.match(app, /if \(target && target\.closest\('#faceLockBtn, #faceLockKeyBtn'\)\) return;/, 'the two buttons keep their own handlers, so one tap is one attempt');
-  assert.match(app, /void attemptFaceId\(\);\n  \}\);/, 'and any other tap starts Face ID straight away');
+  assert.match(app, /startFaceIdFromTap\(\);\n  \}\);/, 'and any other tap starts Face ID straight away');
+});
+
+test('the unlock is as fast as the phone allows', () => {
+  assert.match(app, /lock\.addEventListener\('pointerdown', event => \{/, 'the request starts when the finger lands, not when it lifts');
+  assert.match(app, /if \(typeof window\.PointerEvent === 'function'\)/, 'the click path stays for keyboards and old browsers');
+  assert.match(app, /if \(faceLockPending\) return false;/, 'one tap is one attempt, even though it fires two events');
+  assert.match(app, /function refusedWithoutAsking\(reason, startedAt\) \{/, 'a request the browser refused before opening anything is not his failed try');
+  assert.match(app, /const needsFaceLock = hasAccessKey\(\) && hasFaceId\(\);\n  initFaceLock\(\);\n  const faceLock = needsFaceLock \? waitForFaceId\(\) : null;/, 'the lock opens first, before the app is built');
+  const initBody = app.slice(app.indexOf('async function init()'));
+  assert.equal(initBody.indexOf('const faceLock = needsFaceLock') < initBody.indexOf('renderAll();'), true, 'the lock is up before the first render');
+  assert.match(app, /\/\/ حالة البصمة في الإعدادات بعد القفل، عشان سؤال المتصفح عن البصمة مايزاحمش طلب الفتح نفسه\./, 'the availability question waits until the unlock is done');
+  assert.match(app, /perfMark\('flossi-lock-shown'\)/, 'the moment the lock is on screen is recorded');
+  assert.match(app, /perfMark\('flossi-app-rendered'\)/, 'and so is the moment the app is ready behind it');
+});
+
+test('nothing flashes before the lock, and the app code is fetched in parallel', () => {
+  assert.match(html, /localStorage\.getItem\('floosi_faceid_v1'\) && localStorage\.getItem\('floosi_access_key_v1'\)/, 'the page decides before the first paint');
+  assert.match(html, /var root = document\.documentElement;\n        root\.classList\.add\('is-face-locked'\)/, 'and covers the app at once');
+  assert.match(html, /__flossiUncover = setTimeout/, 'with a safety net if the app script never runs');
+  assert.match(css, /html\.is-face-locked \.app-shell,\nhtml\.is-face-locked \.mobile-quick-fab,\nhtml\.is-face-locked \.pull-refresh \{ visibility: hidden; \}/, 'the content keeps its place but is not seen');
+  assert.match(app, /function releaseFaceLockCover\(\) \{/, 'the cover is lifted when the lock is up');
+  assert.match(html, /<link rel="modulepreload" href="src\/app\.js\?v=/, 'the app module is fetched as the page parses');
+  assert.match(html, /<link rel="modulepreload" href="src\/faceid\.js\?v=/, 'and so are its modules');
 });
 
 test('the first attempt is made on open, quietly, and never counts against him', () => {

@@ -32,10 +32,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224zi';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zi';
-import { mountExtendedFeatures } from './extended.js?v=20261224zi';
-import { mountDatePickers } from './datepicker.js?v=20261224zi';
+} from './finance.js?v=20261224zj';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zj';
+import { mountExtendedFeatures } from './extended.js?v=20261224zj';
+import { mountDatePickers } from './datepicker.js?v=20261224zj';
 import {
   enrollFaceId,
   faceIdSupported,
@@ -43,7 +43,7 @@ import {
   hasFaceId,
   platformAuthenticatorAvailable,
   unlockWithFaceId,
-} from './faceid.js?v=20261224zi';
+} from './faceid.js?v=20261224zj';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -1085,6 +1085,10 @@ function handleUnauthorized() {
 let faceIdSupport = null;
 let faceLockAttempt = 0;
 let faceLockResolve = null;
+/* فيه طلب بصمة شغال دلوقتي؟ طلب واحد بس في المرة. */
+let faceLockPending = false;
+/* طلب اترفض أسرع من كده يعني المتصفح مافتحش شاشة بصمة أصلاً. */
+const FACE_LOCK_INSTANT_MS = 250;
 /* البصمة اللي مابتفهمش: عدّاد المحاولات اللي هو عملها بنفسه، مش المحاولة اللي بتحصل لوحدها. */
 let faceLockFailures = 0;
 const FACE_LOCK_TRIES = 2;
@@ -1095,14 +1099,28 @@ function setFaceLockHint(message) {
   if (hint) hint.textContent = message || '';
 }
 
+/* المحتوى مستخبي من أول رسم بسكريبت صغير في index.html، عشان التطبيق مايبانش لحظة
+   قبل القفل. بنشيل الاستخباء ده أول ما القفل يظهر، وبنلغي شبكة الأمان بتاعة السكريبت. */
+function releaseFaceLockCover() {
+  try { clearTimeout(window.__flossiUncover); } catch { /* مش مهم */ }
+  window.__flossiUncover = null;
+  document.documentElement.classList.remove('is-face-locked');
+}
+
+function perfMark(name) {
+  try { performance.mark(name); } catch { /* مش مهم */ }
+}
+
 function openFaceLock() {
   const lock = byId('faceLock');
   if (!lock) return;
   faceLockFailures = 0;
   lock.hidden = false;
+  releaseFaceLockCover();
   document.body.classList.add('is-key-locked');
   setFaceLockStatus('');
   setFaceLockHint(FACE_LOCK_HINT);
+  perfMark('flossi-lock-shown');
 }
 
 function closeFaceLock() {
@@ -1135,13 +1153,65 @@ function waitForFaceId() {
 function settleFaceLock(opened) {
   const resolve = faceLockResolve;
   faceLockResolve = null;
+  faceLockPending = false;
   closeFaceLock();
+  releaseFaceLockCover();
   if (resolve) resolve(opened);
 }
 
+/* اللمسة على القفل: على الموبايل اللمسة بتبدأ عند نزول الصباع مش عند رفعه،
+   فالطلب بيتبعت من نفس اللحظة بدل ما يستنى الكليك. الكليك بيفضل للكيبورد
+   وللمتصفحات اللي ملهاش pointer events، ولو الطلب اللي من نزول الصباع
+   اترفض فوراً (المتصفح مافتحش شاشة بصمة) الكليك بيحاول تاني بنفس اللمسة. */
+function startFaceIdFromTap() {
+  void attemptFaceId();
+}
+
+/* المتصفح رفض الطلب قبل ما يفتح أي شاشة: مش محاولة من محاولاته، ومش خطأ يستاهل رسالة. */
+function refusedWithoutAsking(reason, startedAt) {
+  const instant = performance.now() - startedAt < FACE_LOCK_INSTANT_MS;
+  return instant && (reason === 'NotAllowedError' || reason === 'SecurityError' || reason === 'NotSupportedError');
+}
+
+function initFaceLock() {
+  const lock = byId('faceLock');
+  if (!lock) return;
+  // نزول الصباع بيبدأ الطلب فوراً. لو المحتوى أطول من الشاشة (موبايل صغير)
+  // السحب لازم يفضل سحب، فبنرجع للكليك في الحالة دي.
+  if (typeof window.PointerEvent === 'function') {
+    lock.addEventListener('pointerdown', event => {
+      if (event.isPrimary === false) return;
+      if (lock.scrollHeight > lock.clientHeight + 4) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && target.closest('#faceLockKeyBtn')) return;
+      startFaceIdFromTap();
+    }, { passive: true });
+  }
+  const faceLockBtn = byId('faceLockBtn');
+  if (faceLockBtn) faceLockBtn.addEventListener('click', () => {
+    startFaceIdFromTap();
+  });
+  // الشاشة كلها زرار: أي دوسة برّه الزرارين بتبدأ البصمة على طول. الزرارين ليهم
+  // معالجهم، فمفيش محاولتين من دوسة واحدة.
+  lock.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest('#faceLockBtn, #faceLockKeyBtn')) return;
+    startFaceIdFromTap();
+  });
+  const faceLockKeyBtn = byId('faceLockKeyBtn');
+  if (faceLockKeyBtn) faceLockKeyBtn.addEventListener('click', () => {
+    settleFaceLock(false);
+    openKeyGate('اكتب مفتاح الوصول عشان تفتح. تقدر تفعّل Face ID تاني من الإعدادات بعد كده.', { mode: 'fallback' });
+  });
+}
+
 async function attemptFaceId({ auto = false } = {}) {
-  // أي محاولة جديدة بتلغي اللي قبلها، فالزرار والدوسة في أي حتة مابيتعاركوش.
+  // طلب واحد بس في المرة: اللمسة الواحدة بتعمل حدثين (نزول الصباع + كليك)،
+  // ومش عايزين طلبين يتزاحموا على نفس شاشة البصمة.
+  if (faceLockPending) return false;
   const attempt = ++faceLockAttempt;
+  const startedAt = performance.now();
+  faceLockPending = true;
   if (!auto) setFaceLockStatus('بنسأل Face ID…', 'checking');
   try {
     const result = await unlockWithFaceId();
@@ -1156,10 +1226,16 @@ async function attemptFaceId({ auto = false } = {}) {
       openKeyGate('البصمة اللي على الجهاز مابقتش موجودة. اكتب مفتاح الوصول، وبعدها فعّل Face ID تاني من الإعدادات.', { mode: 'fallback' });
       return false;
     }
+    if (refusedWithoutAsking(result.reason, startedAt)) {
+      if (!auto) setFaceLockStatus('');
+      return false;
+    }
     return failFaceLock({ auto });
   } catch {
     if (attempt !== faceLockAttempt) return false;
     return failFaceLock({ auto });
+  } finally {
+    if (attempt === faceLockAttempt) faceLockPending = false;
   }
 }
 
@@ -1848,21 +1924,7 @@ function initEvents() {
   });
   // أول ما يبدأ يكتب تاني، رسالة الرفض القديمة تتشال.
   byId('keyGateInput').addEventListener('input', () => setKeyGateStatus(''));
-  const faceLockBtn = byId('faceLockBtn');
-  if (faceLockBtn) faceLockBtn.addEventListener('click', () => { void attemptFaceId(); });
-  // الشاشة كلها زرار: أي دوسة برّه الزرارين بتبدأ البصمة على طول، بنفس اللمسة
-  // اللي المتصفح مستنيها. الزرارين ليهم معالجهم، فمفيش محاولتين من دوسة واحدة.
-  const faceLock = byId('faceLock');
-  if (faceLock) faceLock.addEventListener('click', event => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (target && target.closest('#faceLockBtn, #faceLockKeyBtn')) return;
-    void attemptFaceId();
-  });
-  const faceLockKeyBtn = byId('faceLockKeyBtn');
-  if (faceLockKeyBtn) faceLockKeyBtn.addEventListener('click', () => {
-    settleFaceLock(false);
-    openKeyGate('اكتب مفتاح الوصول عشان تفتح. تقدر تفعّل Face ID تاني من الإعدادات بعد كده.', { mode: 'fallback' });
-  });
+  // مستمعات شاشة القفل بتتظبط في initFaceLock قبل أي حاجة، عشان أول لمسة تلاقيها جاهزة.
   const faceIdToggleBtn = byId('faceIdToggleBtn');
   if (faceIdToggleBtn) faceIdToggleBtn.addEventListener('click', () => { void toggleFaceId(); });
   const changeKeyBtn = byId('changeKeyBtn');
@@ -1995,6 +2057,12 @@ function initServiceWorker() {
 
 async function init() {
   initServiceWorker();
+  // القفل قبل أي حاجة: شاشة القفل بتظهر في أول لحظة، وFace ID بيتبعت من أول لمسة،
+  // والتطبيق بيتبني ورا القفل في نفس الوقت، فبيبقى جاهز ساعة ما الوش يعدّي.
+  const needsFaceLock = hasAccessKey() && hasFaceId();
+  initFaceLock();
+  const faceLock = needsFaceLock ? waitForFaceId() : null;
+  if (!faceLock) releaseFaceLockCover();
   initializeSyncQueue();
   injectIcons();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
@@ -2003,8 +2071,7 @@ async function init() {
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
-  // حالة قفل البصمة في الإعدادات بتظهر على طول، حتى لو الجهاز لسه على شاشة المفتاح.
-  void refreshFaceIdSupport();
+  perfMark('flossi-app-rendered');
   // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
   extended?.postDueRecurring();
   const normalizedLocal = normalizeCategoryIcons(state.categories);
@@ -2014,15 +2081,18 @@ async function init() {
   }
   // من غير مفتاح وصول المزامنة مش هتشتغل أصلاً: نطلب المفتاح مرة واحدة بدل ما كل طلب يفشل في صمت.
   if (!hasAccessKey()) {
+    void refreshFaceIdSupport();
     openKeyGate();
     return;
   }
   // الجهاز اللي عليه بصمة مسجّلة بيفتح على شاشة القفل الأول. لو اختار مفتاح الوصول،
   // resumeAfterKey هو اللي بيكمّل، فمش بنكمل هنا.
-  if (hasFaceId()) {
-    const opened = await waitForFaceId();
+  if (faceLock) {
+    const opened = await faceLock;
     if (!opened) return;
   }
+  // حالة البصمة في الإعدادات بعد القفل، عشان سؤال المتصفح عن البصمة مايزاحمش طلب الفتح نفسه.
+  void refreshFaceIdSupport();
   const pending = readOutbox();
   if (pending) {
     setConnection(navigator.onLine ? 'في انتظار إرسال تغييرات محفوظة' : 'بدون إنترنت — التغييرات محفوظة محلياً', navigator.onLine ? 'idle' : 'bad');
