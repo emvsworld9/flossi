@@ -185,6 +185,10 @@ export function getCategory(value, categories = []) {
   return list.find(item => labels.includes(looseName(item.name)));
 }
 
+export function defaultQuickAddCategory(categories = []) {
+  return getCategory('transport', categories)?.key || 'other';
+}
+
 export function getTransactionCategoryKey(transaction, fallback = 'transport') {
   const value = transaction?.catKey || transaction?.cat || transaction?.category;
   if (value && typeof value === 'object') return String(value.key || value.name || value.label || fallback);

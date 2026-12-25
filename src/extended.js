@@ -3,6 +3,7 @@ import {
   calculateWealth,
   categoryMonthSpent,
   categoryPickerChoices,
+  defaultQuickAddCategory,
   currentMonthKey,
   daysInMonth,
   describeCategoryCap,
@@ -15,7 +16,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225a';
+} from './finance.js?v=20261225b';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -218,7 +219,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       $('quickFromWallet').value = defaultWalletKey;
       if ($('quickToWallet').value === defaultWalletKey) $('quickToWallet').value = '';
     }
-    $('quickCategory').value = preset.category || 'other';
+    $('quickCategory').value = preset.category || defaultQuickAddCategory(state().categories);
     setQuickType(preset.type || 'expense');
     refreshQuickCap();
     // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
