@@ -677,6 +677,47 @@ export function planGoalWalletMove({ previous = null, saved = 0, wallet = '', wa
   return { moves, linkedSaved: Math.max(0, Math.min(nextSaved, prevLinked + delta)), error: null };
 }
 
+/** الجزء اللي اتخصم فعلاً من محفظة عشان استثمار — بالجنيه، مش بعملة الاستثمار. */
+export function investmentLinkedCost(investment) {
+  return Math.max(0, Number(investment?.linkedCost) || 0);
+}
+
+/**
+ * خطة تحريك فلوس الاستثمار من غير ما تلمس أي حالة:
+ * المبلغ اللي اتدفع (التكلفة) بيتخصم من المحفظة اللي اختارها وقت التسجيل،
+ * وزيادة التكلفة بعد كده بتخصم الفرق بس، وتقليلها بيرجّع الفرق،
+ * وتغيير المحفظة بيرجّع اللي اتخصم للقديمة ويخصم التكلفة كلها من الجديدة.
+ * الحركات بالجنيه: سالب = خصم من المحفظة، موجب = رجوع للمحفظة.
+ */
+export function planInvestmentWalletMove({ previous = null, costEGP = 0, wallet = '', wallets = [], rates = {} } = {}) {
+  const prevWallet = String(previous?.wallet || '');
+  const prevLinked = investmentLinkedCost(previous);
+  const nextCost = Math.max(0, Number(costEGP) || 0);
+  const nextWallet = String(wallet || '');
+  const moves = [];
+  if (!nextWallet) {
+    if (prevWallet && prevLinked > 0) moves.push({ wallet: prevWallet, amountEGP: prevLinked });
+    return { moves, linkedCost: 0, error: null };
+  }
+  const target = (Array.isArray(wallets) ? wallets : []).find(item => String(item?.key) === nextWallet);
+  if (!target) return { moves: [], linkedCost: prevLinked, error: 'wallet-missing' };
+  const available = toEGP(target.balance, target.currency, rates);
+  if (prevWallet && prevWallet !== nextWallet) {
+    if (nextCost > available + 0.005) return { moves: [], linkedCost: prevLinked, error: 'insufficient' };
+    if (prevLinked > 0) moves.push({ wallet: prevWallet, amountEGP: prevLinked });
+    if (nextCost > 0) moves.push({ wallet: nextWallet, amountEGP: -nextCost });
+    return { moves, linkedCost: nextCost, error: null };
+  }
+  const delta = nextCost - prevLinked;
+  if (delta > 0) {
+    if (delta > available + 0.005) return { moves: [], linkedCost: prevLinked, error: 'insufficient' };
+    moves.push({ wallet: nextWallet, amountEGP: -delta });
+  } else if (delta < 0) {
+    moves.push({ wallet: nextWallet, amountEGP: -delta });
+  }
+  return { moves, linkedCost: Math.max(0, Math.min(nextCost, prevLinked + delta)), error: null };
+}
+
 function dateKeyUTC(date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }

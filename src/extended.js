@@ -13,10 +13,12 @@ import {
   getCoreBudgetMap,
   getMonthWeekSlots,
   getTransactionCategoryKey,
+  investmentLinkedCost,
+  planInvestmentWalletMove,
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225g';
+} from './finance.js?v=20261225h';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -433,8 +435,43 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const itemCost = Number(item.cost ?? item.originalAmount ?? item.value) || 0;
       const gain = (Number(item.value) || 0) - itemCost;
       const gainPct = item.returnPct ?? (itemCost ? gain / itemCost * 100 : 0);
-      return `<article class="investment-card-new"><div class="investment-card-top"><span class="investment-icon">${escapeHTML(item.type === 'gold' ? '🥇' : item.type === 'crypto' ? '₿' : item.type === 'real' ? '🏠' : '📈')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-investment" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-investment" data-index="${index}" aria-label="حذف">×</button></span></div><small>${escapeHTML(typeLabels[item.type] || item.type || 'استثمار')}</small><h3>${escapeHTML(item.name || 'استثمار')}</h3><strong class="investment-value">${escapeHTML(nativeMoney(item.value, item.currency || 'EGP'))}</strong><div class="investment-foot"><span>الأصل ${escapeHTML(nativeMoney(itemCost, item.currency || 'EGP'))}</span><strong class="${gain >= 0 ? 'is-good' : 'is-danger'}">${escapeHTML(money(toEGP(gain, item.currency, state().rates), { sign: true }))} · ${escapeHTML(`${Number(gainPct).toFixed(1)}%`)}</strong></div></article>`;
+      const wallet = item.wallet ? walletFor(item.wallet) : null;
+      const linked = investmentLinkedCost(item);
+      const walletNote = wallet
+        ? `<p class="investment-wallet-note">المبلغ طلع من «${escapeHTML(wallet.name || 'محفظتك')}»${linked > 0 ? ` · ${escapeHTML(money(linked))} مخصومة من رصيدها` : ''}</p>`
+        : '';
+      return `<article class="investment-card-new"><div class="investment-card-top"><span class="investment-icon">${escapeHTML(item.type === 'gold' ? '🥇' : item.type === 'crypto' ? '₿' : item.type === 'real' ? '🏠' : '📈')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-investment" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-investment" data-index="${index}" aria-label="حذف">×</button></span></div><small>${escapeHTML(typeLabels[item.type] || item.type || 'استثمار')}</small><h3>${escapeHTML(item.name || 'استثمار')}</h3><strong class="investment-value">${escapeHTML(nativeMoney(item.value, item.currency || 'EGP'))}</strong><div class="investment-foot"><span>الأصل ${escapeHTML(nativeMoney(itemCost, item.currency || 'EGP'))}</span><strong class="${gain >= 0 ? 'is-good' : 'is-danger'}">${escapeHTML(money(toEGP(gain, item.currency, state().rates), { sign: true }))} · ${escapeHTML(`${Number(gainPct).toFixed(1)}%`)}</strong></div>${walletNote}</article>`;
     }).join('');
+  }
+
+  /** اختيار المحفظة اللي المبلغ طلع منها: بالرصيد، عشان يعرف قبل ما يتخصم. */
+  function investmentWalletOptions(selected = '') {
+    const options = ['<option value="">بدون محفظة (مفيش خصم من رصيد)</option>'];
+    for (const wallet of list(state().wallets)) {
+      const balance = nativeMoney(wallet.balance, wallet.currency || 'EGP');
+      options.push(`<option value="${escapeHTML(wallet.key)}"${String(wallet.key) === String(selected) ? ' selected' : ''}>${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(balance)}</option>`);
+    }
+    return options.join('');
+  }
+
+  /** تحريك رصيد محفظة بالمبلغ بالجنيه: موجب = رجوع للمحفظة، سالب = خصم منها. */
+  function moveWalletMoney(key, amountEGP) {
+    const wallet = walletFor(key);
+    if (!wallet || !amountEGP) return;
+    wallet.balance = round2(Number(wallet.balance || 0) + converted(amountEGP, 'EGP', wallet.currency || 'EGP'));
+  }
+
+  /**
+   * بتنفّذ حركة فلوس الاستثمار على المحافظ. بترجّع linkedCost الجديد، أو null لو المحفظة مش مكفية.
+   * المبلغ اللي بيتخصم هو التكلفة (اللي دفعه) بالجنيه — مش القيمة الحالية.
+   */
+  function applyInvestmentWalletMove(previous, next) {
+    const costEGP = toEGP(next.cost, next.currency || 'EGP', state().rates);
+    const plan = planInvestmentWalletMove({ previous, costEGP, wallet: next.wallet, wallets: state().wallets, rates: state().rates });
+    if (plan.error === 'insufficient') { toast('رصيد المحفظة مش كافي للمبلغ ده.', 'error'); return null; }
+    if (plan.error === 'wallet-missing') { toast('المحفظة اللي اختارتها مش موجودة.', 'error'); return null; }
+    plan.moves.forEach(move => moveWalletMoney(move.wallet, move.amountEGP));
+    return plan.linkedCost;
   }
 
   function openInvestment(index = null) {
@@ -444,7 +481,14 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('investmentName').value = old?.name || ''; $('investmentType').value = old?.type || 'stocks'; $('investmentCurrency').value = old?.currency || 'EGP';
     $('investmentValue').value = old?.value ?? ''; $('investmentCost').value = old?.cost ?? old?.originalAmount ?? '';
     $('investmentShares').value = old?.shares ?? ''; $('investmentPrice').value = old?.pricePerShare ?? '';
-    $('investmentNote').value = old?.note || ''; show('investmentDialog');
+    $('investmentNote').value = old?.note || '';
+    $('investmentWallet').innerHTML = investmentWalletOptions(old?.wallet || '');
+    $('investmentWallet').value = old?.wallet || '';
+    const linked = investmentLinkedCost(old);
+    $('investmentWalletHint').textContent = linked > 0
+      ? `مخصوم من محفظتك لحد دلوقتي ${money(linked)}. لو زوّدت التكلفة، الفرق بس هو اللي هيتخصم.`
+      : 'المبلغ اللي دفعته هيتخصم من المحفظة اللي تختارها، ومش هيتحسب في مصروف اليوم ولا الشهر.';
+    show('investmentDialog');
   }
 
   function saveInvestment(event) {
@@ -455,16 +499,30 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (!Number.isFinite(value) || value < 0 || !Number.isFinite(costValue) || costValue < 0) { toast('راجع القيمة الحالية والتكلفة.', 'error'); return; }
     const shares = Number($('investmentShares').value) || 0; const price = Number($('investmentPrice').value) || (shares > 0 ? value / shares : 0);
     const cost = costValue;
-    const investment = { ...(previous || {}), name: $('investmentName').value.trim(), type: $('investmentType').value, currency: $('investmentCurrency').value, value, cost, shares, pricePerShare: price, returnPct: cost ? (value - cost) / cost * 100 : 0, note: $('investmentNote').value.trim() };
+    const wallet = $('investmentWallet').value || '';
+    const investment = { ...(previous || {}), name: $('investmentName').value.trim(), type: $('investmentType').value, currency: $('investmentCurrency').value, value, cost, shares, pricePerShare: price, returnPct: cost ? (value - cost) / cost * 100 : 0, note: $('investmentNote').value.trim(), wallet };
     if (!investment.name) { toast('اكتب اسم الاستثمار.', 'error'); return; }
+    const linkedCost = applyInvestmentWalletMove(previous, investment);
+    if (linkedCost === null) return;
+    investment.linkedCost = linkedCost;
     if (previous) state().investments[index] = investment; else state().investments.unshift(investment);
-    close('investmentDialog'); commitChanges(previous ? 'تم تحديث الاستثمار.' : 'تم تسجيل الاستثمار.');
+    const moved = linkedCost - investmentLinkedCost(previous);
+    close('investmentDialog');
+    commitChanges(moved > 0
+      ? `تم تسجيل الاستثمار، وخصمنا ${money(moved)} من محفظتك.`
+      : moved < 0 ? `تم تحديث الاستثمار، ورجّعنا ${money(-moved)} لمحفظتك.`
+        : previous ? 'تم تحديث الاستثمار.' : 'تم تسجيل الاستثمار.');
   }
 
   function deleteInvestment(index) {
     const investment = state().investments[index]; if (!investment) return;
-    if (!confirm(`حذف الاستثمار «${investment.name || 'بدون اسم'}»؟`)) return;
-    state().investments.splice(index, 1); commitChanges('تم حذف الاستثمار.');
+    const linked = investmentLinkedCost(investment);
+    const wallet = linked > 0 ? walletFor(investment.wallet) : null;
+    const refundNote = wallet ? `\n${money(linked)} هيرجعوا لرصيد محفظة «${wallet.name || 'محفظتك'}».` : '';
+    if (!confirm(`حذف الاستثمار «${investment.name || 'بدون اسم'}»؟${refundNote}`)) return;
+    if (wallet) moveWalletMoney(investment.wallet, linked);
+    state().investments.splice(index, 1);
+    commitChanges(wallet ? 'تم حذف الاستثمار ورجّعنا المبلغ للمحفظة.' : 'تم حذف الاستثمار.');
   }
 
   function renderCategories() {

@@ -309,6 +309,7 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .goal-card .meter-track { height: 6px; }
 .goal-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--faint); font-size: 9px; }
 .goal-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
+.investment-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
 .wealth-card.wealth-saved { border-color: rgba(124,224,179,.26); }
 .wealth-card.wealth-saved > strong { color: var(--mint); }
 .wealth-cards.is-compact .wealth-card.wealth-saved { grid-column: 1 / -1; }
