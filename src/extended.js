@@ -18,7 +18,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225i';
+} from './finance.js?v=20261225j';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
