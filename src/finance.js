@@ -643,6 +643,55 @@ export function goalsSavedAssets(goals = []) {
 }
 
 /**
+ * سلة المشتريات اندمجت في أهداف الادخار: كل حاجة في السلة بتبقى هدف بنفس الاسم،
+ * والسعر المتوقع هو المبلغ المستهدف، والتاريخ هو الموعد، والملاحظة بتفضل معاها.
+ *
+ * الحاجة اللي اتشريت خلاص بتتحفظ كهدف مؤرشف: اسمها وسعرها وتاريخها موجودين،
+ * بس مش بتدخل في إجماليات الادخار ولا في التحليلات، ومفيش مبلغ بيظهر كأنه متدخر
+ * ومش متخصوم من أي محفظة (linkedSaved = 0).
+ *
+ * التشغيل آمن لو اتنفذ أكتر من مرة: الهدف بيمسك cartId بتاع عنصر السلة،
+ * فمفيش نسخة تانية بتتعمل لنفس العنصر.
+ */
+export function migrateCartToGoals({ goals = [], shoppingList = [] } = {}) {
+  const currentGoals = Array.isArray(goals) ? goals : [];
+  const items = Array.isArray(shoppingList) ? shoppingList : [];
+  if (!items.length) return { goals: currentGoals, shoppingList: items, migrated: 0 };
+  const seen = new Set(currentGoals.map(goal => String(goal?.cartId || '')).filter(Boolean));
+  const nextGoals = [...currentGoals];
+  let migrated = 0;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const cartId = String(item.id || '').trim();
+    if (cartId && seen.has(cartId)) continue;
+    const price = Math.max(0, Number(item.price) || 0);
+    const bought = Boolean(item.bought);
+    const goal = {
+      name: String(item.name || '').trim() || 'حاجة من السلة',
+      target: price,
+      saved: 0,
+      linkedSaved: 0,
+      deadline: String(item.date || ''),
+      note: String(item.note || ''),
+      item: '',
+      icon: '🛒',
+      fromCart: true,
+    };
+    if (cartId) goal.cartId = cartId;
+    if (bought) {
+      goal.bought = true;
+      goal.archived = true;
+      if (item.boughtAt) goal.boughtAt = String(item.boughtAt);
+      if (item.transactionId) goal.transactionId = String(item.transactionId);
+    }
+    nextGoals.push(goal);
+    if (cartId) seen.add(cartId);
+    migrated += 1;
+  }
+  return { goals: nextGoals, shoppingList: [], migrated };
+}
+
+/**
  * خطة تحريك فلوس الهدف من غير ما تلمس أي حالة:
  * زيادة المدخر بتتخصم من المحفظة اللي اختارها، وتقليله بيرجّع الفرق لنفس المحفظة،
  * وتغيير المحفظة بيرجّع القديم كله ويخصم الجديد كله.

@@ -1058,3 +1058,6 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
   textarea { font-size: 16px !important; }
 }
 
+/* الأهداف اللي جت من سلة المشتريات واتشريت خلاص: سجل باهت، مش هدف شغال. */
+.goal-card.is-archived { opacity: .72; }
+.goal-card.is-archived h3 { text-decoration: line-through; }

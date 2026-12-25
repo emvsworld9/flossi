@@ -54,7 +54,8 @@ export function goalAnalytics({ goals = [], transactions = [], today = '', month
     const saved = Math.max(0, Number(goal?.saved) || 0);
     const remaining = Math.max(0, target - saved);
     const deadline = dateKey(goal?.deadline || goal?.date);
-    const achieved = Boolean(goal?.achieved) || remaining <= 0;
+    // هدف من غير مبلغ مستهدف (حاجة من السلة لسه من غير سعر) مش بيتحسب «خلص».
+    const achieved = Boolean(goal?.achieved) || (target > 0 && remaining <= 0);
     const months = deadline ? monthsUntil(deadline, today) : null;
     const overdue = !achieved && isOverdue(deadline, today);
     const monthly = !achieved && months ? remaining / months : 0;

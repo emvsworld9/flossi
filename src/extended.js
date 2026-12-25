@@ -18,7 +18,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225l';
+} from './finance.js?v=20261226a';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -51,7 +51,6 @@ function previousMonthKey(monthKey) {
 }
 
 export function mountExtendedFeatures({ getState, commitChanges, notify, money, formatDate, formatMonth, preciseFormat }) {
-  let purchaseItemId = '';
   let summaryDetailsOpen = false;
   let recurringIdCommitScheduled = false;
 
@@ -214,7 +213,6 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('quickDesc').value = preset.desc || '';
     $('quickAmount').value = preset.amount ?? '';
     $('quickNote').value = '';
-    purchaseItemId = preset.shoppingId || '';
     const defaultWalletKey = preset.wallet || defaultCashWallet()?.key || '';
     $('quickWallet').value = defaultWalletKey;
     $('quickFromWallet').value = defaultWalletKey;
@@ -256,11 +254,6 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     applyWalletEffect(record);
     list(state().transactions).unshift(record);
-    if (purchaseItemId) {
-      const shopping = list(state().shoppingList).find(item => String(item.id) === String(purchaseItemId));
-      if (shopping) { shopping.bought = true; shopping.transactionId = record.id; shopping.boughtAt = record.date; }
-      purchaseItemId = '';
-    }
     const capAfterSave = type === 'expense' ? quickCapNotice(record.catKey, 0, { monthKey: String(record.date || '').slice(0, 7) }) : null;
     close('quickAddDialog');
     commitChanges(capAfterSave?.text || (type === 'transfer' ? 'تم التحويل بين المحافظ.' : 'اتحفظت الحركة السريعة على الجهاز.'));
@@ -633,44 +626,6 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     commitChanges('اتحفظت ميزانيات الأسابيع.');
   }
 
-  function renderShopping() {
-    const target = $('shoppingList'); if (!target) return;
-    const items = list(state().shoppingList);
-    const planned = items.filter(item => !item.bought).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
-    $('shoppingEstimate').textContent = `المخطط: ${money(planned)}`;
-    if (!items.length) { target.innerHTML = '<div class="empty-state">السلة فاضية. أضف احتياجاتك قبل ما تشتري.</div>'; return; }
-    target.innerHTML = items.map(item => `<article class="shopping-row${item.bought ? ' is-bought' : ''}"><span class="shopping-check">${item.bought ? '✓' : '◦'}</span><div class="shopping-copy"><strong>${escapeHTML(item.name || 'حاجة جديدة')}</strong><small>${item.date ? `مستهدف ${escapeHTML(formatDate(item.date))}` : 'بدون تاريخ'}${item.note ? ` · ${escapeHTML(item.note)}` : ''}</small></div><strong class="shopping-price">${item.price ? escapeHTML(money(item.price)) : 'بدون سعر'}</strong><span class="row-actions">${item.bought ? '<small class="subtle-tag">تم الشراء</small>' : `<button class="button button-mint button-small" type="button" data-action="purchase-shopping" data-id="${escapeHTML(item.id)}">اشتريت</button>`}<button class="tx-action" type="button" data-action="edit-shopping" data-id="${escapeHTML(item.id)}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-shopping" data-id="${escapeHTML(item.id)}" aria-label="حذف">×</button></span></article>`).join('');
-  }
-
-  function openShopping(item = null) {
-    $('shoppingForm').reset(); $('shoppingEditId').value = item?.id || ''; $('shoppingDialogTitle').textContent = item ? 'تعديل عنصر السلة' : 'إضافة للسلة';
-    $('shoppingName').value = item?.name || ''; $('shoppingPrice').value = item?.price ?? ''; $('shoppingDate').value = item?.date || ''; $('shoppingNote').value = item?.note || '';
-    show('shoppingDialog');
-  }
-
-  function saveShopping(event) {
-    event.preventDefault();
-    const id = $('shoppingEditId').value; const old = list(state().shoppingList).find(item => String(item.id) === id);
-    const price = $('shoppingPrice').value === '' ? 0 : Number($('shoppingPrice').value);
-    if (!Number.isFinite(price) || price < 0) { toast('اكتب سعراً صحيحاً أو اتركه فارغاً.', 'error'); return; }
-    const item = { ...(old || {}), id: old?.id || uid('shopping'), name: $('shoppingName').value.trim(), date: $('shoppingDate').value || '', price, note: $('shoppingNote').value.trim(), bought: old?.bought || false };
-    if (!item.name) { toast('اكتب اسم الحاجة.', 'error'); return; }
-    if (old) state().shoppingList[state().shoppingList.indexOf(old)] = item; else state().shoppingList.unshift(item);
-    close('shoppingDialog'); commitChanges(old ? 'تم تعديل عنصر السلة.' : 'اتضافت الحاجة للسلة.');
-  }
-
-  function purchaseShopping(id) {
-    const item = list(state().shoppingList).find(entry => String(entry.id) === String(id));
-    if (!item || item.bought) return;
-    openQuickAdd({ desc: item.name, amount: item.price || '', category: 'other', shoppingId: item.id });
-  }
-
-  function deleteShopping(id) {
-    if (!confirm('حذف الحاجة من سلة المشتريات؟')) return;
-    state().shoppingList = list(state().shoppingList).filter(item => String(item.id) !== String(id));
-    commitChanges('اتحذفت الحاجة من السلة.');
-  }
-
   function renderRecurring() {
     const target = $('recurringList'); if (!target) return;
     ensureRecurringIds();
@@ -853,7 +808,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function renderAll() {
-    renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderInvestments(); renderCategories(); renderWeekly(); renderShopping(); renderRecurring();
+    renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderInvestments(); renderCategories(); renderWeekly(); renderRecurring();
     if ($('quickAddDialog')?.open) { refreshQuickSelectors(); refreshQuickBalance(); }
     if ($('summaryDialog')?.open) renderSummary();
   }
@@ -880,10 +835,6 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'edit-category') openCategory(categoryList().find(item => item.key === key));
     else if (action === 'delete-category') deleteCategory(key);
     else if (action === 'toggle-category-essential') toggleCategory(key, button.checked);
-    else if (action === 'new-shopping') openShopping();
-    else if (action === 'edit-shopping') openShopping(list(state().shoppingList).find(item => String(item.id) === String(button.dataset.id)));
-    else if (action === 'purchase-shopping') purchaseShopping(button.dataset.id);
-    else if (action === 'delete-shopping') deleteShopping(button.dataset.id);
     else if (action === 'new-recurring') openRecurring();
     else if (action === 'edit-recurring') openRecurring(index);
     else if (action === 'delete-recurring') deleteRecurring(index);
@@ -922,7 +873,6 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('partialDebtForm').addEventListener('submit', payDebt);
     $('investmentForm').addEventListener('submit', saveInvestment);
     $('categoryForm').addEventListener('submit', saveCategory);
-    $('shoppingForm').addEventListener('submit', saveShopping);
     $('recurringForm').addEventListener('submit', saveRecurring);
     $('saveWeeklyBudgetsBtn').addEventListener('click', saveWeekly);
   }

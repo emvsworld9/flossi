@@ -34,13 +34,14 @@ import {
   isWithdrawal,
   withdrawalSummary,
   goalLinkedSaved,
+  migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261225l';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225l';
-import { mountExtendedFeatures } from './extended.js?v=20261225l';
-import { mountDatePickers } from './datepicker.js?v=20261225l';
-import { goalAnalytics } from './goal-analytics.js?v=20261225l';
+} from './finance.js?v=20261226a';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226a';
+import { mountExtendedFeatures } from './extended.js?v=20261226a';
+import { mountDatePickers } from './datepicker.js?v=20261226a';
+import { goalAnalytics } from './goal-analytics.js?v=20261226a';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -63,7 +64,6 @@ const PAGE_META = {
   goals: ['أهداف الادخار', 'كل خطوة بتقرّبك'],
   insights: ['تحليلاتي', 'صورة أوضح عن عاداتك'],
   categories: ['الفئات', 'صنّفها بطريقتك'],
-  shopping: ['سلة المشتريات', 'خطط قبل ما تشتري'],
   recurring: ['المصروفات المتكررة', 'الحاجات اللي بتتكرر'],
   settings: ['الإعدادات', 'بياناتك تحت سيطرتك'],
 };
@@ -98,6 +98,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const byId = id => document.getElementById(id);
 const numberFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 0 });
 const preciseFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
+// عدد عناصر سلة المشتريات اللي اتحوّلت لأهداف وقت فتح التطبيق، عشان نبلّغه مرة واحدة.
+let cartMergedOnLoad = 0;
 let state = loadState();
 let syncQueue = null;
 let remotePollTimer = null;
@@ -165,6 +167,11 @@ function loadState() {
     coreBudget: getCoreBudgetMap({ coreBudget: saved.coreBudget || {}, budget: saved.budget || [], categories: saved.categories || [] }),
   };
   if (!next.sheets.url) next.sheets.url = SHEETS_HARDCODED_URL;
+  // سلة المشتريات بقت جزء من أهداف الادخار: أي عنصر لسه في السلة بيتحوّل لهدف والسلة بتتفضى.
+  const cartMerge = migrateCartToGoals({ goals: next.goals, shoppingList: next.shoppingList });
+  next.goals = cartMerge.goals;
+  next.shoppingList = cartMerge.shoppingList;
+  cartMergedOnLoad = cartMerge.migrated;
   return next;
 }
 
@@ -286,6 +293,8 @@ function getCategoryIcon(value) {
 
 function getPageFromUrl() {
   const value = new URLSearchParams(location.search).get('page');
+  // السلة اتدمجت في أهداف الادخار، فاللينكات القديمة بتوصل للأهداف مش لصفحة فاضية.
+  if (value === 'shopping') return 'goals';
   return PAGE_META[value] ? value : 'dashboard';
 }
 
@@ -334,13 +343,15 @@ function setupMoreMenu() {
 }
 
 function showPage(page, { push = false } = {}) {
+  // السلة بقت جزء من أهداف الادخار: أي رابط أو اختصار قديم على ?page=shopping بيفتح الأهداف.
+  if (page === 'shopping') page = 'goals';
   if (!PAGE_META[page]) page = 'dashboard';
   activePage = page;
   document.querySelectorAll('.page-view').forEach(view => view.classList.toggle('is-active', view.dataset.view === page));
   document.querySelectorAll('.nav-link[data-page]').forEach(button => button.classList.toggle('is-active', button.dataset.page === page));
   setMoreMenuOpen(false);
   const moreToggle = byId('mobileMoreToggle');
-  if (moreToggle) moreToggle.classList.toggle('is-active', ['withdrawals', 'weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
+  if (moreToggle) moreToggle.classList.toggle('is-active', ['withdrawals', 'weekly', 'debts', 'investments', 'insights', 'categories', 'recurring', 'settings'].includes(page));
   byId('pageTitle').textContent = PAGE_META[page][0];
   byId('topbarEyebrow').textContent = PAGE_META[page][1];
   if (push) {
@@ -354,7 +365,7 @@ function showPage(page, { push = false } = {}) {
   if (page === 'goals') renderGoals();
   if (page === 'insights') renderAnalytics();
   if (page === 'settings') renderSettings();
-  if (['wallets', 'weekly', 'debts', 'investments', 'categories', 'shopping', 'recurring'].includes(page)) extended?.renderPage(page);
+  if (['wallets', 'weekly', 'debts', 'investments', 'categories', 'recurring'].includes(page)) extended?.renderPage(page);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -735,7 +746,7 @@ function renderBudgetSpending(month, spent, limits) {
 }
 
 function renderGoalPreview() {
-  const goals = (state.goals || []).filter(goal => !goal.achieved).slice(0, 3);
+  const goals = (state.goals || []).filter(goal => !goal.achieved && !goal.archived).slice(0, 3);
   const target = byId('dashboardGoals');
   if (!goals.length) {
     target.innerHTML = '<div class="category-empty">حدد هدف ادخار بسيط وابدأ تتابع تقدمك.</div>';
@@ -748,33 +759,52 @@ function renderGoalPreview() {
 }
 
 function renderGoals() {
-  const goals = state.goals || [];
-  const savedTotal = goals.reduce((sum, goal) => sum + (Number(goal.saved) || 0), 0);
-  const targetTotal = goals.reduce((sum, goal) => sum + (Number(goal.target) || 0), 0);
-  byId('goalActiveCount').textContent = String(goals.filter(goal => !goal.achieved).length);
+  const entries = (state.goals || []).map((goal, index) => ({ goal, index }));
+  // الحاجات اللي اتشريت من السلة بتتحفظ كأهداف مؤرشفة: سجلها موجود، بس مش بتدخل في الإجماليات.
+  const active = entries.filter(entry => !entry.goal.archived);
+  const archived = entries.filter(entry => entry.goal.archived);
+  const savedTotal = active.reduce((sum, entry) => sum + (Number(entry.goal.saved) || 0), 0);
+  const targetTotal = active.reduce((sum, entry) => sum + (Number(entry.goal.target) || 0), 0);
+  byId('goalActiveCount').textContent = String(active.filter(entry => !entry.goal.achieved).length);
   byId('goalSavedTotal').textContent = money(savedTotal);
   byId('goalTargetTotal').textContent = money(targetTotal);
   renderGoalAnalytics();
   const grid = byId('goalGrid');
-  if (!goals.length) {
+  if (!active.length && !archived.length) {
     grid.innerHTML = '<div class="panel empty-state" style="grid-column:1/-1">مفيش أهداف لسه. ابدأ بهدف صغير وواضح — حتى لو مبلغ بسيط.</div>';
     return;
   }
-  grid.innerHTML = goals.map((goal, index) => {
-    const target = Number(goal.target) || 0;
-    const saved = Number(goal.saved) || 0;
-    const ratio = target > 0 ? Math.min(100, saved / target * 100) : 0;
-    const remaining = Math.max(0, target - saved);
-    const date = goal.deadline || goal.date;
-    const wallet = goal.wallet ? walletFor(goal.wallet) : null;
-    const linked = goalLinkedSaved(goal);
-    const walletNote = wallet
-      ? `<p class="goal-wallet-note">بيتدخر من «${escapeHTML(wallet.name || 'محفظتك')}»${linked > 0 ? ` · ${escapeHTML(money(linked))} مخصومة من رصيدها` : ''}</p>`
-      : '';
-    const itemNote = goal.item ? `<p class="goal-wallet-note">البند في التحليلات: «${escapeHTML(goal.item)}»</p>` : '';
-    return `<article class="goal-card"><div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر'}</p></span></div><span class="goal-card-actions"><button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button><button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span></div><div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>${walletNote}${itemNote}</article>`;
-  }).join('');
+  grid.innerHTML = [...active, ...archived].map(goalCardMarkup).join('');
   injectIcons(grid);
+}
+
+/** كارت الهدف. نفس الشكل للحاجة اللي جت من سلة المشتريات، بس مع سطر «تم الشراء» لو اتشريت. */
+function goalCardMarkup({ goal, index }) {
+  const target = Number(goal.target) || 0;
+  const saved = Number(goal.saved) || 0;
+  const ratio = target > 0 ? Math.min(100, saved / target * 100) : 0;
+  const remaining = Math.max(0, target - saved);
+  const date = goal.deadline || goal.date;
+  const wallet = goal.wallet ? walletFor(goal.wallet) : null;
+  const linked = goalLinkedSaved(goal);
+  const walletNote = wallet
+    ? `<p class="goal-wallet-note">بيتدخر من «${escapeHTML(wallet.name || 'محفظتك')}»${linked > 0 ? ` · ${escapeHTML(money(linked))} مخصومة من رصيدها` : ''}</p>`
+    : '';
+  const itemNote = goal.item ? `<p class="goal-wallet-note">البند في التحليلات: «${escapeHTML(goal.item)}»</p>` : '';
+  const noteLine = goal.note ? `<p class="goal-wallet-note">${escapeHTML(goal.note)}</p>` : '';
+  const saveButton = goal.archived ? '' : `<button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button>`;
+  const actions = `<span class="goal-card-actions">${saveButton}<button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span>`;
+  const deadlineText = goal.archived
+    ? `اتشريت${date ? ` · ${escapeHTML(formatDate(date))}` : ''}`
+    : date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر';
+  const head = `<div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${deadlineText}</p></span></div>${actions}</div>`;
+  if (goal.archived) {
+    return `<article class="goal-card is-archived">${head}<div class="goal-card-foot"><span>${target > 0 ? `السعر ${escapeHTML(money(target))}` : 'من غير سعر'}</span><span class="subtle-tag">تم الشراء</span></div>${noteLine}</article>`;
+  }
+  const progress = target > 0
+    ? `<div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>`
+    : '<p class="goal-wallet-note">مفيش مبلغ مستهدف لسه — افتح الهدف وحدد المبلغ اللي محتاجه.</p>';
+  return `<article class="goal-card">${head}${progress}${walletNote}${itemNote}${noteLine}</article>`;
 }
 
 /** مصروفات الشهر بالجنيه ومعاها اسم الفئة، عشان التحليلات تقارن المدخر بالمصروف. */
@@ -840,7 +870,7 @@ function renderGoalAnalytics() {
   const itemsBox = byId('goalAnalyticsItems');
   if (!stats || !rowsBox || !itemsBox) return;
   const analysis = goalAnalytics({
-    goals: state.goals || [],
+    goals: (state.goals || []).filter(goal => !goal.archived),
     transactions: goalSpendingRows(),
     today: getCairoDate(),
     month: currentMonthKey(),
@@ -1348,6 +1378,9 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   next.profile = { ...clone(DEFAULT_STATE.profile), ...(data.profile || {}), monthlyExpensePlans: { ...next.monthlyPlans } };
   next.recurring = Array.isArray(data.recurring) ? data.recurring : clone(DEFAULT_STATE.recurring);
   next.shoppingList = Array.isArray(data.shoppingList) ? data.shoppingList : clone(DEFAULT_STATE.shoppingList);
+  const cartMerge = migrateCartToGoals({ goals: next.goals, shoppingList: next.shoppingList });
+  next.goals = cartMerge.goals;
+  next.shoppingList = cartMerge.shoppingList;
   next.coreBudget = getCoreBudgetMap({ coreBudget: data.coreBudget || {}, budget: next.budget, categories: next.categories });
   state = next;
   if (!saveLocalState()) {
@@ -1360,8 +1393,9 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
     syncQueue?.clearPending();
   }
   renderAll();
+  if (cartMerge.migrated) toast(`نقلنا ${cartMerge.migrated} من سلة المشتريات لأهداف الادخار.`);
   if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
-  if (normalizedCategories.changed || sheetStillListsDeleted) queueSync();
+  if (normalizedCategories.changed || sheetStillListsDeleted || cartMerge.migrated) queueSync();
   return true;
 }
 
@@ -1693,6 +1727,7 @@ function openGoalDialog(index = null) {
   byId('goalTargetInput').value = goal?.target ?? '';
   byId('goalSavedInput').value = goal?.saved ?? 0;
   byId('goalDateInput').value = goal?.deadline || goal?.date || '';
+  byId('goalNoteInput').value = goal?.note || '';
   byId('goalItemInput').value = goal?.item || '';
   byId('goalItemOptions').innerHTML = goalItemSuggestions()
     .map(value => `<option value="${escapeHTML(value)}"></option>`).join('');
@@ -1730,7 +1765,8 @@ function saveGoal(event) {
   const previous = index >= 0 ? state.goals[index] : null;
   const wallet = byId('goalWalletInput').value || '';
   const item = byId('goalItemInput').value.trim();
-  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target, wallet, item };
+  const note = byId('goalNoteInput').value.trim();
+  const goal = { ...(previous || {}), name, target, saved, deadline: byId('goalDateInput').value, achieved: saved >= target, wallet, item, note };
   const linkedSaved = applyGoalWalletMove(previous, goal);
   if (linkedSaved === null) return;
   goal.linkedSaved = linkedSaved;
@@ -2081,6 +2117,7 @@ async function init() {
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
+  if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
   // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
   extended?.postDueRecurring();
   const normalizedLocal = normalizeCategoryIcons(state.categories);
