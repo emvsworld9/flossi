@@ -13,13 +13,13 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261225c">
+  <link rel="stylesheet" href="styles.css?v=20261225d">
   <!-- تحميل موديولات التطبيق بالتوازي مع الصفحة بدل ما تستنى بعضها بالدور. -->
-  <link rel="modulepreload" href="src/app.js?v=20261225c">
-  <link rel="modulepreload" href="src/finance.js?v=20261225c">
-  <link rel="modulepreload" href="src/extended.js?v=20261225c">
-  <link rel="modulepreload" href="src/datepicker.js?v=20261225c">
-  <link rel="modulepreload" href="src/sync-queue.js?v=20261225c">
+  <link rel="modulepreload" href="src/app.js?v=20261225d">
+  <link rel="modulepreload" href="src/finance.js?v=20261225d">
+  <link rel="modulepreload" href="src/extended.js?v=20261225d">
+  <link rel="modulepreload" href="src/datepicker.js?v=20261225d">
+  <link rel="modulepreload" href="src/sync-queue.js?v=20261225d">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -38,6 +38,7 @@
         <button class="nav-link mobile-primary" type="button" data-page="transactions"><span class="nav-icon" data-icon="transactions"></span><span>المعاملات</span></button>
         <button class="nav-link mobile-primary" type="button" data-page="wallets"><span class="nav-icon" data-icon="wallet"></span><span>المحافظ</span></button>
         <button class="nav-link mobile-primary" type="button" data-page="budget"><span class="nav-icon" data-icon="budget"></span><span>الميزانية</span></button>
+        <button class="nav-link mobile-secondary" type="button" data-page="withdrawals"><span class="nav-icon" data-icon="expense"></span><span>السحوبات</span></button>
         <button class="nav-link mobile-secondary" type="button" data-page="weekly"><span class="nav-icon" data-icon="calendar"></span><span>ميزانية الأسابيع</span></button>
         <button class="nav-link mobile-secondary" type="button" data-page="debts"><span class="nav-icon" data-icon="expense"></span><span>الديون</span></button>
         <button class="nav-link mobile-secondary" type="button" data-page="investments"><span class="nav-icon" data-icon="insights"></span><span>الاستثمارات</span></button>
@@ -159,10 +160,20 @@
         <section class="page-view" id="page-transactions" data-view="transactions">
           <div class="page-intro"><div><p class="eyebrow">سجل واضح، قرار أسهل</p><h2>المعاملات</h2><p class="muted">كل دخل ومصروف في مكان واحد — وسجّل الحركة أول ما تحصل.</p></div><button class="button button-primary" type="button" data-action="new-transaction"><span data-icon="plus"></span> أضف حركة</button></div>
           <article class="panel">
-            <div class="filters-row"><label class="search-field"><span data-icon="search"></span><input id="transactionSearch" type="search" placeholder="ابحث بالوصف أو الفئة" autocomplete="off"></label><label class="select-field"><span class="visually-hidden">الشهر</span><select id="transactionMonth"></select></label><label class="select-field"><span class="visually-hidden">نوع الحركة</span><select id="transactionType"><option value="all">كل الحركات</option><option value="expense">مصروفات</option><option value="income">دخل</option><option value="transfer">تحويلات</option></select></label></div>
+            <div class="filters-row"><label class="search-field"><span data-icon="search"></span><input id="transactionSearch" type="search" placeholder="ابحث بالوصف أو الفئة" autocomplete="off"></label><label class="select-field"><span class="visually-hidden">الشهر</span><select id="transactionMonth"></select></label><label class="select-field"><span class="visually-hidden">نوع الحركة</span><select id="transactionType"><option value="all">كل الحركات</option><option value="expense">مصروفات</option><option value="income">دخل</option><option value="transfer">تحويلات</option><option value="withdrawal">سحوبات</option></select></label></div>
             <div class="list-summary"><span id="transactionCount">—</span><button class="text-link" type="button" id="clearFiltersBtn">إعادة ضبط الفلاتر</button></div>
             <div class="transaction-list" id="transactionList"></div>
           </article>
+        </section>
+
+        <section class="page-view" id="page-withdrawals" data-view="withdrawals">
+          <div class="page-intro"><div><p class="eyebrow">خرج من محفظتك، ومش من مصاريفك</p><h2>السحوبات</h2><p class="muted">سجّل هنا أي مبلغ سحبته على حاجة مش بتشتريها كل شهر: لبس، مكملات، حاجة مرة واحدة. المبلغ بيقل من رصيد المحفظة اللي تختارها، ومش بيتحسب في مصروف الشهر ولا مصروف النهارده ولا سقف أي فئة ولا ميزانية الأسبوع.</p></div><button class="button button-primary" type="button" data-action="new-withdrawal"><span data-icon="plus"></span> سحب جديد</button></div>
+          <div class="summary-strip" id="withdrawalSummary"></div>
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">كل مبلغ خرج برة الميزانية</p><h3>سجل السحوبات</h3></div><span class="subtle-tag" id="withdrawalMonthLabel">—</span></div>
+            <div class="transaction-list" id="withdrawalList"></div>
+          </article>
+          <article class="panel withdrawal-rules"><div class="panel-heading"><div><p class="eyebrow">ليه نوع لوحده</p><h3>السحب مش مصروف شهري</h3></div></div><ul class="rollover-rules withdrawal-rules-list"><li><strong>بيقل من المحفظة:</strong> الرصيد بيقل بنفس المبلغ، زي أي فلوس خرجت من إيدك.</li><li><strong>برة المصاريف:</strong> مش داخل في مصروف الشهر، ولا مصروف النهارده، ولا التحليلات، ولا ميزانية الأسبوع.</li><li><strong>من غير سقف:</strong> مش بياخد من سقف أي فئة ومش بيقربك من تجاوزها، لأن الفئة هنا نوع السحب بس (لبس، مكملات...).</li><li><strong>الرقم فوق:</strong> إجمالي سحوباتك في الشهر وفي كل الوقت، عشان تعرف فلوسك راحت فين من غير ما تختلط بمصاريفك الشهرية.</li></ul></article>
         </section>
 
         <section class="page-view" id="page-wallets" data-view="wallets">
@@ -259,7 +270,7 @@
     <form id="transactionForm" method="dialog">
       <div class="modal-heading"><div><p class="eyebrow">سجّلها أول ما تحصل</p><h2 id="transactionDialogTitle">إضافة حركة</h2></div><button class="mini-icon-btn" type="button" data-close="transactionDialog" aria-label="إغلاق">×</button></div>
       <input type="hidden" id="transactionEditId">
-      <div class="form-grid"><label class="form-label">نوع الحركة<select id="txType"><option value="expense">مصروف</option><option value="income">دخل</option><option value="transfer">تحويل بين محافظ</option></select></label><label class="form-label">المبلغ<input id="txAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label></div>
+      <div class="form-grid"><label class="form-label">نوع الحركة<select id="txType"><option value="expense">مصروف</option><option value="income">دخل</option><option value="transfer">تحويل بين محافظ</option><option value="withdrawal">سحب (خارج المصاريف)</option></select></label><label class="form-label">المبلغ<input id="txAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label></div>
       <p class="cap-warning" id="txCapWarning" role="status" hidden></p>
       <div class="form-grid"><label class="form-label" id="txCategoryLabel">الفئة<select id="txCategory"></select></label><label class="form-label">العملة<select id="txCurrency"><option value="EGP">جنيه مصري (EGP)</option><option value="USD">دولار أمريكي (USD)</option></select></label></div>
       <div class="form-grid"><label class="form-label">الوصف<input id="txDescription" type="text" maxlength="90" placeholder="مثال: مواصلات الشغل"></label><label class="form-label">التاريخ<input id="txDate" type="date" required></label></div>
@@ -283,12 +294,12 @@
   <dialog class="modal quick-sheet" id="quickAddDialog" aria-labelledby="quickAddTitle">
     <form id="quickAddForm" method="dialog">
       <div class="modal-heading"><div><p class="eyebrow">حركة في ثواني</p><h2 id="quickAddTitle">إضافة سريعة</h2></div><button class="mini-icon-btn" type="button" data-close="quickAddDialog" aria-label="إغلاق">×</button></div>
-      <div class="quick-type-switch" role="group" aria-label="نوع الحركة"><button type="button" class="is-active" data-quick-type="expense">مصروف</button><button type="button" data-quick-type="income">دخل</button><button type="button" data-quick-type="transfer">تحويل</button></div>
+      <div class="quick-type-switch" role="group" aria-label="نوع الحركة"><button type="button" class="is-active" data-quick-type="expense">مصروف</button><button type="button" data-quick-type="income">دخل</button><button type="button" data-quick-type="transfer">تحويل</button><button type="button" data-quick-type="withdrawal">سحب</button></div>
       <input type="hidden" id="quickType" value="expense">
       <label class="quick-amount-label" for="quickAmount">المبلغ</label><label class="quick-amount-wrap" for="quickAmount"><input id="quickAmount" type="number" min="0.01" step="0.01" inputmode="decimal" enterkeyhint="done" autofocus placeholder="0" required><span>ج.م</span></label>
       <p class="cap-warning" id="quickCapWarning" role="status" hidden></p>
       <label class="form-label">الوصف<input id="quickDesc" type="text" maxlength="90" placeholder="مثال: مواصلات الشغل" autocomplete="off"></label>
-      <div class="form-grid" id="quickCategoryRow"><label class="form-label">الفئة<select id="quickCategory"></select></label><label class="form-label">المحفظة<select id="quickWallet"></select></label></div>
+      <div class="form-grid" id="quickCategoryRow"><label class="form-label" id="quickCategoryLabel"><span id="quickCategoryLabelText">الفئة</span><select id="quickCategory"></select></label><label class="form-label">المحفظة<select id="quickWallet"></select></label></div>
       <div class="form-grid is-hidden" id="quickTransferRow"><label class="form-label">من المحفظة<select id="quickFromWallet"></select></label><label class="form-label">إلى المحفظة<select id="quickToWallet"></select></label></div>
       <div class="quick-wallet-status" id="quickWalletStatus"><span id="quickWalletBalance">اختار محفظة لعرض رصيدك</span><span id="quickBalanceEg"></span></div>
       <p class="inline-warning is-hidden" id="quickWalletWarning" role="status"></p>
@@ -323,6 +334,7 @@
 
   <div class="mobile-more-menu" id="mobileMoreMenu" hidden>
     <p class="more-menu-title">مساحات تانية في فلوسي</p>
+    <button type="button" data-page="withdrawals"><span data-icon="expense"></span><span>السحوبات</span></button>
     <button type="button" data-page="weekly"><span data-icon="calendar"></span><span>ميزانية الأسابيع</span></button>
     <button type="button" data-page="debts"><span data-icon="expense"></span><span>الديون</span></button>
     <button type="button" data-page="investments"><span data-icon="insights"></span><span>الاستثمارات</span></button>
@@ -366,7 +378,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261225c';
+      var BUILD = '20261225d';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -380,6 +392,6 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261225c"></script>
+  <script type="module" src="src/app.js?v=20261225d"></script>
 </body>
 </html>

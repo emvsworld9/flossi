@@ -389,6 +389,7 @@ function _writeTransactions(ss, rows) {
     if      (t === "income")   c.setBackground("#e6f4ea").setFontColor("#137333");
     else if (t === "expense")  c.setBackground("#fce8e6").setFontColor("#c5221f");
     else if (t === "transfer") c.setBackground("#e8f0fe").setFontColor("#1a73e8");
+    else if (t === "withdrawal") c.setBackground("#fef7e0").setFontColor("#b06000");
   }
   _resize(sh, H.length);
 }
@@ -961,7 +962,7 @@ function _resize(sh, n)  { try { sh.autoResizeColumns(1, n); } catch(e) {} }
 function _egp(a, c, r)   { var amount=Number(a)||0; return String(c||"EGP").toUpperCase()==="USD" ? amount*(Number(r)||49.15) : amount; }
 function _pad(n)          { return n < 10 ? "0"+n : ""+n; }
 function _resp(o)         { var x=ContentService.createTextOutput(JSON.stringify(o)); x.setMimeType(ContentService.MimeType.JSON); return x; }
-function _txLbl(t)        { return t==="income"?"دخل":t==="expense"?"مصروف":t==="transfer"?"تحويل":t||""; }
+function _txLbl(t)        { return t==="income"?"دخل":t==="expense"?"مصروف":t==="transfer"?"تحويل":t==="withdrawal"?"سحب":t||""; }
 function _walletLbl(t)    { return {bank:"بنك",cash:"كاش",mobile:"محفظة موبايل",digital:"رقمية",crypto:"كريبتو"}[t]||t||""; }
 function _debtLbl(s)      { return {ok:"مرتاح",soon:"قريباً",late:"متأخر"}[s]||s||""; }
 function _invLbl(t)       { return {gold:"ذهب",stocks:"أسهم",crypto:"كريبتو",cert:"شهادات",real:"عقارات",other:"أخرى"}[t]||t||""; }

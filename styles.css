@@ -221,6 +221,7 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .tx-amount { color: var(--text); font-size: 11px; font-weight: 780; direction: ltr; white-space: nowrap; }
 .tx-amount.is-income { color: var(--mint); }
 .tx-amount.is-expense { color: #ee9aa4; }
+.tx-amount.is-withdrawal { color: var(--amber); }
 .tx-actions { display: flex; gap: 3px; opacity: 0; transition: opacity var(--ease); }
 .tx-row:hover .tx-actions, .tx-actions:focus-within { opacity: 1; }
 .tx-action { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }

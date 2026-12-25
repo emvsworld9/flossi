@@ -591,6 +591,42 @@ export function categoryTotals(transactions = [], monthKey = currentMonthKey(), 
   return [...totals.values()].sort((a, b) => b.amount - a.amount);
 }
 
+
+/**
+ * «سحب»: مبلغ خرج من محفظة على حاجة بتتشرى كل فترة (لبس، مكملات، حاجة مرة واحدة).
+ * بيقل من رصيد المحفظة، ومش داخل في مصاريف الشهر ولا مصروف اليوم ولا سقف أي فئة
+ * ولا ميزانية الأسابيع ولا التحليلات. عشان كده نوعه لوحده، مش مصروف.
+ */
+export const WITHDRAWAL_TYPE = 'withdrawal';
+
+export function isWithdrawal(transaction) {
+  return transaction?.type === WITHDRAWAL_TYPE;
+}
+
+/** ملخص السحوبات: الشهر الحالي، الإجمالي، وكل شهر لوحده، عشان صفحة السحوبات تعرض أرقامها من مصدر واحد. */
+export function withdrawalSummary({ transactions = [], monthKey = currentMonthKey(), rates = {} } = {}) {
+  const rows = (Array.isArray(transactions) ? transactions : []).filter(isWithdrawal);
+  const months = new Map();
+  let total = 0;
+  let monthTotal = 0;
+  let monthCount = 0;
+  for (const tx of rows) {
+    const amount = transactionAmount(tx, rates);
+    total += amount;
+    const key = String(tx?.date || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(key)) continue;
+    const bucket = months.get(key) || { monthKey: key, total: 0, count: 0 };
+    bucket.total += amount;
+    bucket.count += 1;
+    months.set(key, bucket);
+    if (key === monthKey) { monthTotal += amount; monthCount += 1; }
+  }
+  return {
+    total, count: rows.length, monthKey, monthTotal, monthCount,
+    months: [...months.values()].sort((a, b) => b.monthKey.localeCompare(a.monthKey)),
+  };
+}
+
 function dateKeyUTC(date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }

@@ -16,7 +16,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225c';
+} from './finance.js?v=20261225d';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -156,7 +156,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const amount = Number($('quickAmount').value) || 0;
     const currency = $('quickCurrency').value || 'EGP';
     const needed = converted(amount, currency, wallet.currency || 'EGP');
-    const isDebit = type === 'expense' || type === 'transfer';
+    const isDebit = type === 'expense' || type === 'transfer' || type === 'withdrawal';
     const short = isDebit && amount > 0 && balance + 0.0001 < needed;
     warning.classList.toggle('is-hidden', !short);
     warning.textContent = short ? `الرصيد مش كفاية — ناقص ${nativeMoney(Math.max(0, needed - balance), wallet.currency || 'EGP')}.` : '';
@@ -191,12 +191,14 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function setQuickType(type) {
-    if (!['expense', 'income', 'transfer'].includes(type)) return;
+    if (!['expense', 'income', 'transfer', 'withdrawal'].includes(type)) return;
     $('quickType').value = type;
     document.querySelectorAll('[data-quick-type]').forEach(button => button.classList.toggle('is-active', button.dataset.quickType === type));
     $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer');
     $('quickTransferRow').classList.toggle('is-hidden', type !== 'transfer');
-    $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : 'حفظ المصروف';
+    $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : type === 'withdrawal' ? 'حفظ السحب' : 'حفظ المصروف';
+    const categoryLabel = $('quickCategoryLabelText');
+    if (categoryLabel) categoryLabel.textContent = type === 'withdrawal' ? 'نوع السحب' : 'الفئة';
     refreshQuickBalance();
   }
 
@@ -243,7 +245,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       amount, currency, type, cat: type === 'transfer' ? '' : $('quickCategory').value, catKey: type === 'transfer' ? '' : $('quickCategory').value,
       wallet: walletKey, toWallet, date: safeDate($('quickDate').value), note: $('quickNote').value.trim(),
     };
-    if ((type === 'expense' || type === 'transfer') && !hasEnough(walletFor(walletKey), amount, currency)) {
+    if ((type === 'expense' || type === 'transfer' || type === 'withdrawal') && !hasEnough(walletFor(walletKey), amount, currency)) {
       refreshQuickBalance(); toast('رصيد المحفظة غير كافٍ — راجع الرصيد الظاهر قبل الحفظ.', 'error'); return;
     }
     applyWalletEffect(record);
@@ -266,7 +268,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const direction = reverse ? -1 : 1;
     const source = walletFor(transaction.wallet);
     const target = walletFor(transaction.toWallet);
-    if (transaction.type === 'expense' && source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
+    if ((transaction.type === 'expense' || transaction.type === 'withdrawal') && source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
     if (transaction.type === 'income' && source) source.balance = round2(Number(source.balance || 0) + direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
     if (transaction.type === 'transfer') {
       if (source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
@@ -740,7 +742,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     const categories = [...totals.values()].sort((a, b) => b.amount - a.amount).slice(0, 6); const max = Math.max(1, ...categories.map(item => item.amount));
     $('summaryCategories').innerHTML = categories.length ? categories.map(item => `<div class="category-row"><span class="category-name"><span class="category-emoji">${escapeHTML(item.icon)}</span><span>${escapeHTML(item.name)}</span></span><span class="category-meter"><span style="width:${Math.max(3, item.amount / max * 100)}%"></span></span><strong class="category-amount">${escapeHTML(money(item.amount))}</strong></div>`).join('') : '<div class="category-empty">مفيش مصروفات في الفترة دي.</div>';
-    $('summaryDetails').innerHTML = transactions.length ? [...transactions].sort((a, b) => String(b.date).localeCompare(String(a.date))).map(tx => { const key = getTransactionCategoryKey(tx); const category = getCategory(key, state().categories); return `<div class="tx-row"><span class="tx-icon">${tx.type === 'income' ? '↙' : tx.type === 'transfer' ? '⇄' : escapeHTML(category?.icon || '🧾')}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || tx.cat || tx.category || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(formatDate(tx.date))} · ${escapeHTML(tx.type === 'income' ? 'دخل' : tx.type === 'transfer' ? 'تحويل' : category?.name || tx.cat || tx.category || 'مصروف')}</small></span><strong class="tx-amount">${escapeHTML(tx.type === 'income' ? '+' : tx.type === 'expense' ? '−' : '')}${escapeHTML(nativeMoney(tx.amount, tx.currency || 'EGP'))}</strong></div>`; }).join('') : '<div class="empty-state">مفيش حركات مسجلة في المدة دي.</div>';
+    $('summaryDetails').innerHTML = transactions.length ? [...transactions].sort((a, b) => String(b.date).localeCompare(String(a.date))).map(tx => { const key = getTransactionCategoryKey(tx); const category = getCategory(key, state().categories); return `<div class="tx-row"><span class="tx-icon">${tx.type === 'income' ? '↙' : tx.type === 'transfer' ? '⇄' : tx.type === 'withdrawal' ? '↗' : escapeHTML(category?.icon || '🧾')}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || tx.cat || tx.category || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(formatDate(tx.date))} · ${escapeHTML(tx.type === 'income' ? 'دخل' : tx.type === 'transfer' ? 'تحويل' : tx.type === 'withdrawal' ? 'سحب' : category?.name || tx.cat || tx.category || 'مصروف')}</small></span><strong class="tx-amount">${escapeHTML(tx.type === 'income' ? '+' : tx.type === 'expense' || tx.type === 'withdrawal' ? '−' : '')}${escapeHTML(nativeMoney(tx.amount, tx.currency || 'EGP'))}</strong></div>`; }).join('') : '<div class="empty-state">مفيش حركات مسجلة في المدة دي.</div>';
     $('summaryDetailsWrap').classList.toggle('is-hidden', !summaryDetailsOpen);
   }
 
@@ -777,7 +779,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
         categoryTotals.set(key, { name: meta?.name || tx.cat || tx.category || 'أخرى', amount: (categoryTotals.get(key)?.amount || 0) + toEGP(tx.amount, tx.currency, state().rates) });
       }
       const topCategory = [...categoryTotals.values()].sort((a, b) => b.amount - a.amount)[0];
-      const biggest = transactions.filter(tx => tx.type !== 'transfer').sort((a, b) => toEGP(b.amount, b.currency, state().rates) - toEGP(a.amount, a.currency, state().rates))[0];
+      const biggest = transactions.filter(tx => tx.type !== 'transfer' && tx.type !== 'withdrawal').sort((a, b) => toEGP(b.amount, b.currency, state().rates) - toEGP(a.amount, a.currency, state().rates))[0];
       $('wrappedContent').innerHTML = `<p class="wrapped-month">${escapeHTML(formatMonth(month))}</p><div class="wrapped-highlight"><span>صافي الشهر</span><strong>${escapeHTML(money(income - expenses, { sign: true }))}</strong><small>دخل ${escapeHTML(money(income))} · مصروف ${escapeHTML(money(expenses))}</small></div><div class="wrapped-facts"><div><span>أكبر فئة</span><strong>${escapeHTML(topCategory?.name || 'مفيش مصروفات')}</strong><small>${topCategory ? escapeHTML(money(topCategory.amount)) : ''}</small></div><div><span>أكبر حركة</span><strong>${escapeHTML(biggest?.desc || '—')}</strong><small>${biggest ? escapeHTML(money(toEGP(biggest.amount, biggest.currency, state().rates))) : ''}</small></div><div><span>عدد الحركات</span><strong>${transactions.length}</strong><small>من البيانات المسجلة فقط</small></div></div>`;
     }
     show('wrappedDialog');

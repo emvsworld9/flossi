@@ -31,11 +31,13 @@ import {
   resolveCoreCategory,
   totalBudgetedCaps,
   toEGP,
+  isWithdrawal,
+  withdrawalSummary,
   weeklyLineCopy,
-} from './finance.js?v=20261225c';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225c';
-import { mountExtendedFeatures } from './extended.js?v=20261225c';
-import { mountDatePickers } from './datepicker.js?v=20261225c';
+} from './finance.js?v=20261225d';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225d';
+import { mountExtendedFeatures } from './extended.js?v=20261225d';
+import { mountDatePickers } from './datepicker.js?v=20261225d';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -49,6 +51,7 @@ const REMOTE_POLL_MAX_MS = 300000;
 const PAGE_META = {
   dashboard: ['نظرة عامة', 'ملخصك المالي'],
   transactions: ['المعاملات', 'دخل ومصروف واضحين'],
+  withdrawals: ['السحوبات', 'خرج ومش من المصاريف'],
   wallets: ['المحافظ', 'سيولتك في مكان واحد'],
   budget: ['الميزانية', 'خطة الشهر وحدّ اليوم'],
   weekly: ['ميزانية الأسابيع', 'قسّم الشهر أسبوع أسبوع'],
@@ -334,7 +337,7 @@ function showPage(page, { push = false } = {}) {
   document.querySelectorAll('.nav-link[data-page]').forEach(button => button.classList.toggle('is-active', button.dataset.page === page));
   setMoreMenuOpen(false);
   const moreToggle = byId('mobileMoreToggle');
-  if (moreToggle) moreToggle.classList.toggle('is-active', ['weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
+  if (moreToggle) moreToggle.classList.toggle('is-active', ['withdrawals', 'weekly', 'debts', 'investments', 'insights', 'categories', 'shopping', 'recurring', 'settings'].includes(page));
   byId('pageTitle').textContent = PAGE_META[page][0];
   byId('topbarEyebrow').textContent = PAGE_META[page][1];
   if (push) {
@@ -344,6 +347,7 @@ function showPage(page, { push = false } = {}) {
   }
   if (page === 'budget') renderBudget();
   if (page === 'transactions') renderTransactions();
+  if (page === 'withdrawals') renderWithdrawals();
   if (page === 'goals') renderGoals();
   if (page === 'insights') renderAnalytics();
   if (page === 'settings') renderSettings();
@@ -599,14 +603,14 @@ function renderTransactionRows(container, transactions) {
     return;
   }
   container.innerHTML = transactions.map(tx => {
-    const type = tx.type === 'income' ? 'income' : tx.type === 'transfer' ? 'transfer' : 'expense';
+    const type = tx.type === 'income' ? 'income' : tx.type === 'transfer' ? 'transfer' : isWithdrawal(tx) ? 'withdrawal' : 'expense';
     const categoryKey = getTransactionCategoryKey(tx);
-    const label = type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل' : getCategoryName(categoryKey);
+    const label = type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل' : type === 'withdrawal' ? `سحب · ${getCategoryName(categoryKey)}` : getCategoryName(categoryKey);
     const amount = toEGP(tx.amount, tx.currency, state.rates);
-    const rawAmount = `${type === 'income' ? '+' : type === 'expense' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
-    const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : getCategoryIcon(categoryKey);
+    const rawAmount = `${type === 'income' ? '+' : type === 'expense' || type === 'withdrawal' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
+    const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : type === 'withdrawal' ? '↗' : getCategoryIcon(categoryKey);
     const id = escapeHTML(tx.id ?? '');
-    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}${tx.auto ? ' · <span class="auto-tag">تلقائي</span>' : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
+    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}${tx.auto ? ' · <span class="auto-tag">تلقائي</span>' : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : type === 'withdrawal' ? ' is-withdrawal' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
   }).join('');
   injectIcons(container);
 }
@@ -631,6 +635,39 @@ function renderRecentTransactions() {
 function renderTransactions() {
   updateMonthSelects();
   renderRecentTransactions();
+}
+
+/**
+ * صفحة السحوبات: كل مبلغ خرج من محفظة على حاجة مش شهرية (لبس، مكملات...).
+ * الأرقام هنا من withdrawalSummary، ومفيش أي رقم هنا بيدخل في مصروف الشهر أو اليوم أو سقف فئة.
+ */
+function renderWithdrawals() {
+  const month = currentMonthKey();
+  const summary = withdrawalSummary({ transactions: state.transactions, monthKey: month, rates: state.rates });
+  const strip = byId('withdrawalSummary');
+  if (strip) {
+    strip.innerHTML = `<div class="summary-stat"><span>سحوبات ${escapeHTML(formatMonth(month))}</span><strong>${escapeHTML(money(summary.monthTotal))}</strong></div><div class="summary-stat"><span>إجمالي السحوبات</span><strong>${escapeHTML(money(summary.total))}</strong></div><div class="summary-stat"><span>عدد السحوبات</span><strong>${summary.count}</strong></div>`;
+  }
+  const monthLabel = byId('withdrawalMonthLabel');
+  if (monthLabel) monthLabel.textContent = summary.monthCount ? `${summary.monthCount} سحب الشهر ده` : 'مفيش سحوبات الشهر ده';
+  const container = byId('withdrawalList');
+  if (!container) return;
+  const rows = state.transactions.filter(isWithdrawal)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0));
+  if (!rows.length) {
+    container.innerHTML = '<div class="empty-state">لسه مفيش سحوبات. أول حاجة بتشتريها مرة واحدة — لبس أو مكملات — سجّلها هنا: هتقل من المحفظة من غير ما تلمس مصاريف الشهر.</div>';
+    return;
+  }
+  container.innerHTML = rows.map(tx => {
+    const categoryKey = getTransactionCategoryKey(tx);
+    const category = getCategory(categoryKey, state.categories);
+    const wallet = state.wallets.find(item => String(item.key) === String(tx.wallet));
+    const meta = [category?.name || 'سحب', wallet?.name || '', formatDate(tx.date), tx.note].filter(Boolean).join(' · ');
+    const amount = `${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
+    const id = escapeHTML(tx.id ?? '');
+    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(category?.icon || '🛍️')}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || category?.name || 'سحب')}</strong><small class="tx-meta">${escapeHTML(meta)}</small></span><span class="tx-side"><strong class="tx-amount is-withdrawal" title="${escapeHTML(money(toEGP(tx.amount, tx.currency, state.rates)))}">−${amount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
+  }).join('');
+  injectIcons(container);
 }
 
 function renderBudget() {
@@ -795,6 +832,7 @@ function renderAll() {
   updateMonthSelects();
   renderDashboard();
   renderTransactions();
+  renderWithdrawals();
   renderBudget();
   renderGoals();
   renderAnalytics();
@@ -1390,12 +1428,12 @@ function defaultCashWalletKey() {
   return wallet?.key || '';
 }
 
-function openTransactionDialog(transaction = null) {
+function openTransactionDialog(transaction = null, preset = {}) {
   const form = byId('transactionForm');
   form.reset();
   byId('transactionEditId').value = transaction ? String(transaction.id ?? '') : '';
   byId('transactionDialogTitle').textContent = transaction ? 'تعديل حركة' : 'إضافة حركة';
-  byId('txType').value = transaction?.type || 'expense';
+  byId('txType').value = transaction?.type || preset.type || 'expense';
   byId('txAmount').value = transaction?.amount ?? '';
   byId('txCurrency').value = transaction?.currency || 'EGP';
   byId('txDescription').value = transaction?.desc || '';
@@ -1422,7 +1460,8 @@ function toggleTransactionFields() {
   const transfer = byId('txType').value === 'transfer';
   byId('txToWalletWrap').classList.toggle('is-hidden', !transfer || state.wallets.length === 0);
   byId('txCategoryLabel').classList.toggle('is-hidden', transfer);
-  byId('txCategoryLabel').firstChild.textContent = byId('txType').value === 'income' ? 'مصدر الدخل' : 'الفئة';
+  const labelType = byId('txType').value;
+  byId('txCategoryLabel').firstChild.textContent = labelType === 'income' ? 'مصدر الدخل' : labelType === 'withdrawal' ? 'نوع السحب' : 'الفئة';
 }
 
 function getWalletAmount(amount, transactionCurrency, walletCurrency) {
@@ -1436,7 +1475,7 @@ function getWalletAmount(amount, transactionCurrency, walletCurrency) {
 function walletFor(key) { return state.wallets.find(wallet => String(wallet.key) === String(key)); }
 
 function canApplyWalletEffect(transaction) {
-  if (!['expense', 'transfer'].includes(transaction.type) || !transaction.wallet) return true;
+  if (!['expense', 'transfer', 'withdrawal'].includes(transaction.type) || !transaction.wallet) return true;
   const source = walletFor(transaction.wallet);
   if (!source) return true;
   const required = getWalletAmount(transaction.amount, transaction.currency, source.currency);
@@ -1452,7 +1491,7 @@ function alterWallet(key, amount, currency, factor) {
 
 function applyWalletEffect(transaction, reverse = false) {
   const direction = reverse ? -1 : 1;
-  if (transaction.type === 'expense') alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
+  if (transaction.type === 'expense' || transaction.type === 'withdrawal') alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
   if (transaction.type === 'income') alterWallet(transaction.wallet, transaction.amount, transaction.currency, direction);
   if (transaction.type === 'transfer') {
     alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
@@ -1543,6 +1582,7 @@ function handleAction(button) {
   const action = button.dataset.action;
   switch (action) {
     case 'new-transaction': openTransactionDialog(); return true;
+    case 'new-withdrawal': extended?.openQuickAdd({ type: 'withdrawal' }); return true;
     case 'edit-transaction': {
       const tx = state.transactions.find(item => String(item.id) === String(button.dataset.id));
       if (tx) openTransactionDialog(tx);
