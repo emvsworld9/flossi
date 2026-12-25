@@ -107,3 +107,8 @@ test('الواجهة: اختيار المحفظة وزرار أضف مبلغ و�
   assert.match(app, /alterWallet\(goal\.wallet, linked, 'EGP', 1\)/, 'حذف الهدف بيرجّع المبلغ للمحفظة');
   assert.match(app, /next\.linkedSaved = linkedSaved/, 'الجزء المخصوم بيتحفظ مع الهدف');
 });
+
+test('مبالغ الهدف المدورة بتتقبل زي 5000 و1500', () => {
+  assert.match(html, /id="goalTargetInput" type="number" min="1" step="any"/, 'خطوة حرة عشان 5000 و1500 يعدوا');
+  assert.match(html, /id="goalSavedInput" type="number" min="0" step="any"/, 'نفس الحكاية للمدخر');
+});
