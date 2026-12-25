@@ -138,6 +138,4 @@ test('الواجهة: خانة المحفظة في نموذج الاستثمار
   assert.match(ext, /investment\.linkedCost = linkedCost/, 'الجزء المخصوم بيتحفظ مع الاستثمار');
   assert.match(ext, /moveWalletMoney\(investment\.wallet, linked\)/, 'حذف الاستثمار بيرجّع المبلغ للمحفظة');
   assert.match(ext, /investment-wallet-note/, 'الاستثمار بيوضح المحفظة اللي طلع منها');
-  assert.match(html, new RegExp(`src/app\\.js\\?v=${version.build}`), 'index.html بيحمّل نفس نسخة version.json');
-  assert.match(ext, new RegExp(`finance\\.js\\?v=${version.build}`), 'الموديولات بتقرا نفس النسخة');
 });

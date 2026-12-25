@@ -36,11 +36,11 @@ import {
   goalLinkedSaved,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261225k';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225k';
-import { mountExtendedFeatures } from './extended.js?v=20261225k';
-import { mountDatePickers } from './datepicker.js?v=20261225k';
-import { goalAnalytics } from './goal-analytics.js?v=20261225k';
+} from './finance.js?v=20261225l';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225l';
+import { mountExtendedFeatures } from './extended.js?v=20261225l';
+import { mountDatePickers } from './datepicker.js?v=20261225l';
+import { goalAnalytics } from './goal-analytics.js?v=20261225l';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -789,6 +789,47 @@ function goalSpendingRows() {
     }));
 }
 
+/** صيغة العدد بالعربي: هدف واحد، هدفين، ٣ أهداف، ١١ هدف — عشان الكلام يبان طبيعي. */
+function goalCountText(count) {
+  const n = Number(count) || 0;
+  if (n === 1) return 'هدف واحد';
+  if (n === 2) return 'هدفين';
+  if (n >= 3 && n <= 10) return `${n} أهداف`;
+  return `${n} هدف`;
+}
+
+function activeGoalsText(count) {
+  const n = Number(count) || 0;
+  if (n === 1) return 'هدف واحد نشط';
+  if (n === 2) return 'هدفين نشطين';
+  if (n >= 3 && n <= 10) return `${n} أهداف نشطة`;
+  return `${n} هدف نشط`;
+}
+
+function overdueGoalsText(count) {
+  const n = Number(count) || 0;
+  if (n === 1) return 'هدف واحد فات موعده';
+  if (n === 2) return 'هدفين فات موعدهم';
+  if (n >= 3 && n <= 10) return `${n} أهداف فات موعدهم`;
+  return `${n} هدف فات موعدهم`;
+}
+
+function goalsWithDeadlineText(count) {
+  const n = Number(count) || 0;
+  if (n === 1) return 'هدف واحد بموعد';
+  if (n === 2) return 'هدفين بموعد';
+  if (n >= 3 && n <= 10) return `${n} أهداف بموعد`;
+  return `${n} هدف بموعد`;
+}
+
+function monthsText(months) {
+  const n = Number(months) || 0;
+  if (n === 1) return 'شهر واحد';
+  if (n === 2) return 'شهرين';
+  if (n >= 3 && n <= 10) return `${n} شهور`;
+  return `${n} شهر`;
+}
+
 /**
  * تحليلات أهداف الادخار: الإجمالي المطلوب، المطلوب تحوشه الشهر ده لكل هدف حسب موعده،
  * ومقارنة تراكمية لكل بند بين اللي ادخرته واللي صرفته عليه.
@@ -806,19 +847,19 @@ function renderGoalAnalytics() {
   });
   const totals = analysis.totals;
   byId('goalAnalyticsNote').textContent = totals.active
-    ? `${totals.active} هدف نشط${totals.overdue ? ` · ${totals.overdue} فات موعده` : ''}`
+    ? `${activeGoalsText(totals.active)}${totals.overdue ? ` · ${overdueGoalsText(totals.overdue)}` : ''}`
     : '';
 
   stats.innerHTML = `
     <div><span>محتاج تجمّعه كله</span><strong>${escapeHTML(money(totals.remaining))}</strong><small>${escapeHTML(money(totals.saved))} مدخر من ${escapeHTML(money(totals.target))}</small></div>
-    <div><span>تحوش الشهر ده</span><strong>${escapeHTML(money(totals.monthly))}</strong><small>${totals.monthlyCount ? `موزعة على ${totals.monthlyCount} هدف بموعد` : 'حدد مواعيد الأهداف'}</small></div>
-    <div><span>أهداف خلصت</span><strong>${totals.achieved}</strong><small>من ${analysis.rows.length} هدف</small></div>
+    <div><span>تحوش الشهر ده</span><strong>${escapeHTML(money(totals.monthly))}</strong><small>${totals.monthlyCount ? `موزعة على ${goalsWithDeadlineText(totals.monthlyCount)}` : 'حدد مواعيد الأهداف'}</small></div>
+    <div><span>أهداف خلصت</span><strong>${totals.achieved}</strong><small>من إجمالي ${goalCountText(analysis.rows.length)}</small></div>
     <div><span>أهداف فات موعدها</span><strong>${totals.overdue}</strong><small>${totals.overdue ? 'المتبقي مطلوب حالاً' : 'مفيش تأخير'}</small></div>`;
 
   rowsBox.innerHTML = analysis.rows.length
     ? analysis.rows.map(row => {
       const deadlineText = row.deadline
-        ? `${row.overdue ? 'فات موعده' : 'الموعد'} ${formatDate(row.deadline)}${!row.overdue && row.months ? ` · ${row.months} شهر` : ''}`
+        ? `${row.overdue ? 'فات موعده' : 'الموعد'} ${formatDate(row.deadline)}${!row.overdue && row.months ? ` · فاضل ${monthsText(row.months)}` : ''}`
         : 'بدون موعد — المتبقي كله من غير خطة شهرية';
       const monthlyText = row.achieved ? 'خلص' : row.monthly > 0 ? money(row.monthly) : 'حدد موعد';
       return `<div class="goal-analytics-row${row.overdue ? ' is-overdue' : ''}"><div class="gar-name"><strong>${escapeHTML(row.name)}</strong><span>${escapeHTML(deadlineText)}${row.item ? ` · بند «${escapeHTML(row.item)}»` : ''}</span></div><div class="gar-num"><span>متبقي</span><strong>${escapeHTML(money(row.remaining))}</strong></div><div class="gar-num"><span>الشهر ده</span><strong>${escapeHTML(monthlyText)}</strong></div></div>`;
@@ -828,7 +869,7 @@ function renderGoalAnalytics() {
   itemsBox.innerHTML = analysis.items.length
     ? analysis.items.map(item => {
       const foot = [
-        `${item.goals} هدف`,
+        goalCountText(item.goals),
         item.monthly > 0 ? `تحوش الشهر ده ${money(item.monthly)}` : '',
         item.spentTotal > 0 ? `الفرق ${money(item.difference, { sign: true })}` : 'مفيش صرف متسجل على البند ده',
       ].filter(Boolean).join(' · ');

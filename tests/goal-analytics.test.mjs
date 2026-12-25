@@ -106,3 +106,12 @@ test('التحليلات مربوطة بصفحة الأهداف: البند في
   assert.match(html, /id="goalItemInput"/);
   assert.match(html, /id="goalItemOptions"/);
 });
+
+test('الأعداد بتتكتب بصيغة عربية طبيعية، مش «2 هدف»', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(app, /function goalCountText/);
+  assert.match(app, /if \(n === 2\) return 'هدفين';/);
+  assert.match(app, /function monthsText/);
+  assert.doesNotMatch(app, /\$\{item\.goals\} هدف/);
+  assert.doesNotMatch(app, /\$\{totals\.monthlyCount\} هدف بموعد/);
+});
