@@ -18,7 +18,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225j';
+} from './finance.js?v=20261225k';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -509,7 +509,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const moved = linkedCost - investmentLinkedCost(previous);
     close('investmentDialog');
     commitChanges(moved > 0
-      ? `تم تسجيل الاستثمار، وخصمنا ${money(moved)} من محفظتك.`
+      ? `${previous ? 'تم تحديث الاستثمار' : 'تم تسجيل الاستثمار'}، وخصمنا ${money(moved)} من محفظتك.`
       : moved < 0 ? `تم تحديث الاستثمار، ورجّعنا ${money(-moved)} لمحفظتك.`
         : previous ? 'تم تحديث الاستثمار.' : 'تم تسجيل الاستثمار.');
   }
