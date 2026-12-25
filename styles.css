@@ -1012,3 +1012,23 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
   select,
   textarea { font-size: 16px !important; }
 }
+
+/* ══ شاشة قفل Face ID: نفس لغة شاشة المفتاح، بس بزرار بصمة بدل خانة الكتابة ══ */
+.face-lock { position: fixed; inset: 0; z-index: 132; display: flex; overflow-y: auto; overscroll-behavior: contain; padding: max(20px, env(safe-area-inset-top)) 17px max(20px, env(safe-area-inset-bottom)); background: radial-gradient(120% 75% at 50% -10%, #1d2f27 0%, #111a16 48%, #0b110e 100%); }
+.face-lock[hidden] { display: none; }
+.face-lock::before { content: ""; position: fixed; inset: -12% -30% auto; height: 46%; background: radial-gradient(closest-side, rgba(124,224,179,.2), transparent 72%); pointer-events: none; }
+.face-lock-card { padding-bottom: 16px; }
+.face-lock-mark { width: 52px; height: 52px; color: #a0ebc7; background: linear-gradient(145deg, #2b4237, #18251f); border-radius: 17px; }
+.face-lock-mark svg { width: 34px; height: 34px; }
+.face-lock .key-gate-intro h1 { font-size: 23px; }
+.face-lock .key-gate-cta { min-height: 50px; font-size: 14px; }
+.face-lock .key-gate-cta:disabled { opacity: .65; cursor: default; }
+.face-lock .key-gate-status { text-align: center; min-height: 0; }
+.face-lock-alt { width: 100%; min-height: 42px; margin-top: 0; border-radius: 13px; font-size: 11.5px; font-weight: 700; }
+@media (max-width: 380px) {
+  .face-lock-card { padding: 18px 15px 16px; }
+  .face-lock .key-gate-intro h1 { font-size: 21px; }
+}
+@media (max-height: 560px) {
+  .face-lock { align-items: flex-start; }
+}

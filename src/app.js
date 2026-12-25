@@ -32,10 +32,18 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224zg';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zg';
-import { mountExtendedFeatures } from './extended.js?v=20261224zg';
-import { mountDatePickers } from './datepicker.js?v=20261224zg';
+} from './finance.js?v=20261224zh';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zh';
+import { mountExtendedFeatures } from './extended.js?v=20261224zh';
+import { mountDatePickers } from './datepicker.js?v=20261224zh';
+import {
+  enrollFaceId,
+  faceIdSupported,
+  forgetFaceId,
+  hasFaceId,
+  platformAuthenticatorAvailable,
+  unlockWithFaceId,
+} from './faceid.js?v=20261224zh';
 
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
@@ -786,6 +794,7 @@ function renderSettings() {
 
 function renderAll() {
   updateMonthSelects();
+  renderFaceIdSettings();
   renderDashboard();
   renderTransactions();
   renderBudget();
@@ -1045,6 +1054,139 @@ function handleUnauthorized() {
   remotePollTimer = null;
   setConnection('السكريبت رفض المفتاح — اكتب مفتاح الوصول الجديد', 'bad');
   openKeyGate('السكريبت رفض المفتاح المحفوظ على الجهاز. اكتب مفتاح الوصول الجديد عشان المزامنة ترجع.');
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   قفل Face ID: فوق مفتاح الوصول، مش بداله. لو الجهاز مسجّل بصمة، التطبيق
+   بيفتح على شاشة قفل صغيرة بتطلب الوش الأول. لو البصمة اتلغت أو مش متاحة،
+   زرار «استخدم مفتاح الوصول» بيفتح شاشة المفتاح زي الأول.
+   ══════════════════════════════════════════════════════════════════ */
+let faceIdSupport = null;
+let faceLockAttempt = 0;
+let faceLockResolve = null;
+
+function openFaceLock() {
+  const lock = byId('faceLock');
+  if (!lock) return;
+  lock.hidden = false;
+  document.body.classList.add('is-key-locked');
+  setFaceLockStatus('');
+}
+
+function closeFaceLock() {
+  const lock = byId('faceLock');
+  if (lock) lock.hidden = true;
+  document.body.classList.remove('is-key-locked');
+}
+
+function setFaceLockStatus(message, mode = '') {
+  const status = byId('faceLockStatus');
+  if (!status) return;
+  status.textContent = message || '';
+  status.className = 'key-gate-status' + (mode ? ` is-${mode}` : '');
+}
+
+/* قفل التطبيق لحد ما الوش يعدّي، أو لحد ما يختار مفتاح الوصول.
+   مفيش محاولة أوتوماتيك: سفاري بيطلب لمسة من المستخدم قبل أي طلب بصمة،
+   فالمحاولة الأوتوماتيك بتفشل على الآيفون وبتخلي الشاشة تبان مكسورة.
+   الزرار الكبير هو اللي بيبدأ الطلب، وبكده البصمة بتظهر على طول. */
+function waitForFaceId() {
+  return new Promise(resolve => {
+    faceLockResolve = resolve;
+    openFaceLock();
+  });
+}
+
+function settleFaceLock(opened) {
+  const resolve = faceLockResolve;
+  faceLockResolve = null;
+  closeFaceLock();
+  if (resolve) resolve(opened);
+}
+
+async function attemptFaceId() {
+  // الزرار بيفضل شغال: لمسة تانية بتلغي الطلب اللي فاتت وتبدأ واحدة جديدة،
+  // فمفيش حالة يقف فيها على «بنسأل Face ID…» من غير ما يقدر يجرب تاني.
+  const attempt = ++faceLockAttempt;
+  setFaceLockStatus('بنسأل Face ID…', 'checking');
+  try {
+    const result = await unlockWithFaceId();
+    if (attempt !== faceLockAttempt) return false;
+    if (result.ok) {
+      settleFaceLock(true);
+      return true;
+    }
+    if (result.reason === 'missing') {
+      settleFaceLock(false);
+      openKeyGate('البصمة اللي على الجهاز مابقتش موجودة. اكتب مفتاح الوصول، وبعدها فعّل Face ID تاني من الإعدادات.');
+      return false;
+    }
+    setFaceLockStatus('Face ID مااتعرفش. جرب تاني، أو افتح بمفتاح الوصول.', 'bad');
+    return false;
+  } catch {
+    if (attempt !== faceLockAttempt) return false;
+    setFaceLockStatus('مش قادر أستخدم Face ID دلوقتي. جرب تاني، أو افتح بمفتاح الوصول.', 'bad');
+    return false;
+  }
+}
+
+/* شاشة الإعدادات: بتقول الحالة الحقيقية، ومابتوعدش بحاجة المتصفح مابيدعمهاش. */
+function renderFaceIdSettings() {
+  const status = byId('faceIdStatus');
+  const button = byId('faceIdToggleBtn');
+  const label = byId('faceIdBtnLabel');
+  if (!status || !button || !label) return;
+  const enrolled = hasFaceId();
+  if (faceIdSupport === false) {
+    status.textContent = 'المتصفح ده مابيدعمش الفتح بالبصمة — استخدم مفتاح الوصول';
+    button.disabled = true;
+    label.textContent = 'مش متاح هنا';
+    return;
+  }
+  button.disabled = false;
+  if (enrolled) {
+    status.textContent = 'مفعّل على الجهاز ده';
+    label.textContent = 'اقفل Face ID';
+  } else {
+    status.textContent = faceIdSupport === null ? 'بنتأكد من الجهاز…' : 'مش مفعّل';
+    label.textContent = 'فعّل Face ID';
+  }
+}
+
+async function refreshFaceIdSupport() {
+  if (faceIdSupport === false) return;
+  const available = await platformAuthenticatorAvailable();
+  faceIdSupport = available;
+  renderFaceIdSettings();
+}
+
+async function toggleFaceId() {
+  const button = byId('faceIdToggleBtn');
+  if (!button || button.disabled) return;
+  if (hasFaceId()) {
+    forgetFaceId();
+    toast('اتقفل Face ID. التطبيق هيفتح بمفتاح الوصول.');
+    renderFaceIdSettings();
+    return;
+  }
+  if (!hasAccessKey()) {
+    openKeyGate('اكتب مفتاح الوصول الأول، وبعدها فعّل Face ID من الإعدادات.');
+    return;
+  }
+  button.disabled = true;
+  try {
+    await enrollFaceId();
+    toast('اتفعّل Face ID على الجهاز ده.');
+  } catch (error) {
+    const name = String(error?.name || '');
+    if (name === 'NotAllowedError' || name === 'AbortError') toast('مفيش تفعيل — العملية اتلغت.', 'warning');
+    else if (name === 'InvalidStateError') toast('الجهاز ده متسجل بالفعل.', 'warning');
+    else if (name === 'NotSupportedError') toast('المتصفح ده مابيدعمش الفتح بالبصمة.', 'error');
+    else toast('مش قادر أفعّل Face ID دلوقتي. جرب تاني.', 'error');
+  } finally {
+    button.disabled = false;
+    renderFaceIdSettings();
+  }
 }
 
 /* بعد ما المفتاح يتحفظ: نكمّل اللي كان واقف — إرسال معلّق، أو أول تحميل، ومتابعة الشيت. */
@@ -1658,6 +1800,15 @@ function initEvents() {
   });
   // أول ما يبدأ يكتب تاني، رسالة الرفض القديمة تتشال.
   byId('keyGateInput').addEventListener('input', () => setKeyGateStatus(''));
+  const faceLockBtn = byId('faceLockBtn');
+  if (faceLockBtn) faceLockBtn.addEventListener('click', () => { void attemptFaceId(); });
+  const faceLockKeyBtn = byId('faceLockKeyBtn');
+  if (faceLockKeyBtn) faceLockKeyBtn.addEventListener('click', () => {
+    settleFaceLock(false);
+    openKeyGate('اكتب مفتاح الوصول عشان تفتح. تقدر تفعّل Face ID تاني من الإعدادات بعد كده.');
+  });
+  const faceIdToggleBtn = byId('faceIdToggleBtn');
+  if (faceIdToggleBtn) faceIdToggleBtn.addEventListener('click', () => { void toggleFaceId(); });
   const changeKeyBtn = byId('changeKeyBtn');
   if (changeKeyBtn) changeKeyBtn.addEventListener('click', () => openKeyGate('اكتب مفتاح الوصول الجديد. المفتاح القديم بيتلغي لما تحفظ الجديد من ناحية الشيت.'));
   byId('exportBtn').addEventListener('click', exportData);
@@ -1796,6 +1947,8 @@ async function init() {
   initPullToRefresh();
   renderAll();
   showPage(getPageFromUrl());
+  // حالة قفل البصمة في الإعدادات بتظهر على طول، حتى لو الجهاز لسه على شاشة المفتاح.
+  void refreshFaceIdSupport();
   // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
   extended?.postDueRecurring();
   const normalizedLocal = normalizeCategoryIcons(state.categories);
@@ -1807,6 +1960,12 @@ async function init() {
   if (!hasAccessKey()) {
     openKeyGate();
     return;
+  }
+  // الجهاز اللي عليه بصمة مسجّلة بيفتح على شاشة القفل الأول. لو اختار مفتاح الوصول،
+  // resumeAfterKey هو اللي بيكمّل، فمش بنكمل هنا.
+  if (hasFaceId()) {
+    const opened = await waitForFaceId();
+    if (!opened) return;
   }
   const pending = readOutbox();
   if (pending) {

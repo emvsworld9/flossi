@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+const faceid = readFileSync(new URL('../src/faceid.js', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+
+test('the lock screen ships with the page, in the same voice as the key gate', () => {
+  assert.equal(html.includes('id="faceLock"'), true);
+  assert.equal(html.includes('id="faceLockBtn"'), true);
+  assert.equal(html.includes('id="faceLockStatus"'), true);
+  assert.equal(html.includes('id="faceLockTitle"'), true);
+  assert.match(html, /<h1 id="faceLockTitle">افتح بـ Face ID<\/h1>/);
+  assert.match(html, /id="faceLockBtn"[^>]*>افتح بـ Face ID</, 'the primary action says what it does');
+  assert.equal(html.includes('id="faceLockKeyBtn"'), true, 'the key stays reachable from the lock');
+  assert.match(html, /class="key-gate-wordmark"><strong>فلوسي<\/strong>/, 'it carries the app identity');
+  assert.match(css, /\.face-lock \{ position: fixed; inset: 0; z-index: 132/, 'the lock covers the app, above the key gate');
+  assert.match(css, /\.face-lock\[hidden\] \{ display: none; \}/);
+});
+
+test('Face ID is a lock on top of the stored key, never a replacement for it', () => {
+  assert.equal(faceid.includes('floosi_access_key_v1'), false, 'the biometric module never touches the key');
+  assert.equal(faceid.includes('ACCESS_KEY_STORAGE'), false);
+  assert.match(app, /const ACCESS_KEY_STORAGE = 'floosi_access_key_v1'/, 'the key still lives where it did');
+  assert.match(faceid, /const FACEID_STORAGE = 'floosi_faceid_v1'/, 'the credential id is all that is stored');
+  assert.equal(/privateKey|password|pin/i.test(faceid), false, 'no secret is kept next to the credential');
+});
+
+test('the relying party is the page\'s own domain, which is what makes it work on github.io', () => {
+  assert.match(faceid, /function relyingPartyId\(\) \{\n  return location\.hostname;/, 'the RP ID is the running hostname');
+  assert.match(faceid, /rp: \{ id: relyingPartyId\(\), name: 'فلوسي' \}/);
+  assert.match(faceid, /rpId: record\.rpId \|\| relyingPartyId\(\)/, 'the unlock asks for the same RP ID');
+  assert.equal(/['"][a-z0-9.-]*github\.io['"]/.test(faceid), false, 'nothing is hard-coded to one host');
+});
+
+test('only the platform authenticator with user verification counts as Face ID', () => {
+  assert.match(faceid, /authenticatorAttachment: 'platform'/);
+  assert.match(faceid, /userVerification: 'required'/);
+  assert.match(faceid, /residentKey: 'discouraged'/, 'a device-bound lock does not need a discoverable credential');
+  assert.match(faceid, /isUserVerifyingPlatformAuthenticatorAvailable/, 'support is asked of the browser, not guessed from the device');
+  assert.match(faceid, /allowCredentials: \[\{ type: 'public-key', id: fromBase64url\(record\.credentialId\), transports: \['internal'\] \}\]/, 'only this device\'s credential can answer');
+});
+
+test('an answer that did not come from this device is not accepted', () => {
+  assert.match(faceid, /clientData\.type !== 'webauthn\.get'/, 'it must be an authentication, not a registration');
+  assert.match(faceid, /clientData\.challenge !== base64url\(challenge\)/, 'the challenge is echoed back');
+  assert.match(faceid, /clientData\.origin !== location\.origin/, 'the origin is checked');
+  assert.match(faceid, /crypto\.subtle\.digest\('SHA-256', new TextEncoder\(\)\.encode\(expectedRpId\)\)/, 'and so is the RP ID hash');
+  assert.match(faceid, /const userVerified = \(flags & 0x04\) !== 0/, 'user verification is required in the flags too');
+  assert.match(faceid, /return userPresent && userVerified;/);
+});
+
+test('a device with Face ID opens on the lock, and the key screen is still the way back in', () => {
+  assert.match(app, /if \(hasFaceId\(\)\) \{\n    const opened = await waitForFaceId\(\);\n    if \(!opened\) return;\n  \}/, 'the lock comes before any sync work');
+  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    openKeyGate\(\);\n    return;\n  \}/, 'a device with no key still gets the key screen first');
+  assert.match(app, /faceLockKeyBtn\.addEventListener\('click', \(\) => \{\n    settleFaceLock\(false\);\n    openKeyGate\(/, 'the fallback opens the key gate');
+  assert.match(app, /if \(result\.reason === 'missing'\) \{\n      settleFaceLock\(false\);\n      openKeyGate\(/, 'a credential that no longer exists falls back instead of locking him out');
+  assert.match(app, /const result = await unlockWithFaceId\(\);/, 'the lock asks the biometric module');
+});
+
+test('settings offers Face ID, and says the truth when the browser cannot do it', () => {
+  assert.equal(html.includes('id="faceIdCard"'), true);
+  assert.equal(html.includes('id="faceIdToggleBtn"'), true);
+  assert.equal(html.includes('id="faceIdBtnLabel"'), true);
+  assert.equal(html.includes('id="faceIdStatus"'), true);
+  assert.match(app, /faceIdToggleBtn\.addEventListener\('click', \(\) => \{ void toggleFaceId\(\); \}\)/);
+  assert.match(app, /await enrollFaceId\(\);/, 'enrolling happens from a tap, which is what Safari needs');
+  assert.match(app, /forgetFaceId\(\);/, 'and it can be turned off again');
+  assert.match(app, /if \(faceIdSupport === false\) \{\n    status\.textContent = 'المتصفح ده مابيدعمش الفتح بالبصمة/, 'an unsupported browser is told plainly');
+  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    openKeyGate\('اكتب مفتاح الوصول الأول/, 'Face ID is never offered without a key behind it');
+});
