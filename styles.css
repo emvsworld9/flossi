@@ -1,6 +1,11 @@
 @charset "UTF-8";
 :root {
   color-scheme: dark;
+  /* حواف الشاشة الحقيقية: دايناميك آيلاند فوق، وشرطة الهوم تحت، وحواف الشاشة
+     في الوضع الأفقي. الصفر على أي جهاز من غير حواف. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-inline: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
   --bg: #101714;
   --bg-soft: #141d19;
   --surface: #19231e;
@@ -36,7 +41,7 @@
 html { min-width: 320px; background: var(--bg); scroll-behavior: smooth; overscroll-behavior-y: contain; }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; -webkit-text-size-adjust: 100%; overscroll-behavior-y: contain; }
 /* سحب من فوق لتحديث بيانات الشيت — بيبان بس وقت السحب، ومش بياخد لمس. */
-.pull-refresh { position: fixed; inset-inline: 0; top: 0; z-index: 70; display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin-inline: auto; padding: 7px 13px; border: 1px solid var(--line-strong); border-radius: 0 0 13px 13px; background: rgba(19, 28, 23, .97); color: var(--muted); font-size: 9px; font-weight: 650; box-shadow: 0 10px 26px rgba(0, 0, 0, .28); pointer-events: none; transform: translateY(calc(-100% + var(--pull, 0px))); transition: transform 170ms cubic-bezier(.2, .7, .25, 1); }
+.pull-refresh { position: fixed; inset-inline: 0; top: var(--safe-top); z-index: 70; display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin-inline: auto; padding: 7px 13px; border: 1px solid var(--line-strong); border-radius: 0 0 13px 13px; background: rgba(19, 28, 23, .97); color: var(--muted); font-size: 9px; font-weight: 650; box-shadow: 0 10px 26px rgba(0, 0, 0, .28); pointer-events: none; transform: translateY(calc(-100% + var(--pull, 0px))); transition: transform 170ms cubic-bezier(.2, .7, .25, 1); }
 .pull-refresh.is-pulling { transition: none; }
 .pull-refresh.is-ready { color: var(--mint); border-color: rgba(124, 224, 179, .34); }
 .pull-refresh-spinner { width: 12px; height: 12px; flex: 0 0 auto; border: 1.6px solid rgba(124, 224, 179, .26); border-top-color: var(--mint); border-radius: 50%; }
@@ -93,7 +98,7 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .mini-icon-btn svg { width: 17px; height: 17px; }
 
 .main-area { grid-column: 1; grid-row: 1; min-width: 0; }
-.topbar { position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 78px; padding: 13px clamp(20px, 3.4vw, 48px); border-bottom: 1px solid var(--line); background: rgba(16,23,20,.89); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.topbar { position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: calc(78px + var(--safe-top)); padding: calc(13px + var(--safe-top)) clamp(20px, 3.4vw, 48px) 13px; border-bottom: 1px solid var(--line); background: rgba(16,23,20,.89); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .topbar-title-wrap h1 { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.2; }
 .topbar-title-wrap .eyebrow { margin-bottom: 3px; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
@@ -384,7 +389,7 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
   .nav-link > span:last-child { display: block; max-width: 100%; overflow: hidden; font-size: 8px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
   .nav-icon { width: 20px; height: 20px; }
   .nav-icon svg { width: 18px; height: 18px; }
-  .topbar { min-height: 64px; padding: 10px 15px; gap: 8px; }
+  .topbar { min-height: calc(64px + var(--safe-top)); padding: calc(10px + var(--safe-top)) calc(15px + var(--safe-inline)) 10px; gap: 8px; }
   .topbar-title-wrap h1 { font-size: 14px; }
   .topbar-title-wrap .eyebrow { display: none; }
   .topbar-actions { gap: 5px; }
@@ -729,7 +734,7 @@ body {
 /* Quick category access and weekly budget comparison */
 .quick-category-bar {
   position: sticky;
-  top: 0;
+  top: calc(78px + var(--safe-top));
   z-index: 25;
   display: flex;
   align-items: center;
@@ -811,7 +816,7 @@ body {
 .weekly-compare-item.is-over .weekly-bar-fill.is-spent { background: linear-gradient(90deg, #cf6878, #f17f88); }
 .weekly-compare-empty { padding: 10px 0; color: var(--faint); font-size: 9px; }
 @media (max-width: 700px) {
-  .quick-category-bar { padding: 7px 14px; gap: 6px; }
+  .quick-category-bar { top: calc(64px + var(--safe-top)); padding: 7px calc(14px + var(--safe-inline)); gap: 6px; }
   .quick-category-label { font-size: 8px; }
   .quick-category-chip { min-height: 32px; padding: 5px 9px; font-size: 8px; }
   .weekly-compare-item { grid-template-columns: minmax(0,1fr); gap: 8px; padding: 10px; }
@@ -962,12 +967,6 @@ body {
 .key-gate.is-refused .key-gate-note { color: var(--amber); }
 .key-gate-foot { margin: 0; padding: 0 8px; color: var(--muted); font-size: 10px; line-height: 1.8; text-align: center; }
 body.is-key-locked { overflow: hidden; }
-/* أول رسم قبل شاشة القفل: المحتوى مستخبي بمكانه (مش متشال) عشان القياسات تفضل صح
-   والتطبيق يبقى جاهز ورا القفل. السكريبت في index.html بيحط الكلاس ده قبل الرسم. */
-html.is-face-locked body { background: #0b110e; }
-html.is-face-locked .app-shell,
-html.is-face-locked .mobile-quick-fab,
-html.is-face-locked .pull-refresh { visibility: hidden; }
 @media (max-width: 380px) {
   .key-gate-card { padding: 18px 15px 16px; }
   .key-gate-intro h1 { font-size: 22px; }
@@ -1019,25 +1018,3 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
   textarea { font-size: 16px !important; }
 }
 
-/* ══ شاشة قفل Face ID: نفس لغة شاشة المفتاح، بس بزرار بصمة بدل خانة الكتابة ══ */
-.face-lock { position: fixed; inset: 0; z-index: 132; display: flex; overflow-y: auto; overscroll-behavior: contain; padding: max(20px, env(safe-area-inset-top)) 17px max(20px, env(safe-area-inset-bottom)); background: radial-gradient(120% 75% at 50% -10%, #1d2f27 0%, #111a16 48%, #0b110e 100%); cursor: pointer; }
-.face-lock[hidden] { display: none; }
-.face-lock::before { content: ""; position: fixed; inset: -12% -30% auto; height: 46%; background: radial-gradient(closest-side, rgba(124,224,179,.2), transparent 72%); pointer-events: none; }
-.face-lock-card { padding-bottom: 16px; }
-.face-lock-mark { width: 52px; height: 52px; color: #a0ebc7; background: linear-gradient(145deg, #2b4237, #18251f); border-radius: 17px; }
-.face-lock-mark svg { width: 34px; height: 34px; }
-.face-lock .key-gate-intro h1 { font-size: 23px; }
-.face-lock .key-gate-cta { min-height: 50px; font-size: 14px; }
-.face-lock .key-gate-cta:disabled { opacity: .65; cursor: default; }
-.face-lock .key-gate-status { text-align: center; min-height: 0; }
-/* الشاشة كلها بتشتغل كزرار، والخط ده هو اللي بيقول كده. */
-.face-lock-hint { margin: -2px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.8; text-align: center; }
-.face-lock-hint:empty { display: none; }
-.face-lock-alt { width: 100%; min-height: 42px; margin-top: 0; border-radius: 13px; font-size: 11.5px; font-weight: 700; }
-@media (max-width: 380px) {
-  .face-lock-card { padding: 18px 15px 16px; }
-  .face-lock .key-gate-intro h1 { font-size: 21px; }
-}
-@media (max-height: 560px) {
-  .face-lock { align-items: flex-start; }
-}

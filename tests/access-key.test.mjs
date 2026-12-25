@@ -23,8 +23,10 @@ test('every request the app makes carries the stored key', () => {
   assert.match(app, /sendBeacon\(appendAction\(state\.sheets\?\.url \|\| SHEETS_HARDCODED_URL, 'sync'\)/, 'and so does the beacon');
 });
 
-test('a device without a key asks for it once and stays locked until it is accepted', () => {
-  assert.match(app, /if \(!hasAccessKey\(\)\) \{\n    void refreshFaceIdSupport\(\);\n    openKeyGate\(\);\n    return;\n  \}/, 'init stops before any sync attempt');
+test('a device without a key opens the app anyway, and the key is only about sync', () => {
+  assert.match(app, /if \(!hasAccessKey\(\)\) setConnection\('المزامنة محتاجة مفتاح الوصول/, 'a missing key is a sync status, not a wall');
+  assert.equal(/openKeyGate\(\);\n    return;/.test(app), false, 'init never opens the gate by itself');
+  assert.equal(/\n    openKeyGate\(\)/.test(app), false, 'nothing opens the gate on load');
   assert.match(app, /async function probeAccessKey\(candidate\)/, 'the key is tested before it is saved');
   assert.match(app, /appendAction\(url, 'ping', \{ callback: '__floosi_cb__', key: candidate/, 'the probe uses the typed key, not the stored one');
   assert.match(app, /rememberAccessKey\(value\);/, 'only a key the server accepted is saved');
@@ -43,7 +45,8 @@ test('a device without a key asks for it once and stays locked until it is accep
 test('settings shows the key state and lets him replace it without clearing storage', () => {
   assert.equal(html.includes('id="accessKeyStatus"'), true);
   assert.equal(html.includes('id="changeKeyBtn"'), true);
-  assert.match(app, /changeKeyBtn\.addEventListener\('click', \(\) => openKeyGate\(/);
+  assert.match(app, /changeKeyBtn\.addEventListener\('click', \(\) => \{\n    const hasKey = hasAccessKey\(\);/, 'the settings button opens the key page, in the right mode');
+  assert.match(app, /\{ mode: hasKey \? 'update' : 'welcome' \}/, 'changing a key and setting one for the first time read differently');
   assert.match(app, /keyStatus\.textContent = hasAccessKey\(\)/);
 });
 
@@ -72,7 +75,7 @@ test('the gate is a welcome page, not a bare form', () => {
 });
 
 test('the welcome page keeps the existing behaviour: test, then save, then resume', () => {
-  assert.match(app, /function paintKeyGate\(\{ refused, mode \}\)/, 'welcome, re-key and the Face ID fallback share one layout');
+  assert.match(app, /function paintKeyGate\(\{ refused, mode \}\)/, 'welcome, re-key and the refused key share one layout');
   assert.match(app, /function setKeyGateStatus\(message, mode = ''\)/, 'the status line is set in one place');
   assert.match(app, /setKeyGateStatus\('بنتأكد من المفتاح…', 'checking'\)/);
   assert.match(app, /if \(!ok\) \{\n      setKeyGateStatus\('المفتاح مش مقبول/, 'a refused key is never saved');
