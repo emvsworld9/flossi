@@ -85,3 +85,7 @@ test('صفحة السحوبات موجودة في القائمة وفي شريط
   assert.match(app, /case 'new-withdrawal': extended\?\.openQuickAdd\(\{ type: 'withdrawal' \}\)/);
   assert.match(extended, /\['expense', 'income', 'transfer', 'withdrawal'\]\.includes\(type\)/);
 });
+
+test('السحب بيبدأ على «أخرى» مش على فئة المصروف الافتراضية', () => {
+  assert.match(extended, /if \(preset\.type === 'withdrawal' && !preset\.category\) \$\('quickCategory'\)\.value = 'other'/);
+});

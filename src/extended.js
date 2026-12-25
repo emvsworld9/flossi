@@ -16,7 +16,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261225d';
+} from './finance.js?v=20261225e';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -199,6 +199,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : type === 'withdrawal' ? 'حفظ السحب' : 'حفظ المصروف';
     const categoryLabel = $('quickCategoryLabelText');
     if (categoryLabel) categoryLabel.textContent = type === 'withdrawal' ? 'نوع السحب' : 'الفئة';
+    const descField = $('quickDesc');
+    if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : 'مثال: مواصلات الشغل';
     refreshQuickBalance();
   }
 
@@ -223,6 +225,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     $('quickCategory').value = preset.category || defaultQuickAddCategory(state().categories);
     setQuickType(preset.type || 'expense');
+    // السحب مالوش فئة شهرية طبيعية، فبيبدأ على «أخرى» بدل ما ياخد فئة المصروف الافتراضية بالغلط.
+    if (preset.type === 'withdrawal' && !preset.category) $('quickCategory').value = 'other';
     refreshQuickCap();
     // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
     show('quickAddDialog', 'quickAmount');
