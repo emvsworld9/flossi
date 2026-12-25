@@ -32,10 +32,10 @@ import {
   totalBudgetedCaps,
   toEGP,
   weeklyLineCopy,
-} from './finance.js?v=20261224zl';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261224zl';
-import { mountExtendedFeatures } from './extended.js?v=20261224zl';
-import { mountDatePickers } from './datepicker.js?v=20261224zl';
+} from './finance.js?v=20261225a';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261225a';
+import { mountExtendedFeatures } from './extended.js?v=20261225a';
+import { mountDatePickers } from './datepicker.js?v=20261225a';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -1414,7 +1414,8 @@ function openTransactionDialog(transaction = null) {
   toggleTransactionFields();
   renderTxCapWarning();
   byId('transactionDialog').showModal();
-  setTimeout(() => byId('txAmount').focus(), 40);
+  // التركيز جوه نفس اللمسة عشان كيبورد الأرقام يفتح لوحده على iOS (التأجيل بيلغي الإيماءة).
+  byId('txAmount').focus({ preventScroll: true });
 }
 
 function toggleTransactionFields() {

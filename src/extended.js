@@ -15,7 +15,7 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261224zl';
+} from './finance.js?v=20261225a';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -54,7 +54,17 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   const state = () => getState();
   const toast = (text, kind = 'success') => notify(text, kind);
-  const show = id => { const dialog = $(id); if (dialog && !dialog.open) dialog.showModal(); };
+  /* الفتح والتركيز في نفس اللمسة: iOS بيفتح كيبورد الأرقام من الإيماءة نفسها بس،
+     فأي تأجيل (setTimeout أو rAF) بيخلّي الكيبورد ما يفتحش لوحده. */
+  const focusNow = field => {
+    if (!field || document.activeElement === field) return;
+    try { field.focus({ preventScroll: true }); } catch { field.focus(); }
+  };
+  const show = (id, focusId = '') => {
+    const dialog = $(id);
+    if (dialog && !dialog.open) dialog.showModal();
+    if (focusId) focusNow($(focusId));
+  };
   const close = id => { const dialog = $(id); if (dialog?.open) dialog.close(); };
   const fmtMoney = (value, currency = 'EGP') => `${money(toEGP(value, currency, state().rates))}`;
   const nativeMoney = (value, currency = 'EGP') => `${preciseFormat.format(Number(value) || 0)} ${currency}`;
@@ -211,8 +221,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('quickCategory').value = preset.category || 'other';
     setQuickType(preset.type || 'expense');
     refreshQuickCap();
-    show('quickAddDialog');
-    setTimeout(() => $('quickAmount').focus(), 50);
+    // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
+    show('quickAddDialog', 'quickAmount');
+    focusNow($('quickAmount'));
   }
 
   function saveQuickAdd(event) {
