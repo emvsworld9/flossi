@@ -9,7 +9,7 @@ import {
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226g';
+} from './finance.js?v=20261226h';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -979,11 +979,12 @@ export function renderInsightsPage(analysis, fmt = {}) {
   if (analysis.hasData) {
     const elapsed = analysis.elapsedDays;
     const actual = daily.slice(0, elapsed).map(row => ({ x: row.day, y: row.cumulative }));
-    const spendingByDay = new Map((analysis.dailyRows || []).map(row => [row.day, row]));
+    // الرقم اللي في التلميح لازم يطابق الخط الأخضر: صرف اليوم، وإجمالي الصرف من أول الشهر.
+    const spendingByDay = new Map(daily.map(row => [row.day, row]));
     const paceHitTip = day => {
       const row = spendingByDay.get(day);
       if (!row) return null;
-      return `يوم ${day} · صرفت النهارده ${money(row.spending)} · إجمالي من أول الشهر ${money(row.cumulative)}`;
+      return `يوم ${day} · صرفت النهارده ${money(row.amount)} · إجمالي من أول الشهر ${money(row.cumulative)}`;
     };
     const series = [{ label: 'إجمالي اللي صرفته من أول الشهر', points: actual, color: '#6ff0b8', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `إجمالي لحد يوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
     // خطة الشهر بتترسم بس لو قريبة من أرقامك؛ لو أعلى بكتير بتضغط الرسم ويبقى مش مقروء،

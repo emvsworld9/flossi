@@ -253,3 +253,14 @@ test('cumulativeSince بيتجاهل أي شهر قبل شهر البداية', 
   const all = cumulativeSince({ transactions, rates: {}, startMonth: '2026-11', endMonth: '2026-12' });
   assert.equal(all.net, 2480, 'لو بدأ من نوفمبر بيجمع الشهرين');
 });
+
+test('تلميح إيقاع الصرف بيوري إجمالي الصرف من أول الشهر، مش الصافي', () => {
+  const analysis = buildInsights({ state: { transactions, rates: {} }, monthKey: '2026-12', today: '2026-12-07' });
+  const html = renderInsightsPage(analysis, {
+    money: value => `${Math.round(Number(value) || 0)} ج.م`,
+    percent: value => `${Math.round(Number(value) || 0)}%`,
+    monthLabel: () => 'ديسمبر 2026',
+  });
+  // يوم ٧ فيه سحب ٧٠، وإجمالي اللي خرج من أول الشهر ١٠٠ + ٥٠ + ٧٠ = ٢٢٠ (مش الصافي ١٧٨٠).
+  assert.match(html, /يوم 7 · صرفت النهارده 70 ج.م · إجمالي من أول الشهر 220 ج.م/);
+});
