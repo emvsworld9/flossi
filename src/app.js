@@ -12,6 +12,8 @@ import {
   categoryTotals,
   currentMonthKey,
   dailyExpectationCopy,
+  dailyExpectationPromptDue,
+  dailyExpectationSuggestions,
   dailyExpectationSummary,
   dailyResultCopy,
   describeCategoryCap,
@@ -37,12 +39,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226j';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226j';
-import { mountExtendedFeatures } from './extended.js?v=20261226j';
-import { mountDatePickers } from './datepicker.js?v=20261226j';
-import { goalAnalytics } from './goal-analytics.js?v=20261226j';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226j';
+} from './finance.js?v=20261226k';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226k';
+import { mountExtendedFeatures } from './extended.js?v=20261226k';
+import { mountDatePickers } from './datepicker.js?v=20261226k';
+import { goalAnalytics } from './goal-analytics.js?v=20261226k';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226k';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -110,6 +112,10 @@ let sheetLoadInFlight = false;
 let extended = null;
 let activePage = 'dashboard';
 let toastTimer = null;
+// سؤال «متوقع تصرف النهاردة قد إيه؟»: بعد ٦ الصبح، ومرة واحدة في كل فتحة للتطبيق.
+const DAILY_EXPECT_MIN_HOUR = 6;
+let dailyPromptShownThisLoad = false;
+let dailyPromptTimer = 0;
 
 function safeRead(key, fallback = null) {
   try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); }
@@ -553,6 +559,102 @@ function renderTodayExpectation() {
   bar.style.width = summary.hasExpectation ? `${Math.max(summary.ratio > 0 ? 3 : 0, Math.min(100, summary.ratio * 100))}%` : '0%';
   bar.style.background = summary.hasExpectation && summary.ratio > 1 ? 'linear-gradient(90deg,var(--danger),rgba(var(--danger-rgb),.55))' : '';
   byId('todayExpectCopy').textContent = dailyExpectationCopy(summary, money);
+  const editButton = byId('todayExpectEditBtn');
+  if (editButton) editButton.textContent = summary.hasExpectation ? 'تعديل' : 'حدد المتوقع';
+}
+
+/* ===== سؤال اليوم: «متوقع تصرف النهاردة قد إيه؟» =====
+   بيظهر أول ما يفتح التطبيق بعد ٦ الصبح، ولو اختار «مش دلوقتي» بيرجع في الفتحة
+   اللي بعدها. الإجابة بتتحفظ في نفس بياناته (dailyExpectations) وبتمشي مع الشيت،
+   فأول ما يجاوب على جهاز السؤال بيقف على باقي أجهزته. */
+function dailyPromptDue() {
+  return dailyExpectationPromptDue({
+    now: new Date(),
+    today: getCairoDate(),
+    expectations: state.dailyExpectations,
+    hour: DAILY_EXPECT_MIN_HOUR,
+  });
+}
+
+function scheduleDailyExpectationPrompt() {
+  clearTimeout(dailyPromptTimer);
+  const startedAt = Date.now();
+  const tick = () => {
+    if (dailyPromptShownThisLoad) return;
+    if (!dailyPromptDue()) return;
+    // البيانات بتوصل من الشيت بعد الرسم، فبنمهّل السؤال شوية لو التحميل شغال — بس
+    // مش أكتر من ٣ ثواني. السؤال عمره ما بيمنع التطبيق من إنه يفتح أو يرسم.
+    const waiting = sheetLoadInFlight || syncQueue?.isRunning();
+    if (waiting && Date.now() - startedAt < 3000) { dailyPromptTimer = setTimeout(tick, 350); return; }
+    openDailyExpectationPrompt();
+  };
+  dailyPromptTimer = setTimeout(tick, 700);
+}
+
+function dailyExpectationSuggestionsNow() {
+  const monthlyPlan = Object.values(state.coreBudget || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+  return dailyExpectationSuggestions({
+    transactions: state.transactions,
+    today: getCairoDate(),
+    rates: state.rates,
+    monthlyPlan,
+  });
+}
+
+function openDailyExpectationPrompt() {
+  const dialog = byId('dailyExpectDialog');
+  if (!dialog || dialog.open) return;
+  // مفيش سؤال فوق حاجة هو بيكتبها دلوقتي.
+  if (document.querySelector('dialog[open]')) return;
+  dailyPromptShownThisLoad = true;
+  const today = getCairoDate();
+  const existing = Number(state.dailyExpectations?.[today]) || 0;
+  const input = byId('dailyExpectInput');
+  if (input) input.value = existing > 0 ? String(existing) : '';
+  const chips = byId('dailyExpectSuggestions');
+  if (chips) {
+    const rows = dailyExpectationSuggestionsNow();
+    chips.innerHTML = rows
+      .map(row => `<button class="daily-expect-chip" type="button" data-daily-suggest="${row.amount}"><span>${escapeHTML(row.label)}</span><strong>${escapeHTML(money(row.amount))}</strong></button>`)
+      .join('');
+    chips.hidden = rows.length === 0;
+  }
+  dialog.showModal();
+  if (input) {
+    try { input.focus({ preventScroll: true }); }
+    catch { try { input.focus(); } catch { /* مش مهم */ } }
+  }
+}
+
+function closeDailyPromptIfAnswered() {
+  const dialog = byId('dailyExpectDialog');
+  if (!dialog?.open) return;
+  const input = byId('dailyExpectInput');
+  // لو لسه ما كتبش حاجة، وجه من جهاز تاني إن النهاردة متوقع، نقفل السؤال بدل ما نسأله تاني.
+  if (String(input?.value || '').trim()) return;
+  if (dailyPromptDue()) return;
+  dialog.close();
+  toast('متوقع النهاردة موجود بالفعل — قفلت السؤال.');
+}
+
+function saveDailyExpectationPrompt() {
+  const input = byId('dailyExpectInput');
+  const value = Number(String(input?.value || '').trim());
+  if (!Number.isFinite(value) || value <= 0) {
+    toast('اكتب مبلغ أكبر من صفر، أو اختار «مش دلوقتي».', 'error');
+    if (input) { try { input.focus(); } catch { /* مش مهم */ } }
+    return;
+  }
+  const today = getCairoDate();
+  const firstAnswer = !(Number(state.dailyExpectations?.[today]) > 0);
+  if (!storeDailyExpectation(value)) return;
+  byId('dailyExpectDialog')?.close();
+  toast(firstAnswer ? 'اتحفظ متوقع النهاردة — هقارنه باللي بتصرفه.' : 'اتحدّث متوقع النهاردة.');
+}
+
+function skipDailyExpectationPrompt() {
+  byId('dailyExpectDialog')?.close();
+  toast('تمام — هسألك تاني لما تفتح التطبيق.');
 }
 
 function dateOffset(dateKey, offset) {
@@ -1442,6 +1544,7 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   if (cartMerge.migrated) toast(`نقلنا ${cartMerge.migrated} من سلة المشتريات لأهداف الادخار.`);
   if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
   if (normalizedCategories.changed || sheetStillListsDeleted || cartMerge.migrated) queueSync();
+  closeDailyPromptIfAnswered();
   return true;
 }
 
@@ -1581,10 +1684,15 @@ function saveTodayExpectation() {
   const raw = String(input.value || '').trim();
   const value = raw === '' ? 0 : Number(raw);
   if (!Number.isFinite(value) || value < 0) { toast('اكتب مبلغاً صحيحاً موجباً أو صفراً.', 'error'); return; }
+  storeDailyExpectation(value);
+}
+
+/* الحفظ الوحيد لمتوقع اليوم: السؤال وصفحة الميزانية بيكتبوا نفس المكان ونفس المزامنة. */
+function storeDailyExpectation(value) {
   const today = getCairoDate();
   state.dailyExpectations = { ...(state.dailyExpectations || {}) };
   state.dailyExpectations[today] = Math.round(value * 100) / 100;
-  commitChanges(value > 0 ? 'اتحفظ متوقع النهارده.' : 'اتشال متوقع النهارده.');
+  return commitChanges(value > 0 ? 'اتحفظ متوقع النهارده.' : 'اتشال متوقع النهارده.');
 }
 
 function saveCoreBudget() {
@@ -1861,6 +1969,7 @@ function handleAction(button) {
   const action = button.dataset.action;
   switch (action) {
     case 'new-transaction': openTransactionDialog(); return true;
+    case 'daily-expect': openDailyExpectationPrompt(); return true;
     case 'new-withdrawal': extended?.openQuickAdd({ type: 'withdrawal' }); return true;
     case 'edit-transaction': {
       const tx = state.transactions.find(item => String(item.id) === String(button.dataset.id));
@@ -1988,6 +2097,19 @@ function initEvents() {
   const todayExpectInput = byId('todayExpectInput');
   if (todayExpectInput) todayExpectInput.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); saveTodayExpectation(); }
+  });
+  const dailyExpectForm = byId('dailyExpectForm');
+  if (dailyExpectForm) dailyExpectForm.addEventListener('submit', event => { event.preventDefault(); saveDailyExpectationPrompt(); });
+  const dailyExpectSkip = byId('dailyExpectSkipBtn');
+  if (dailyExpectSkip) dailyExpectSkip.addEventListener('click', skipDailyExpectationPrompt);
+  const dailyExpectSuggestions = byId('dailyExpectSuggestions');
+  if (dailyExpectSuggestions) dailyExpectSuggestions.addEventListener('click', event => {
+    const chip = event.target.closest('[data-daily-suggest]');
+    if (!chip) return;
+    const input = byId('dailyExpectInput');
+    if (!input) return;
+    input.value = String(Number(chip.dataset.dailySuggest) || '');
+    try { input.focus(); } catch { /* مش مهم */ }
   });
   byId('saveCoreBudgetBtn').addEventListener('click', saveCoreBudget);
   byId('transactionMonth').addEventListener('change', renderRecentTransactions);
@@ -2164,6 +2286,8 @@ async function init() {
   initChartTooltips();
   renderAll();
   showPage(getPageFromUrl());
+  // سؤال متوقع النهاردة بعد الرسم، وبعد مهلة قصيرة للتحميل الأول من الشيت.
+  scheduleDailyExpectationPrompt();
   if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
   // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
   extended?.postDueRecurring();

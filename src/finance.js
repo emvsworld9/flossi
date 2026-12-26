@@ -526,10 +526,63 @@ export function dailyExpectationSummary({ transactions = [], expectations = {}, 
 
 /** جملة تحليل اليوم: نفس الأرقام اللي فوق في كلمات. */
 export function dailyExpectationCopy(summary = {}, formatMoney = value => String(Math.round((Number(value) || 0) * 100) / 100)) {
-  if (!summary?.hasExpectation) return 'حدد متوقع صرفك النهارده من صفحة الميزانية عشان تشوف إنت ماشي إزاي قبل ما اليوم يخلص.';
+  if (!summary?.hasExpectation) return 'لسه ما حددتش متوقع النهاردة. اضغط «حدد المتوقع» أو اكتبه من صفحة الميزانية.';
   const remaining = Number(summary.remaining) || 0;
   if (remaining < 0) return `عدّيت متوقعك النهارده بـ ${formatMoney(Math.abs(remaining))}.`;
   return `فاضل ${formatMoney(remaining)} من متوقعك النهارده.`;
+}
+
+/** الساعة في القاهرة (0–23) — سؤال اليوم بيبدأ بعد ٦ الصبح. */
+export function getCairoHour(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hour12: false }).formatToParts(date);
+  const hour = Number(parts.find(part => part.type === 'hour')?.value);
+  return Number.isFinite(hour) ? hour % 24 : 0;
+}
+
+export const DAILY_EXPECT_PROMPT_HOUR = 6;
+
+/**
+ * سؤال «متوقع تصرف النهاردة قد إيه؟» بييجي أول ما يفتح التطبيق بعد ٦ الصبح،
+ * وبيرجع في الفتحة اللي بعدها لو اختار «مش دلوقتي». الإجابة نفسها (متوقع موجب
+ * لليوم) هي اللي بتقفل السؤال لليوم كله، وبتوصل مع الشيت فبتقفله على كل أجهزته.
+ */
+export function dailyExpectationPromptDue({ now = new Date(), today = getCairoDate(now), expectations = {}, hour = DAILY_EXPECT_PROMPT_HOUR } = {}) {
+  if (getCairoHour(now) < hour) return false;
+  return !(Number(expectations && expectations[today]) > 0);
+}
+
+/**
+ * اقتراحات سريعة لسؤال اليوم من أرقامه هو: زي إمبارح، ومتوسط آخر ٧ أيام، وحصة
+ * اليوم من خطة الشهر. الأرقام بتتقرب لعشرة (خمسين لو كبيرة) وبترجع من غير تكرار،
+ * عشان الإجابة تبقى دوسة واحدة على الموبايل.
+ */
+export function dailyExpectationSuggestions({ transactions = [], today = getCairoDate(), rates = {}, monthlyPlan = 0 } = {}) {
+  const expenses = (Array.isArray(transactions) ? transactions : []).filter(tx => tx && tx.type === 'expense');
+  const dayTotal = dateKey => expenses
+    .filter(tx => String(tx.date || '') === dateKey)
+    .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
+  const shift = offset => {
+    const date = new Date(`${today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  };
+  const round = value => {
+    const step = value >= 1000 ? 50 : 10;
+    return Math.max(step, Math.round(value / step) * step);
+  };
+  const rows = [];
+  const push = (key, label, value) => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const rounded = round(amount);
+    if (rows.some(row => row.amount === rounded)) return;
+    rows.push({ key, label, amount: rounded });
+  };
+  push('yesterday', 'زي إمبارح', dayTotal(shift(-1)));
+  const week = [1, 2, 3, 4, 5, 6, 7].reduce((sum, offset) => sum + dayTotal(shift(-offset)), 0);
+  push('week', 'متوسط الأسبوع', week / 7);
+  if (Number(monthlyPlan) > 0) push('plan', 'حصة اليوم من خطتك', Number(monthlyPlan) / daysInMonth(today.slice(0, 7)));
+  return rows.slice(0, 3);
 }
 
 /**

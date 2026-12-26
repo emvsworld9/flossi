@@ -513,6 +513,8 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
   .url-row .button { width: 100%; }
   .settings-actions .button { min-height: 35px; }
   .modal { width: 100%; max-width: none; max-height: 91dvh; padding: 19px 16px calc(17px + env(safe-area-inset-bottom,0px)); border-radius: 21px 21px 0 0; }
+  /* سؤال اليوم شيت قصير: يلزق في تحت الشاشة بدل ما يوقف في نصها. */
+  .modal.daily-expect-dialog { margin: auto auto 0; }
   .modal::backdrop { background: rgba(2,7,4,.55); }
   .form-grid { gap: 8px; }
   .modal-heading h2 { font-size: 17px; }
@@ -1036,6 +1038,52 @@ body.is-key-locked { overflow: hidden; }
   .today-expect-facts span { font-size: 8px; }
   .today-expect-facts strong { font-size: 11px; }
 }
+.today-expect-head-side { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.today-expect-head-side .subtle-tag { margin: 0; }
+.today-expect .text-link { padding: 2px 4px; }
+
+/* ══ سؤال اليوم: متوقع تصرف النهاردة قد إيه؟ ══ */
+.daily-expect-dialog form { gap: 9px; }
+.daily-expect-dialog .modal-heading { margin-bottom: 2px; }
+.daily-expect-dialog h2 { font-size: 20px; line-height: 1.35; }
+.daily-expect-lead { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.daily-expect-dialog .form-label { margin-top: 2px; font-size: 10px; }
+.daily-expect-dialog input[type="number"] {
+  width: 100%; min-height: 54px; padding: 8px 14px; border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); background: var(--field-bg); color: var(--text);
+  font-family: var(--font-display); font-size: 26px; font-weight: 800; text-align: center;
+  font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield;
+}
+.daily-expect-dialog input[type="number"]::-webkit-outer-spin-button,
+.daily-expect-dialog input[type="number"]::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+.daily-expect-dialog input[type="number"]::placeholder { color: var(--faint); font-size: 17px; font-weight: 600; }
+.daily-expect-dialog input[type="number"]:focus { border-color: var(--mint); outline: none; box-shadow: 0 0 0 3px var(--mint-bg); }
+.daily-expect-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.daily-expect-chips[hidden] { display: none; }
+.daily-expect-chip {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 11px;
+  border: 1px dashed var(--line-strong); border-radius: 99px; background: transparent;
+  color: var(--text-soft); font-family: inherit; font-size: 10px; cursor: pointer;
+}
+.daily-expect-chip strong { color: var(--mint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.daily-expect-chip:hover { border-color: var(--mint); background: var(--mint-bg); }
+.daily-expect-dialog .modal-actions { margin-top: 2px; }
+.daily-expect-dialog .modal-actions .button { flex: 1 1 0; justify-content: center; }
+.daily-expect-foot { margin: 0; color: var(--faint); font-size: 9px; line-height: 1.7; text-align: center; }
+
+/* كارت متوقع النهاردة في تحليلاتي: نفس ستايل كارت الداشبورد */
+.ins-daily-expect .ins-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
+.ins-daily-expect .ins-fact { padding: 9px 10px; }
+.ins-daily-expect .ins-fact span { font-size: 8.5px; }
+.ins-daily-expect .ins-fact strong { font-size: 13px; }
+.ins-daily-expect-meter { margin-top: 12px; }
+@media (max-width: 360px) {
+  .ins-daily-expect .ins-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ins-empty-action { display: grid; gap: 10px; justify-items: center; }
+.ins-empty-action p { margin: 0; }
+.ins-empty-action .button { min-height: 38px; }
+.ins-fact.is-negative strong { color: var(--danger); }
 
 /* ══ الزوم عند اللمس على الموبايل ══
    سفاري على iOS بيعمل زوم على الصفحة ويسيبها مزوّمة لو الخانة اللي عليها التركيز خطها
@@ -1054,8 +1102,8 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 
 @media (max-width: 700px), (pointer: coarse) {
   /* الخانات اللي بتاخد تركيز وبتفتح كيبورد. ماعدا خانة المبلغ الكبيرة (32px أصلاً)
-     والتشيك بوكس والراديو واللون والملفات — دول مش بيعملوا زوم. */
-  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not(#quickAmount),
+     وخانة سؤال اليوم (26px) والتشيك بوكس والراديو واللون والملفات — دول مش بيعملوا زوم. */
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not(#quickAmount):not(#dailyExpectInput),
   select,
   textarea { font-size: 16px !important; }
 }

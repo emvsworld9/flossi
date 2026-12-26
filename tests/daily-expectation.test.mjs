@@ -38,7 +38,8 @@ test('من غير متوقع، الرقم مش بيتخترع والصرف ال�
   assert.equal(summary.expected, 0);
   assert.equal(summary.spent, 40);
   assert.equal(summary.remaining, -40);
-  assert.match(dailyExpectationCopy(summary), /حدد متوقع صرفك النهارده من صفحة الميزانية/);
+  assert.match(dailyExpectationCopy(summary), /لسه ما حددتش متوقع النهاردة/);
+  assert.match(dailyExpectationCopy(summary), /من صفحة الميزانية/);
 });
 
 test('متوقع يوم تاني مش بيأثر على النهارده، والصفر معناه مفيش متوقع', () => {

@@ -5,11 +5,14 @@ import {
   LEGACY_CATEGORY_ALIASES,
   calculateWealth,
   currentMonthKey,
+  dailyExpectationCopy,
+  dailyExpectationSummary,
   daysInMonth,
+  getCairoDate,
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226j';
+} from './finance.js?v=20261226k';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -545,6 +548,13 @@ export function buildInsights({
   });
   const cumulative = cumulativeSince({ transactions, rates, startMonth: CUMULATIVE_EPOCH, endMonth: month });
   const top = topExpenses({ transactions, monthKey: month, rates, limit: 5, categoryName, categoryIcon });
+  // متوقع النهاردة: نفس حساب كارت الداشبورد، عشان الرقمين ما يتعارضوش.
+  const dailyExpectation = dailyExpectationSummary({
+    transactions,
+    expectations: state.dailyExpectations || {},
+    today: today || getCairoDate(),
+    rates,
+  });
   const hasData = flow.count > 0;
   return {
     month,
@@ -561,6 +571,7 @@ export function buildInsights({
     },
     todaySpending,
     todayDay: todayRow.day,
+    dailyExpectation,
     daily,
     dailyRows,
     cumulative,
@@ -878,6 +889,10 @@ export function insightSummary(analysis, fmt = {}) {
   if (isCurrentMonth && forecast > 0) {
     lines.push(`لو كملت بنفس معدل ${money(analysis.averagePerDay)} في اليوم، آخر الشهر هتوصل حوالي ${money(forecast)}.`);
   }
+  const todayExpectation = analysis.dailyExpectation;
+  if (isCurrentMonth && todayExpectation?.hasExpectation && todayExpectation.remaining < 0) {
+    lines.push(`عدّيت متوقعك النهارده بـ ${money(Math.abs(todayExpectation.remaining))}.`);
+  }
   if (income.total > 0) {
     const names = income.sources.slice(0, 3).map(source => source.label);
     lines.push(`فلوسك جاية من ${names.join('، ')}${income.sources.length > 3 ? ' وغيرها' : ''}.`);
@@ -927,6 +942,32 @@ export function renderInsightsPage(analysis, fmt = {}) {
     + `<span class="ins-withdraw-main"><strong>سحبت في ${esc(monthName)}: ${esc(money(wd.month))}</strong>`
     + `<small>${wd.monthCount > 0 ? `${wd.monthCount} سحبة · ` : ''}مش محسوبة في مصروف الشهر ولا في الفئات · إجمالي سحوباتك من الأول ${esc(money(wd.total))}</small></span>`
     + `</div>`);
+
+  /* 1ج) متوقع النهاردة مقابل اللي اتصرف فعلاً — لليوم الحالي بس */
+  if (analysis.isCurrentMonth) {
+    const expectation = analysis.dailyExpectation || {};
+    const hasExpectation = expectation.hasExpectation === true;
+    const over = hasExpectation && expectation.remaining < 0;
+    const ratio = hasExpectation ? Math.max(expectation.ratio > 0 ? 3 : 0, Math.min(100, expectation.ratio * 100)) : 0;
+    const expectationBody = hasExpectation
+      ? `<div class="ins-facts">${[
+        factBox('متوقع النهاردة', money(expectation.expected), 'الرقم اللي انت كتبته'),
+        factBox('اتصرف فعلاً', money(expectation.spent), 'من كل الفئات'),
+        factBox(over ? 'زيادة عن المتوقع' : 'الباقي من المتوقع', money(expectation.remaining, { sign: true }), over ? 'عدّيت اللي خططته' : 'لسه معاك', over ? 'is-negative' : ''),
+      ].join('')}</div>`
+        + `<div class="meter-track ins-daily-expect-meter"><span style="width:${ratio}%${over ? ';background:var(--danger)' : ''}"></span></div>`
+      : `<div class="ins-empty ins-empty-action"><p>${esc('لسه ما حددتش متوقع النهاردة.')}</p><button class="button button-mint" type="button" data-action="daily-expect">حدد متوقع النهاردة</button></div>`;
+    parts.push(panel({
+      eyebrow: 'النهاردة',
+      title: 'متوقع النهاردة مقابل اللي اتصرف',
+      tag: dateLabel(expectation.date || analysis.month),
+      body: expectationBody,
+      note: hasExpectation
+        ? `${dailyExpectationCopy(expectation, money)} الرقم ده للمقارنة بس، مش داخل في خطة الشهر ولا ميزانية اليوم.`
+        : 'السؤال بييجي أول ما تفتح التطبيق بعد ٦ الصبح، ولو قلت «مش دلوقتي» بيرجع تاني في الفتحة اللي بعدها.',
+      className: 'ins-daily-expect',
+    }));
+  }
 
   /* 2) الخلاصة */
   const summaryLines = insightSummary(analysis, fmt);

@@ -27,18 +27,18 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261226j">
+  <link rel="stylesheet" href="styles.css?v=20261226k">
   <link rel="stylesheet" href="assets/fonts/fonts.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="polish.css">
   <!-- تحميل موديولات التطبيق بالتوازي مع الصفحة بدل ما تستنى بعضها بالدور. -->
-  <link rel="modulepreload" href="src/app.js?v=20261226j">
-  <link rel="modulepreload" href="src/finance.js?v=20261226j">
-  <link rel="modulepreload" href="src/extended.js?v=20261226j">
-  <link rel="modulepreload" href="src/datepicker.js?v=20261226j">
-  <link rel="modulepreload" href="src/sync-queue.js?v=20261226j">
-  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226j">
-  <link rel="modulepreload" href="src/insights.js?v=20261226j">
+  <link rel="modulepreload" href="src/app.js?v=20261226k">
+  <link rel="modulepreload" href="src/finance.js?v=20261226k">
+  <link rel="modulepreload" href="src/extended.js?v=20261226k">
+  <link rel="modulepreload" href="src/datepicker.js?v=20261226k">
+  <link rel="modulepreload" href="src/sync-queue.js?v=20261226k">
+  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226k">
+  <link rel="modulepreload" href="src/insights.js?v=20261226k">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -136,7 +136,7 @@
           </div>
 
           <article class="panel today-expect">
-            <div class="panel-heading"><div><p class="eyebrow">تحليل اليوم</p><h3>متوقع صرف النهارده</h3></div><span class="subtle-tag" id="todayExpectTag">—</span></div>
+            <div class="panel-heading"><div><p class="eyebrow">تحليل اليوم</p><h3>متوقع صرف النهارده</h3></div><div class="today-expect-head-side"><button class="text-link" type="button" data-action="daily-expect" id="todayExpectEditBtn">حدد المتوقع</button><span class="subtle-tag" id="todayExpectTag">—</span></div></div>
             <div class="today-expect-facts"><div><span>متوقع النهارده</span><strong id="todayExpectValue">—</strong></div><div><span>اتصرف فعلاً</span><strong id="todaySpentValue">—</strong></div><div><span id="todayDiffLabel">الباقي من المتوقع</span><strong id="todayDiffValue">—</strong></div></div>
             <div class="meter-track"><span id="todayExpectProgress"></span></div>
             <p class="muted small-copy today-expect-copy" id="todayExpectCopy">حدد متوقع صرفك النهارده من صفحة الميزانية عشان تشوف إنت ماشي إزاي قبل ما اليوم يخلص.</p>
@@ -368,6 +368,18 @@
 
   <dialog class="modal modal-narrow" id="categoryDialog" aria-labelledby="categoryDialogTitle"><form id="categoryForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">تصنيف يناسب طريقتك</p><h2 id="categoryDialogTitle">فئة جديدة</h2></div><button class="mini-icon-btn" type="button" data-close="categoryDialog" aria-label="إغلاق">×</button></div><input id="categoryEditKey" type="hidden"><label class="form-label">اسم الفئة<input id="categoryName" maxlength="40" required></label><div class="form-grid"><label class="form-label">أيقونة<input id="categoryIcon" maxlength="8" value="🧾"></label><label class="form-label">اللون<input id="categoryColor" type="color" value="#7ce0b3"></label></div><label class="essential-switch"><input id="categoryEssential" type="checkbox"><span><strong>فئة أساسية</strong><small>تدخل في حساب الحد اليومي</small></span></label><div class="modal-actions"><button class="button button-quiet" type="button" data-close="categoryDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ الفئة</button></div></form></dialog>
 
+  <dialog class="modal modal-narrow daily-expect-dialog" id="dailyExpectDialog" aria-labelledby="dailyExpectTitle">
+    <form id="dailyExpectForm" method="dialog" novalidate>
+      <div class="modal-heading"><div><p class="eyebrow">سؤال النهاردة</p><h2 id="dailyExpectTitle">متوقع تصرف النهاردة قد إيه؟</h2></div></div>
+      <p class="daily-expect-lead">رقم واحد بس، وبعدين أشوفه جنب اللي بتصرفه فعلاً.</p>
+      <label class="form-label" for="dailyExpectInput">متوقع صرفك النهاردة بالجنيه</label>
+      <input id="dailyExpectInput" type="number" min="1" step="10" inputmode="decimal" placeholder="اكتب المبلغ" autocomplete="off">
+      <div class="daily-expect-chips" id="dailyExpectSuggestions" hidden></div>
+      <div class="modal-actions"><button class="button button-quiet" id="dailyExpectSkipBtn" type="button">مش دلوقتي</button><button class="button button-primary" type="submit">تمام، احفظه</button></div>
+      <p class="daily-expect-foot">لو قلت «مش دلوقتي» هسألك تاني لما تفتح التطبيق.</p>
+    </form>
+  </dialog>
+
   <dialog class="modal modal-narrow" id="recurringDialog" aria-labelledby="recurringDialogTitle"><form id="recurringForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">قالب بدون خصم تلقائي</p><h2 id="recurringDialogTitle">مصروف متكرر</h2></div><button class="mini-icon-btn" type="button" data-close="recurringDialog" aria-label="إغلاق">×</button></div><input id="recurringEditIndex" type="hidden"><label class="form-label">الوصف<input id="recurringDesc" maxlength="70" required></label><div class="form-grid"><label class="form-label">المبلغ<input id="recurringAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required></label><label class="form-label">يوم الشهر<input id="recurringDay" type="number" min="1" max="31" inputmode="numeric" value="1" required></label></div><div class="form-grid"><label class="form-label">الفئة<select id="recurringCategory"></select></label><label class="form-label">المحفظة<select id="recurringWallet"></select></label></div><div class="modal-actions"><button class="button button-quiet" type="button" data-close="recurringDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ القالب</button></div></form></dialog>
 
   <div class="mobile-more-menu" id="mobileMoreMenu" hidden>
@@ -415,7 +427,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261226j';
+      var BUILD = '20261226k';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -429,7 +441,7 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261226j"></script>
-  <script type="module" src="src/polish.js?v=20261226j"></script>
+  <script type="module" src="src/app.js?v=20261226k"></script>
+  <script type="module" src="src/polish.js?v=20261226k"></script>
 </body>
 </html>
