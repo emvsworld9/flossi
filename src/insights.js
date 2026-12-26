@@ -5,6 +5,7 @@ import {
   LEGACY_CATEGORY_ALIASES,
   calculateWealth,
   countsAsSpending,
+  countsInDailySpending,
   currentMonthKey,
   dailyExpectationCopy,
   dailyExpectationSummary,
@@ -13,7 +14,7 @@ import {
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226u';
+} from './finance.js?v=20261226v';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -215,7 +216,7 @@ export function dailySpending({ transactions = [], monthKey = currentMonthKey(),
   const days = daysInMonth(monthKey);
   const buckets = new Array(days).fill(0);
   transactions.forEach(transaction => {
-    const counts = countsAsSpending(transaction) || (includeWithdrawals && transaction.type === 'withdrawal' && !countsAsSpending(transaction));
+    const counts = countsInDailySpending(transaction) || (includeWithdrawals && transaction.type === 'withdrawal');
     if (!counts || monthOf(transaction) !== monthKey) return;
     const day = Number(String(transaction.date || '').slice(8, 10));
     if (day >= 1 && day <= days) buckets[day - 1] += amountEGP(transaction, rates);
@@ -524,9 +525,9 @@ export function buildInsights({
   const dailyRows = dailyNet({ transactions, monthKey: month, rates });
   const isCurrent = today ? month === today.slice(0, 7) : month === currentMonthKey();
   const elapsed = isCurrent ? Math.max(1, Math.min(days, Number(String(today).slice(8, 10)) || days)) : days;
-  // «صرفت» في الصفحة دي = المصروف بس. السحوبات ليها رقمها لوحدها (flow.withdrawal)
-  // عشان الشهر ما يبانش تقيل بحاجات بتتشتري مرة في السنة، ولسه بتتخصم في التراكمي.
-  const spending = flow.expense;
+  // «مصروف الشهر» هنا = اللي خرج من محافظك: المصروف + السحوبات، كل حركة مرة واحدة
+  // (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦). السحوبات لسه ليها رقمها لوحدها تحت، بس مش بتتحسب مرتين.
+  const spending = flow.spending;
   const averagePerDay = elapsed > 0 ? round2(spending / elapsed) : 0;
   const forecast = spending > 0 ? round2((spending / elapsed) * days) : 0;
   // صرف اليوم اللي احنا واقفين عليه لوحده — غير إجمالي الشهر. اللبس بينهم هو اللي كان مضيّع أيمن.
@@ -579,8 +580,8 @@ export function buildInsights({
     cumulative,
     cumulativeEpoch: CUMULATIVE_EPOCH,
     budget,
-    budgetLeft: budget > 0 ? round2(budget - flow.expense) : null,
-    budgetProgress: budget > 0 ? (flow.expense / budget) * 100 : 0,
+    budgetLeft: budget > 0 ? round2(budget - spending) : null,
+    budgetProgress: budget > 0 ? (spending / budget) * 100 : 0,
     averagePerDay,
     forecast,
     savingRate: flow.income > 0 ? (flow.net / flow.income) * 100 : 0,
@@ -878,7 +879,7 @@ export function insightSummary(analysis, fmt = {}) {
   const spent = Number.isFinite(Number(analysis.spending)) ? Number(analysis.spending) : flow.expense;
   lines.push(`صرفت ${money(spent)} ودخلك ${money(flow.income)}، فالصافي ${money(flow.net, { sign: true })}.`);
   if (flow.withdrawal > 0) {
-    lines.push(`وسحبت كمان ${money(flow.withdrawal)} في ${stats.withdrawalCount} سحبة، ودي مش محسوبة في المصروف.`);
+    lines.push(`وسحبت كمان ${money(flow.withdrawal)} في ${stats.withdrawalCount} سحبة، داخلة في مصروف الشهر بس مش في المصروف اليومي.`);
   }
   if (categories.rows[0]) {
     lines.push(`أكبر بند صرف «${categories.rows[0].name}» بـ ${money(categories.rows[0].amount)}، يعني ${percent(categories.rows[0].share)} من مصروف الشهر.`);
@@ -942,7 +943,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
   parts.push(`<div class="ins-withdraw${wd.month > 0 ? ' has-amount' : ''}">`
     + `<span class="ins-withdraw-icon" aria-hidden="true">↗</span>`
     + `<span class="ins-withdraw-main"><strong>سحبت في ${esc(monthName)}: ${esc(money(wd.month))}</strong>`
-    + `<small>${wd.monthCount > 0 ? `${wd.monthCount} سحبة · ` : ''}مش محسوبة في مصروف الشهر ولا في الفئات · إجمالي سحوباتك من الأول ${esc(money(wd.total))}</small></span>`
+    + `<small>${wd.monthCount > 0 ? `${wd.monthCount} سحبة · ` : ''}داخلة في مصروف الشهر مرة واحدة · ومش في المصروف اليومي ولا في الفئات · إجمالي سحوباتك من الأول ${esc(money(wd.total))}</small></span>`
     + `</div>`);
 
   /* 1ج) متوقع النهاردة مقابل اللي اتصرف فعلاً — لليوم الحالي بس */
@@ -976,9 +977,10 @@ export function renderInsightsPage(analysis, fmt = {}) {
   parts.push(`<article class="ins-summary"><span class="ins-summary-star" aria-hidden="true">✦</span><div><strong>الخلاصة في ${esc(monthName)}</strong><ul>${summaryLines.map(line => `<li>${esc(line)}</li>`).join('')}</ul></div></article>`);
 
   /* 3) شهر بشهر */
+  // عمود «مصروف» في الجدول والرسم = اللي خرج فعلاً من المحافظ: المصروف + السحوبات.
   const monthlyGroups = monthly.map(row => ({
     label: shortMonthLabel(row.month),
-    values: [row.income, row.expense],
+    values: [row.income, round2(row.expense + row.withdrawal)],
     net: row.net,
   }));
   const monthlyTable = monthly.filter(row => row.count > 0 || row.month === analysis.month);
@@ -990,7 +992,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: themeColor('chart-income', '#79e2c0') }, { label: 'مصروف', color: themeColor('chart-expense', '#f092a4') }], label: 'الدخل والمصروف شهر بشهر', format: money, width: chartWidth, height: chartHeight })}</div>`
       + `<div class="ins-table" role="table" aria-label="جدول الشهور">`
       + `<div class="ins-tr ins-th" role="row"><span>الشهر</span><span>دخل</span><span>مصروف</span><span>صافي</span></div>`
-      + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
+      + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense + row.withdrawal))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
       + `</div>`,
     note: 'كل شهر ليه عمودين: الدخل والمصروف. الصافي في الجدول تحت (الدخل ناقص المصروف والسحب)، والمنحنى اللي بعده بيوضّحه شهر ورا شهر.',
   }));
@@ -1029,7 +1031,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
         + `<div class="ins-bridge-row"><span class="ins-bridge-label">دخل من أول ${esc(startLabel)}<small>كل الدخل المسجل في الفترة دي</small></span><strong class="is-up">${esc(signedMoney(cumulative.income))}</strong></div>`
         + `<div class="ins-bridge-row"><span class="ins-bridge-label">صرفت من أول ${esc(startLabel)}<small>مصروف عادي، من غير السحوبات</small></span><strong class="${cumulative.expense > 0 ? 'is-down' : ''}">${esc(signedMoney(-cumulative.expense))}</strong></div>`
         + (cumulative.withdrawal > 0
-          ? `<div class="ins-bridge-row"><span class="ins-bridge-label">سحبت من أول ${esc(startLabel)}<small>خرج من محافظك ومش مصروف</small></span><strong class="is-down">${esc(signedMoney(-cumulative.withdrawal))}</strong></div>`
+          ? `<div class="ins-bridge-row"><span class="ins-bridge-label">سحبت من أول ${esc(startLabel)}<small>خرج من محافظك في سحوبات</small></span><strong class="is-down">${esc(signedMoney(-cumulative.withdrawal))}</strong></div>`
           : '')
         + `<div class="ins-bridge-row is-total"><span class="ins-bridge-label">= التراكمي</span><strong class="${cumulative.net < 0 ? 'is-down' : 'is-up'}">${esc(signedMoney(cumulative.net))}</strong></div>`
         + `</div>`

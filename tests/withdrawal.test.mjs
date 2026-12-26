@@ -46,10 +46,10 @@ test('ملخص السحوبات يجمع الشهر والإجمالي وكل ش
   assert.deepEqual(summary.months.map(item => item.monthKey), ['2026-12', '2026-11']);
 });
 
-test('السحب مش داخل في مصروف الشهر ولا مصروف النهارده', () => {
+test('السحب داخل في مصروف الشهر، وبره مصروف النهارده', () => {
   const transactions = [withdrawal({ amount: 700 }), expense({ amount: 100 })];
   const metrics = calculateMonthMetrics({ transactions, monthKey, today: '2026-12-20', categories, rates: {} });
-  assert.equal(metrics.expenses, 100, 'المصروف الشهري من المصروفات بس');
+  assert.equal(metrics.expenses, 800, 'مصروف الشهر = المصروفات + السحوبات، كل حركة مرة واحدة');
   const daily = calculateDailyRollover({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
   assert.equal(daily.allSpentToday, 100, 'صرف النهارده كله من غير السحب');
   assert.equal(daily.essentialSpentToday, 100, 'السحب مش من الفئات الأساسية كمان');
@@ -88,7 +88,7 @@ test('السحب بيقل من رصيد المحفظة زي المصروف', () 
 test('صفحة السحوبات موجودة في القائمة وفي شريط المزيد وفي شاشة الحركة', () => {
   assert.match(html, /id="page-withdrawals" data-view="withdrawals"/);
   assert.match(html, /data-page="withdrawals"/);
-  assert.match(html, /<option value="withdrawal">سحب \(خارج المصاريف\)<\/option>/);
+  assert.match(html, /<option value="withdrawal">سحب \(بره المصروف اليومي\)<\/option>/);
   assert.match(html, /<button type="button" data-quick-type="withdrawal">سحب<\/button>/);
   assert.match(html, /<option value="withdrawal">سحوبات<\/option>/);
   assert.match(html, /data-action="new-withdrawal"/);

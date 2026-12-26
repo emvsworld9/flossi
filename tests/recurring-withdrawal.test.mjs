@@ -47,7 +47,7 @@ test('السحب المتكرر بيتحسب مصروف، والسحب اللي 
 test('مصروف الشهر والفئات بيشوفوا السحب المتكرر، والسحب العادي مش فيهم', () => {
   const transactions = [RECURRING_WITHDRAWAL, ONE_OFF_WITHDRAWAL];
   const metrics = calculateMonthMetrics({ transactions, monthKey: '2026-12', today: '2026-12-20', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
-  assert.equal(metrics.expenses, 400, 'السحب المتكرر بس هو اللي في مصروف الشهر');
+  assert.equal(metrics.expenses, 1300, 'مصروف الشهر = المصروف المتكرر + السحب اللي بإيده، كل حركة مرة واحدة');
   assert.equal(categoryMonthSpent({ transactions, monthKey: '2026-12', key: 'cat-gym', categories: CATEGORIES, rates: RATES }), 400);
   assert.equal(categoryMonthSpent({ transactions, monthKey: '2026-12', key: 'cat-clothes', categories: CATEGORIES, rates: RATES }), 0, 'السحب العادي مش في الفئات');
   const totals = categoryTotals([RECURRING_WITHDRAWAL, ONE_OFF_WITHDRAWAL], '2026-12', CATEGORIES, RATES);

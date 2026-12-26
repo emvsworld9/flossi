@@ -40,14 +40,14 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226u';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226u';
-import { mountExtendedFeatures } from './extended.js?v=20261226u';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226u';
-import { mountDatePickers } from './datepicker.js?v=20261226u';
-import { mountDayPicker } from './daypicker.js?v=20261226u';
-import { goalAnalytics } from './goal-analytics.js?v=20261226u';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226u';
+} from './finance.js?v=20261226v';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226v';
+import { mountExtendedFeatures } from './extended.js?v=20261226v';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226v';
+import { mountDatePickers } from './datepicker.js?v=20261226v';
+import { mountDayPicker } from './daypicker.js?v=20261226v';
+import { goalAnalytics } from './goal-analytics.js?v=20261226v';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226v';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -61,7 +61,7 @@ const REMOTE_POLL_MAX_MS = 300000;
 const PAGE_META = {
   dashboard: ['نظرة عامة', 'ملخصك المالي'],
   transactions: ['المعاملات', 'دخل ومصروف واضحين'],
-  withdrawals: ['السحوبات', 'خرج ومش من المصاريف'],
+  withdrawals: ['السحوبات', 'خرج ومش من المصروف اليومي'],
   wallets: ['المحافظ', 'سيولتك في مكان واحد'],
   budget: ['الميزانية', 'خطة الشهر وحدّ اليوم'],
   weekly: ['ميزانية الأسابيع', 'قسّم الشهر أسبوع أسبوع'],
@@ -759,7 +759,8 @@ function renderTransactions() {
 
 /**
  * صفحة السحوبات: كل مبلغ خرج من محفظة على حاجة مش شهرية (لبس، مكملات...).
- * الأرقام هنا من withdrawalSummary، ومفيش أي رقم هنا بيدخل في مصروف الشهر أو اليوم أو سقف فئة.
+ * الأرقام هنا من withdrawalSummary. السحب بيتحسب في مصروف الشهر مرة واحدة،
+ * وما بيدخلش في المصروف اليومي ولا في سقف أي فئة.
  */
 function renderWithdrawals() {
   const month = currentMonthKey();

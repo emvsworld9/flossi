@@ -299,7 +299,8 @@ export function calculateMonthMetrics({
 } = {}) {
   const monthDays = daysInMonth(monthKey);
   const monthTransactions = (Array.isArray(transactions) ? transactions : []).filter(tx => typeof tx?.date === 'string' && tx.date.slice(0, 7) === monthKey);
-  const expenses = monthTransactions.filter(countsAsSpending);
+  // مصروف الشهر = المصروفات + السحوبات، كل حركة مرة واحدة.
+  const expenses = monthTransactions.filter(countsInMonthSpending);
   const income = monthTransactions.filter(tx => tx.type === 'income');
   const expenseTotal = expenses.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const incomeTotal = income.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
@@ -591,6 +592,7 @@ export function planRecurringReminders({ recurring = [], transactions = [], mont
  * مفيش ترحيل من يوم ليوم: اللي مش بتصرفه النهارده مابيستناش بكرة، والزيادة مابتتخصمش من بكرة.
  * الترحيل بس في ميزانية الأسبوع (شوف calculateWeeklyRollover)، ومفيش أي حاجة بتعدّي من شهر لشهر.
  * صرف الفئات غير الأساسية مش بيدخل في الحساب ده خالص، وبيتحسب لوحده في allSpentToday.
+ * السحب كله بره الحساب ده كمان — حتى لو فئته أساسية — لأنه مش مصروف يومي.
  */
 export function calculateDailyRollover({
   transactions = [], monthKey = currentMonthKey(), today = getCairoDate(),
@@ -778,14 +780,24 @@ export function categoryTotals(transactions = [], monthKey = currentMonthKey(), 
 
 /**
  * «سحب»: مبلغ خرج من محفظة على حاجة بتتشرى كل فترة (لبس، مكملات، حاجة مرة واحدة).
- * بيقل من رصيد المحفظة، ومش داخل في مصاريف الشهر ولا مصروف اليوم ولا سقف أي فئة
- * ولا ميزانية الأسابيع ولا الفئات في تحليلاتي. بيبان برقمه لوحده في تحليلاتي
- * وفي صفحة السحوبات، وبيتخصم من التراكمي (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦).
+ * بيقل من رصيد المحفظة. بعد طلب أيمن (٢٦ ديسمبر ٢٠٢٦): السحب بيتحسب في مصروف
+ * الشهر كله، بس بره المصروف اليومي — ما بياخدش من الحد اليومي ولا بيزود صرف اليوم.
+ * وفي صفحة السحوبات وتحليلاتي بيبان برقمه لوحده، وكل حركة بتتحسب مرة واحدة بس.
  */
 export const WITHDRAWAL_TYPE = 'withdrawal';
 
 export function isWithdrawal(transaction) {
   return transaction?.type === WITHDRAWAL_TYPE;
+}
+
+/**
+ * حركة بتتحسب في مصروف الشهر: كل مصروف، وكل سحب — بإيده أو متكرر، بأي فئة
+ * (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦: «بيتحسب في مصروف الشهر كله بس ما ياثرش على المصروف
+ * اليومي»). كل حركة بتدخل هنا مرة واحدة بس.
+ */
+export function countsInMonthSpending(transaction) {
+  if (!transaction) return false;
+  return transaction.type === 'expense' || transaction.type === WITHDRAWAL_TYPE;
 }
 
 /**

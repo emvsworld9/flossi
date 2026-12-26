@@ -101,9 +101,9 @@ test('الصفحة كلها بتترسم بأرقام الشهر من غير und
   assert.match(html, /الدخل والمصروف شهر بشهر/);
   assert.equal(analysis.categories.rows[0].name, 'اكل');
   assert.equal(analysis.budget, 800);
-  assert.equal(analysis.spending, 150, 'مصروف الشهر من غير السحوبات');
-  assert.equal(analysis.withdrawals.month, 70);
-  assert.equal(analysis.forecast, 465);
+  assert.equal(analysis.spending, 220, 'مصروف الشهر = المصروف + السحوبات، كل حركة مرة واحدة');
+  assert.equal(analysis.withdrawals.month, 70, 'والسحوبات لسه ليها رقمها لوحده كتفصيل');
+  assert.equal(analysis.forecast, 682);
   assert.equal(analysis.allocation.liabilities, 500);
   assert.equal(analysis.allocation.netWorth, 1500);
 });
@@ -214,7 +214,7 @@ test('شهر قبل التصفير بيقول إن التراكمي بيبدأ �
   assert.match(html, /التراكمي اتصفّر من أول/);
 });
 
-test('صرف اليوم لوحده غير إجمالي الشهر، والسحوبات ليها رقمها لوحدها', () => {
+test('صرف اليوم لوحده غير إجمالي الشهر، والسحوبات داخلة في الشهر بس مش في اليوم', () => {
   const analysis = buildInsights({
     state: { transactions, rates: {} },
     monthKey: '2026-12',
@@ -222,8 +222,8 @@ test('صرف اليوم لوحده غير إجمالي الشهر، والسحو
   });
   assert.equal(analysis.todayDay, 5);
   assert.equal(analysis.todaySpending, 50, 'يوم ٥ عليه ٥٠ بس');
-  assert.equal(analysis.spending, 150, 'مصروف الشهر من غير السحوبات');
-  assert.equal(analysis.withdrawals.month, 70, 'السحوبات رقم منفصل');
+  assert.equal(analysis.spending, 220, 'مصروف الشهر = المصروف + السحوبات');
+  assert.equal(analysis.withdrawals.month, 70, 'السحوبات رقم منفصل كتفصيل، مش مضاف تاني');
   assert.equal(analysis.withdrawals.monthCount, 1);
   assert.equal(analysis.withdrawals.total, 70);
   const html = renderInsightsPage(analysis, {
@@ -234,9 +234,9 @@ test('صرف اليوم لوحده غير إجمالي الشهر، والسحو
   assert.match(html, /صرفت يوم 5 لوحده/);
   assert.match(html, /إجمالي من 1 ديسمبر 2026 ليوم 5/);
   assert.match(html, /سحبت في ديسمبر 2026: 70 ج.م/, 'السحب بيبان برقمه');
-  assert.match(html, /مش محسوبة في مصروف الشهر ولا في الفئات/);
+  assert.match(html, /داخلة في مصروف الشهر مرة واحدة/, 'ومتحسب في الشهر مرة واحدة');
+  assert.match(html, /ومش في المصروف اليومي ولا في الفئات/, 'وبره المصروف اليومي والفئات');
   assert.match(html, /وسحبت كمان 70 ج.م/, 'والخلاصة بتقولها في جملة لوحدها');
-  assert.equal(html.includes('منها سحوبات'), false, 'السحب مش جوّه مصروف الشهر');
 });
 
 test('dailyNet بيراكم من صفر جوه الشهر وبيفصل الدخل عن الصرف', () => {
