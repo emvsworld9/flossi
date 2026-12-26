@@ -39,14 +39,14 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226q';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226q';
-import { mountExtendedFeatures } from './extended.js?v=20261226q';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226q';
-import { mountDatePickers } from './datepicker.js?v=20261226q';
-import { mountDayPicker } from './daypicker.js?v=20261226q';
-import { goalAnalytics } from './goal-analytics.js?v=20261226q';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226q';
+} from './finance.js?v=20261226r';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226r';
+import { mountExtendedFeatures } from './extended.js?v=20261226r';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226r';
+import { mountDatePickers } from './datepicker.js?v=20261226r';
+import { mountDayPicker } from './daypicker.js?v=20261226r';
+import { goalAnalytics } from './goal-analytics.js?v=20261226r';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226r';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -1612,7 +1612,7 @@ async function runSheetLoad({ silent = false, confirmReplace = true } = {}) {
     }
     if (result?.status !== 'ok' || !result.data) throw new Error(result?.message || 'تعذر قراءة بيانات الشيت');
     applyLoadedData(result.data, { fromRemote: true, savedAt: result.savedAt || '' });
-    extended?.postDueRecurring();
+    extended?.askRecurringDue(600);
     setConnection('تم تحميل البيانات من الشيت', 'good');
     if (!silent) toast('تم تحميل بياناتك من Google Sheets.');
     return true;
@@ -2365,8 +2365,8 @@ async function init() {
   // سؤال متوقع النهاردة بعد الرسم، وبعد مهلة قصيرة للتحميل الأول من الشيت.
   scheduleDailyExpectationPrompt();
   if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
-  // المصروف المتكرر بيتسجل لوحده في يومه أول ما يفتح التطبيق، مرة واحدة كل شهر.
-  extended?.postDueRecurring();
+  // المصروف المتكرر مابيتسجلش لوحده: في يومه بنسأله «هتدفع النهاردة؟»، وقبلها بيومين بننبهه.
+  extended?.askRecurringDue();
   const normalizedLocal = normalizeCategoryIcons(state.categories);
   if (normalizedLocal.changed) {
     state.categories = normalizedLocal.categories;

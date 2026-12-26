@@ -476,35 +476,114 @@ export function planRecurringMissingDays({ recurring = [], transactions = [], mo
   });
 }
 
+const monthMap = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const pad2 = value => String(value).padStart(2, '0');
+
 /**
- * المصروفات المتكررة اللي لازم تتسجل لوحدها أول ما يفتح التطبيق:
- * - بتتسجل في يومها في الشهر الحالي بس. يوم عدّى في نفس الشهر بيتسجل بتاريخه،
- *   وشهر عدّى خالص مش بيتسجل أبداً.
- * - متتسجلش مرتين لنفس الشهر، سواء اتسجلت تلقائي أو بالزرار.
- * - لو هو سجل نفس المصروف بإيده في الشهر ده (نفس الفئة ونفس المبلغ تقريباً)، مش بتتسجل تاني.
- * - قالب من غير مبلغ صحيح مش بيتسجل.
- * - قالب يومه مش موجود في الشهر (٣٠ في فبراير) مابيتسجلش لوحده خالص: بنسأله الأول
- *   عايزه يوم كام الشهر ده، ومابيتحوّلش لآخر يوم من غير ما يعرف.
+ * خرائط الشهر في القالب (skips / snoozes) مابتنموش مع الوقت: بنشيل اللي أقدم من سنة.
+ * نفس منطق pruneDayMoves، عشان التحويلات والتخطّي والتأجيل يفضلوا بنفس الحجم.
  */
-export function planRecurringDue({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
-  // شهر عدّى مش بيتسجل، حتى لو الشهر اللي فات فيه قوالب ما اتسجلتش.
-  if (String(monthKey) !== String(today).slice(0, 7)) return [];
-  const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
-  return (Array.isArray(recurring) ? recurring : []).filter(item => {
-    if (!item || !item.id) return false;
-    const resolution = recurringDayResolution(item, monthKey);
-    if (resolution.missing) return false;
-    const dueDate = `${monthKey}-${String(resolution.day).padStart(2, '0')}`;
-    if (dueDate > today) return false;
-    const amount = toEGP(item.amount, item.currency || 'EGP', rates);
-    if (!(amount > 0)) return false;
-    if (posted.some(tx => String(tx.recurringId || '') === String(item.id))) return false;
-    const key = categoryKey(item.catKey || item.cat || 'other', categories);
-    const byHand = posted.some(tx => !tx.recurringId
-      && categoryKey(tx.catKey || tx.cat || tx.category, categories) === key
-      && Math.abs(toEGP(tx.amount, tx.currency, rates) - amount) <= Math.max(1, amount * 0.01));
-    return !byHand;
-  });
+export function pruneRecurringMarks(marks, monthKey, months = 13) {
+  return pruneDayMoves(marks, monthKey, months);
+}
+
+/** الشهر اللي بعد الشهر ده، عشان تنبيه يوم ١ ييجي في آخر الشهر اللي قبله. */
+export function nextMonthKey(monthKey) {
+  const [year, month] = String(monthKey || '').split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return String(monthKey || '');
+  const date = new Date(Date.UTC(year, month, 1));
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}`;
+}
+
+/** عدد الأيام من تاريخ لتاريخ. سالب لو التاني فات. */
+export function daysBetween(fromKey, toKey) {
+  const from = Date.parse(`${String(fromKey || '')}T00:00:00Z`);
+  const to = Date.parse(`${String(toKey || '')}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return Math.round((to - from) / 86400000);
+}
+
+/** إمتى بيرجع يسأله تاني عن الشهر ده لو قال «بعدين». صفر معناها مفيش تأجيل. */
+export function recurringSnoozedUntil(item, monthKey) {
+  const at = Date.parse(String(monthMap(item?.snoozes)[monthKey] || ''));
+  return Number.isFinite(at) ? at : 0;
+}
+
+/**
+ * حالة قالب متكرر في شهر واحد. دالة قراية بس: مابتكتبش أي حاجة ومابتسجلش أي حركة.
+ * - paid: اتسجل الشهر ده، سواء بالقالب (postedTx) أو هو سجله بإيده بنفس الفئة والمبلغ (byHand).
+ * - skipped: قال «مش هدفعه الشهر ده»، ومحفوظ في skips عشان يفضل باين وقابل للرجوع.
+ * - due: يومه جه ولسه ما ردّش، ومحتاج سؤال «هتدفع النهاردة؟».
+ * - upcoming: يومه لسه مجاش.
+ * - waiting-day: الشهر مفيهوش يومه (٣٠ في فبراير)، فالسؤال الأول هو «تدفعه يوم كام».
+ * مفيش حالة «اتسجل لوحده»: مفيش حاجة بتتسجل من غير ردّه.
+ */
+export function recurringMonthState({ item, transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
+  const resolution = recurringDayResolution(item, monthKey);
+  const id = String(item?.id || '');
+  const inMonth = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
+  const postedTx = inMonth.find(tx => String(tx.recurringId || '') === id) || null;
+  const amount = toEGP(item?.amount, item?.currency || 'EGP', rates);
+  const key = categoryKey(item?.catKey || item?.cat || 'other', categories);
+  const byHand = postedTx || !(amount > 0) ? null : inMonth.find(tx => !tx.recurringId
+    && categoryKey(tx.catKey || tx.cat || tx.category, categories) === key
+    && Math.abs(toEGP(tx.amount, tx.currency, rates) - amount) <= Math.max(1, amount * 0.01)) || null;
+  const skip = monthMap(item?.skips)[monthKey] || null;
+  const dueDay = resolution.missing ? null : resolution.day;
+  const dueDate = dueDay ? `${monthKey}-${pad2(dueDay)}` : '';
+  const inCurrentMonth = String(monthKey) === String(today).slice(0, 7);
+  let state = 'upcoming';
+  if (resolution.missing) state = 'waiting-day';
+  else if (postedTx || byHand) state = 'paid';
+  else if (skip) state = 'skipped';
+  else if (inCurrentMonth && dueDate && dueDate <= today) state = 'due';
+  return {
+    item, id, resolution, state, dueDay, dueDate, postedTx, byHand, skip, amount,
+    requestedDay: resolution.requested, moved: resolution.moved, lastDay: resolution.lastDay,
+    snoozedUntil: recurringSnoozedUntil(item, monthKey),
+  };
+}
+
+/** حالة كل القوالب في شهر واحد، بنفس الترتيب اللي هو كاتبه. */
+export function planRecurringMonth({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
+  return (Array.isArray(recurring) ? recurring : [])
+    .filter(item => item && item.id)
+    .map(item => recurringMonthState({ item, transactions, monthKey, today, categories, rates }));
+}
+
+/**
+ * الأسئلة اللي لازم تظهرله دلوقتي: يومه جه، لسه ما ردّش، ومش متخطّي، ومش مؤجّل.
+ * التأجيل (snoozes) محفوظ في القالب، فالسؤال بيرجع بعد ما التأجيل يخلص أو أول ما يفتح التطبيق.
+ */
+export function planRecurringAsks({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {}, now = Date.now() } = {}) {
+  return planRecurringMonth({ recurring, transactions, monthKey, today, categories, rates })
+    .filter(entry => entry.state === 'due' && entry.amount > 0 && !(entry.snoozedUntil > now))
+    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+}
+
+/**
+ * تنبيه قبل الدفع بيومين: لكل قالب يومه بعد يومين بالظبط، وكمان بعد يوم واحد لو ما فتحش
+ * التطبيق في يوم التنبيه. اليوم بيتحسب من recurringDayResolution، فالتحويل لشهر معيّن
+ * (يوم ٣٠ في فبراير بقى ٢٦) بيتحسب في التنبيه كمان. وبيغطي أول الشهر الجاي، عشان
+ * قالب يومه ١ يتنبّه له يوم ٢٩ أو ٣٠ من الشهر اللي قبله.
+ */
+export function planRecurringReminders({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
+  const months = [String(monthKey), nextMonthKey(monthKey)];
+  const found = [];
+  const seen = new Set();
+  for (const month of months) {
+    for (const entry of planRecurringMonth({ recurring, transactions, monthKey: month, today, categories, rates })) {
+      if (entry.state === 'paid' || entry.state === 'skipped' || entry.state === 'waiting-day') continue;
+      if (!(entry.amount > 0)) continue;
+      const daysAway = daysBetween(today, entry.dueDate);
+      if (daysAway === null || daysAway < 1 || daysAway > 2) continue;
+      const key = `${entry.id}:${entry.dueDate}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({ ...entry, monthKey: month, daysAway });
+    }
+  }
+  return found.sort((a, b) => a.daysAway - b.daysAway || String(a.dueDate).localeCompare(String(b.dueDate)));
 }
 
 /**

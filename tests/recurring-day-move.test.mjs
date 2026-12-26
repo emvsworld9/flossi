@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  planRecurringDue,
+  planRecurringAsks,
   planRecurringMissingDays,
+  planRecurringReminders,
   pruneDayMoves,
   recurringDayResolution,
+  recurringMonthState,
 } from '../src/finance.js';
 import { dayFieldLabel, dayGrid, dayInMonthLabel } from '../src/daypicker.js';
 
@@ -72,33 +74,37 @@ test('مفيش سؤال لشهر مش الشهر الحالي، ولا لقال�
   assert.deepEqual(zero, []);
 });
 
-test('فبراير ٢٠٢٧: مفيش تسجيل لوحده قبل ما يجاوب', () => {
+test('فبراير ٢٠٢٧: مفيش سؤال دفع ولا تسجيل قبل ما يحدد اليوم', () => {
   for (const day of ['2027-02-01', '2027-02-26', '2027-02-27', '2027-02-28']) {
-    const due = planRecurringDue({ recurring: [ITEM], transactions: [], monthKey: '2027-02', today: day, categories: CATEGORIES, rates: RATES });
-    assert.deepEqual(due, [], `${day}: مش بيتسجل في يوم تاني من وراه`);
+    const asks = planRecurringAsks({ recurring: [ITEM], transactions: [], monthKey: '2027-02', today: day, categories: CATEGORIES, rates: RATES });
+    assert.deepEqual(asks, [], `${day}: سؤال اليوم هو الأول، مش سؤال الدفع`);
+    const entry = recurringMonthState({ item: ITEM, transactions: [], monthKey: '2027-02', today: day, categories: CATEGORIES, rates: RATES });
+    assert.equal(entry.state, 'waiting-day');
   }
 });
 
-test('بعد ما قال «حوّله ليوم ٢٦»: بيتسجل يوم ٢٦، ومفيش تكرار', () => {
+test('بعد ما قال «حوّله ليوم ٢٦»: بيسأله يوم ٢٦، ومفيش تكرار', () => {
   const moved = { ...ITEM, dayMoves: { '2027-02': 26 } };
-  const early = planRecurringDue({ recurring: [moved], transactions: [], monthKey: '2027-02', today: '2027-02-25', categories: CATEGORIES, rates: RATES });
+  const early = planRecurringAsks({ recurring: [moved], transactions: [], monthKey: '2027-02', today: '2027-02-25', categories: CATEGORIES, rates: RATES });
   assert.deepEqual(early, [], 'لسه يوم ٢٦ مجاش');
-  const onDay = planRecurringDue({ recurring: [moved], transactions: [], monthKey: '2027-02', today: '2027-02-26', categories: CATEGORIES, rates: RATES });
+  const onDay = planRecurringAsks({ recurring: [moved], transactions: [], monthKey: '2027-02', today: '2027-02-26', categories: CATEGORIES, rates: RATES });
   assert.deepEqual(ids(onDay), ['rec-late']);
-  const after = planRecurringDue({
+  const after = planRecurringAsks({
     recurring: [moved],
     transactions: [{ id: 't1', type: 'expense', date: '2027-02-26', amount: 50, catKey: 'جيم_1780299049271', recurringId: 'rec-late', recurringMonth: '2027-02' }],
     monthKey: '2027-02', today: '2027-02-27', categories: CATEGORIES, rates: RATES,
   });
   assert.deepEqual(after, [], 'مرة واحدة بس في الشهر');
-  const march = planRecurringDue({ recurring: [moved], transactions: [], monthKey: '2027-03', today: '2027-03-31', categories: CATEGORIES, rates: RATES });
+  const march = planRecurringAsks({ recurring: [moved], transactions: [], monthKey: '2027-03', today: '2027-03-30', categories: CATEGORIES, rates: RATES });
   assert.deepEqual(ids(march), ['rec-late'], 'مارس بيرجع ليوم ٣٠ الأصلي');
+  const reminder = planRecurringReminders({ recurring: [moved], transactions: [], monthKey: '2027-02', today: '2027-02-24', categories: CATEGORIES, rates: RATES });
+  assert.equal(reminder[0].dueDate, '2027-02-26', 'والتنبيه بيوم ٢٦ كمان');
 });
 
-test('يوم ٣١ في شهر ٣٠ يوم بيتسجل بعد التحويل في اليوم اللي اختاره', () => {
+test('يوم ٣١ في شهر ٣٠ يوم بيتسأل عليه في اليوم اللي اختاره', () => {
   const item = { ...ITEM, day: 31, dayMoves: { '2027-04': 30 } };
-  const due = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2027-04', today: '2027-04-30', categories: CATEGORIES, rates: RATES });
-  assert.deepEqual(ids(due), ['rec-late']);
+  const asks = planRecurringAsks({ recurring: [item], transactions: [], monthKey: '2027-04', today: '2027-04-30', categories: CATEGORIES, rates: RATES });
+  assert.deepEqual(ids(asks), ['rec-late']);
   assert.equal(recurringDayResolution(item, '2027-04').day, 30);
 });
 
@@ -136,7 +142,7 @@ test('سؤال الشهر الناقص موجود في الصفحة وبيظهر
   const extended = readFileSync(new URL('../src/extended.js', import.meta.url), 'utf8');
   assert.equal(html.includes('id="recurringMoveDialog"'), true, 'سؤال اليوم الناقص بيجي مع الصفحة');
   assert.equal(html.includes('id="recurringMoveGrid"'), true, 'وفيه شبكة الأيام اللي بيختار منها');
-  assert.match(extended, /scheduleMissingDayQuestion\(\);/, 'بيسأل أول ما يفتح التطبيق بعد تسجيل المستحق');
+  assert.match(extended, /runRecurringQuestions\(/, 'بيسأل أول ما يفتح التطبيق، سؤال واحد في المرة');
   assert.match(extended, /planRecurringMissingDays\(\{/, 'السؤال مبني على نفس قاعدة اليوم الناقص');
   assert.match(extended, /recurringMovedFrom/, 'الحركة بتوري إنها متحوّلة من يوم كام');
   assert.match(extended, /pruneDayMoves\(/, 'التحويلات القديمة بتتشال');

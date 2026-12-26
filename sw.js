@@ -53,3 +53,20 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+/* لما يدوس على إشعار المصروف المتكرر، التطبيق بيفتح على صفحة المتكرر.
+   مفيش دفع ولا كتابة من هنا: الإشعار بيقول له يفتح بس. */
+self.addEventListener('notificationclick', event => {
+  const url = event.notification?.data?.url || './?page=recurring';
+  event.notification?.close?.();
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) {
+      if (client.url.includes('/flossi/') || client.url.startsWith(self.registration.scope)) {
+        await client.focus();
+        if (client.navigate) await client.navigate(url);
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(url);
+  })());
+});
