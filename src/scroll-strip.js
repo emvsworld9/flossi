@@ -20,6 +20,21 @@ export function scrollState({ scrollLeft = 0, scrollWidth = 0, clientWidth = 0, 
   return { max, scrollable, atStart, atEnd };
 }
 
+/* عتبة السحب: أقل من كده ضغطة، وأكتر من كده سحبة. */
+export const DRAG_THRESHOLD = 6;
+
+/* قرار الحركة الواحدة على الشريط:
+   - لمس → سكرول المتصفح الطبيعي (مفيش سحب بالكود).
+   - زرار مش الشمال → مش شغلنا.
+   - حركة أقل من العتبة → لسه ممكن تكون ضغطة، فبنستنى.
+   - حركة أكبر من العتبة → دي سحبة.
+   الضغطة نفسها عمرها ما بتتحول لسحبة، وده اللي بيخلي الفئة تتفتح بالماوس. */
+export function dragStartDecision({ pointerType = 'mouse', button = 0, distance = 0 } = {}) {
+  if (pointerType === 'touch') return 'native';
+  if (button !== 0) return 'none';
+  return Math.abs(Number(distance) || 0) > DRAG_THRESHOLD ? 'drag' : 'wait';
+}
+
 /* الشريط بيلبس كلاسات الطرفين عشان التلاشي يبان في الناحية الصح. */
 export function mountScrollStrip(element) {
   if (!element || typeof window === 'undefined') return { refresh() {}, scrollChipIntoView() {}, destroy() {} };
@@ -52,19 +67,39 @@ export function mountScrollStrip(element) {
     frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(paintEdges) : (paintEdges(), 0);
   }
 
-  /* السحب بالماوس/القلم بس. اللمس بيفضل سكرول المتصفح عشان السموث والزخم. */
+  /* السحب بالماوس/القلم بس. اللمس بيفضل سكرول المتصفح عشان السموث والزخم.
+     مهم: مفيش setPointerCapture وقت الضغط. الكابشر بيحوّل هدف الـ click للشريط نفسه،
+     فالفئة ما كانتش بتتفتح بالماوس خالص. الكابشر بقى بيبدأ مع السحبة الحقيقية بس. */
+  let pointerDown = false;
+  let pointerId = null;
+
   function onPointerDown(event) {
-    if (event.pointerType === 'touch' || event.button !== 0) return;
-    dragging = true;
+    const decision = dragStartDecision({ pointerType: event.pointerType, button: event.button, distance: 0 });
+    if (decision === 'native' || decision === 'none') return;
+    pointerDown = true;
+    pointerId = event.pointerId;
+    dragging = false;
     dragStart = dragLast = event.clientX;
     dragMoved = 0;
     suppressClick = false;
-    try { element.setPointerCapture(event.pointerId); } catch { /* مش مهم */ }
-    element.classList.add('is-dragging');
   }
 
   function onPointerMove(event) {
-    if (!dragging) return;
+    if (!pointerDown) return;
+    if (!dragging) {
+      const decision = dragStartDecision({
+        pointerType: event.pointerType, button: event.button, distance: event.clientX - dragStart,
+      });
+      if (decision !== 'drag') return;
+      // دلوقتي بس دي سحبة: بنمسك المؤشر ونعلّم إن الضغطة اللي جاية مش ضغطة.
+      dragging = true;
+      suppressClick = true;
+      dragLast = event.clientX;
+      dragMoved = Math.abs(event.clientX - dragStart);
+      try { element.setPointerCapture(pointerId); } catch { /* مش مهم */ }
+      element.classList.add('is-dragging');
+      return;
+    }
     const dx = event.clientX - dragLast;
     dragLast = event.clientX;
     dragMoved = Math.max(dragMoved, Math.abs(event.clientX - dragStart));
@@ -76,11 +111,14 @@ export function mountScrollStrip(element) {
   }
 
   function endDrag(event) {
-    if (!dragging) return;
+    if (!pointerDown) return;
+    pointerDown = false;
+    const wasDragging = dragging;
     dragging = false;
-    suppressClick = dragMoved > 6;
     element.classList.remove('is-dragging');
-    try { if (event?.pointerId !== undefined) element.releasePointerCapture(event.pointerId); } catch { /* مش مهم */ }
+    try { if (wasDragging && event?.pointerId !== undefined) element.releasePointerCapture(event.pointerId); } catch { /* مش مهم */ }
+    // بعد السحبة بنسيب علم الإلغاء شوية، وبعدها بيرجع طبيعي حتى لو مفيش click وصل.
+    if (wasDragging) setTimeout(() => { suppressClick = false; }, 400);
     refresh();
   }
 
