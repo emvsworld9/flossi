@@ -9,7 +9,7 @@ const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 
 const TODAY = '2026-12-25';
 
-test('متوقع النهارده بيتقارن بإجمالي اللي اتصرف النهارده من كل الفئات', () => {
+test('متوقع النهارده بيتقارن بالمصروفات بس من كل الفئات، والسحب لا يزود الصرف', () => {
   const summary = dailyExpectationSummary({
     expectations: { [TODAY]: 300 },
     today: TODAY,
@@ -19,6 +19,8 @@ test('متوقع النهارده بيتقارن بإجمالي اللي اتص�
       { type: 'expense', date: TODAY, amount: 2, currency: 'USD', catKey: 'transport' },
       { type: 'income', date: TODAY, amount: 900, currency: 'EGP' },
       { type: 'expense', date: '2026-12-24', amount: 500, currency: 'EGP' },
+      { type: 'withdrawal', date: TODAY, amount: 700, currency: 'EGP' },
+      { type: 'withdrawal', date: TODAY, amount: 900, currency: 'EGP', countsAsExpense: true },
     ],
   });
   assert.equal(summary.hasExpectation, true);

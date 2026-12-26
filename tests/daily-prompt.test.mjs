@@ -42,6 +42,8 @@ test('الاقتراحات من أرقامه: إمبارح، ومتوسط الأ
       { type: 'expense', date: '2026-12-26', amount: 60, currency: 'EGP' },
       { type: 'income', date: '2026-12-25', amount: 5000, currency: 'EGP' },
       { type: 'withdrawal', date: '2026-12-25', amount: 900, currency: 'EGP' },
+      { type: 'withdrawal', date: '2026-12-25', amount: 1200, currency: 'EGP', countsAsExpense: true },
+      { type: 'withdrawal', date: '2026-12-26', amount: 700, currency: 'EGP' },
     ],
   });
   assert.deepEqual(rows.map(row => row.key), ['yesterday', 'week', 'plan']);

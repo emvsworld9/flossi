@@ -641,14 +641,21 @@ export function dailyResultCopy(rollover = {}, formatMoney = value => String(Mat
 }
 
 /**
- * متوقع الصرف النهارده: رقم بيكتبه هو لكل يوم، وبيتقارن بإجمالي اللي اتصرف النهارده
- * من كل الفئات (نفس رقم «الصرف اليومي ككل»). المتوقع ده رقمه هو للمقارنة بس،
- * وعمره ما بيدخل في حساب ميزانية اليوم ولا في خطة الشهر.
+ * المتوقع اليومي مبني على المصروفات فقط، سواء في اقتراحات السؤال أو مقارنة الصرف الفعلي.
+ * السحب يفضل خارج الحساب حتى لو كان محسوباً في مصروف الشهر.
+ */
+function countsInDailyExpectation(transaction) {
+  return transaction?.type === 'expense' && countsInDailySpending(transaction);
+}
+
+/**
+ * متوقع الصرف النهارده: رقم بيكتبه هو لكل يوم، وبيتقارن بإجمالي المصروفات اللي اتصرفت النهارده.
+ * المتوقع ده رقمه هو للمقارنة بس، وعمره ما بيدخل في حساب ميزانية اليوم ولا في خطة الشهر.
  */
 export function dailyExpectationSummary({ transactions = [], expectations = {}, today = getCairoDate(), rates = {} } = {}) {
   const expected = Math.max(0, Number(expectations && expectations[today]) || 0);
   const spent = (Array.isArray(transactions) ? transactions : [])
-    .filter(tx => countsInDailySpending(tx) && String(tx?.date || '') === today)
+    .filter(tx => countsInDailyExpectation(tx) && String(tx?.date || '') === today)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const remaining = expected - spent;
   return {
@@ -685,12 +692,12 @@ export function dailyExpectationPromptDue({ now = new Date(), today = getCairoDa
 }
 
 /**
- * اقتراحات سريعة لسؤال اليوم من أرقامه هو: زي إمبارح، ومتوسط آخر ٧ أيام، وحصة
- * اليوم من خطة الشهر. الأرقام بتتقرب لعشرة (خمسين لو كبيرة) وبترجع من غير تكرار،
+ * اقتراحات سريعة لسؤال اليوم من أرقامه هو: زي إمبارح، ومتوسط آخر ٧ أيام، وحصة اليوم من خطة الشهر.
+ * المصروفات بس تدخل في الاقتراحات؛ الأرقام بتتقرب لعشرة (خمسين لو كبيرة) وبترجع من غير تكرار،
  * عشان الإجابة تبقى دوسة واحدة على الموبايل.
  */
 export function dailyExpectationSuggestions({ transactions = [], today = getCairoDate(), rates = {}, monthlyPlan = 0 } = {}) {
-  const expenses = (Array.isArray(transactions) ? transactions : []).filter(countsInDailySpending);
+  const expenses = (Array.isArray(transactions) ? transactions : []).filter(countsInDailyExpectation);
   const dayTotal = dateKey => expenses
     .filter(tx => String(tx.date || '') === dateKey)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
