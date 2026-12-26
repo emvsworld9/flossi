@@ -1083,6 +1083,7 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .ch-svg text { font-size: 10px; fill: var(--faint); font-variant-numeric: tabular-nums; }
 .ch-grid { stroke: rgba(218,238,226,.075); stroke-width: 1; }
 .ch-axis { stroke: rgba(218,238,226,.18); stroke-width: 1; }
+.ch-zero { stroke: rgba(218,238,226,.3); stroke-width: 1; stroke-dasharray: 3 3; }
 .ch-bar { opacity: .92; }
 .ch-line { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .ch-line.is-average { stroke: var(--amber); stroke-width: 2; }
@@ -1148,6 +1149,9 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .ins-top-amount { white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
 .ins-empty { padding: 24px 12px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--faint); text-align: center; font-size: 11px; }
 
+@media (max-width: 719px) {
+  .page-view[data-view="insights"] .page-intro > .select-field { flex: 0 0 auto; min-width: 128px; max-width: 48%; }
+}
 @media (min-width: 720px) {
   .ins-kpis { grid-template-columns: repeat(4, minmax(0,1fr)); }
   .ins-grid-2 { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }

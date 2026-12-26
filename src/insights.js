@@ -7,7 +7,7 @@ import {
   currentMonthKey,
   daysInMonth,
   toEGP,
-} from './finance.js?v=20261226b';
+} from './finance.js?v=20261226c';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -203,14 +203,26 @@ export function categoryBreakdown({
       before.set(key, (before.get(key) || 0) + amount);
     }
   });
-  const rows = [...current.values()]
+  const merged = new Map();
+  [...current.values()].sort((a, b) => b.amount - a.amount).forEach(row => {
+    const label = categoryName(row.key);
+    const hit = merged.get(label);
+    if (hit) {
+      hit.amount += row.amount;
+      hit.count += row.count;
+      hit.previous += before.get(row.key) || 0;
+      return;
+    }
+    merged.set(label, { key: row.key, label, amount: row.amount, count: row.count, previous: before.get(row.key) || 0 });
+  });
+  const rows = [...merged.values()]
     .sort((a, b) => b.amount - a.amount)
     .map((row, index) => {
-      const previousAmount = round2(before.get(row.key) || 0);
+      const previousAmount = round2(row.previous || 0);
       const core = LEGACY_CATEGORY_ALIASES.find(category => category.key === row.key);
       return {
         key: row.key,
-        name: categoryName(row.key),
+        name: row.label,
         icon: categoryIcon(row.key),
         color: core?.color || CATEGORY_PALETTE[index % CATEGORY_PALETTE.length],
         amount: round2(row.amount),
@@ -478,24 +490,12 @@ export function groupedBarsSVG({ groups = [], series = [], width = 340, height =
       return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="2.4" fill="${color}"><title>${esc(`${group.label} · ${series[valueIndex]?.label || ''}: ${Math.round(value)}`)}</title></rect>`;
     }).join('');
   }).join('');
-  const netPoints = groups.map((group, groupIndex) => {
-    const x = frame.left + slot * groupIndex + slot / 2;
-    return `${x.toFixed(1)},${yAt(group.net || 0, scale, frame).toFixed(1)}`;
-  });
-  const netLine = groups.length > 1
-    ? `<polyline class="ch-line is-net" points="${netPoints.join(' ')}" fill="none"/>`
-      + groups.map((group, groupIndex) => {
-        const x = frame.left + slot * groupIndex + slot / 2;
-        const y = yAt(group.net || 0, scale, frame);
-        return `<circle class="ch-dot is-net" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6"><title>${esc(`${group.label} · الصافي: ${Math.round(group.net || 0)}`)}</title></circle>`;
-      }).join('')
-    : '';
   const xLabels = groups.map((group, groupIndex) => {
     const x = frame.left + slot * groupIndex + slot / 2;
     return `<text class="ch-tick" x="${x.toFixed(1)}" y="${(frame.top + frame.height + 15).toFixed(1)}" text-anchor="middle">${esc(group.label)}</text>`;
   }).join('');
   const baseline = `<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(0, scale, frame).toFixed(1)}" y2="${yAt(0, scale, frame).toFixed(1)}"/>`;
-  return svgWrap({ width, height, label, body: `${yGrid(scale, frame)}${baseline}${bars}${netLine}${xLabels}` });
+  return svgWrap({ width, height, label, body: `${yGrid(scale, frame)}${baseline}${bars}${xLabels}` });
 }
 
 /**
@@ -528,9 +528,12 @@ export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yM
     const x = xAt(tick.x, xMax, frame);
     return `<text class="ch-tick" x="${x.toFixed(1)}" y="${(frame.top + frame.height + 15).toFixed(1)}" text-anchor="middle">${esc(tick.label)}</text>`;
   }).join('');
+  const zeroLine = scale.min < 0
+    ? `<line class="ch-zero" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(0, scale, frame).toFixed(1)}" y2="${yAt(0, scale, frame).toFixed(1)}"/>`
+    : '';
   return svgWrap({
     width, height, label,
-    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(scale.min, scale, frame).toFixed(1)}" y2="${yAt(scale.min, scale, frame).toFixed(1)}"/>${body}${xLabels}`,
+    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(scale.min, scale, frame).toFixed(1)}" y2="${yAt(scale.min, scale, frame).toFixed(1)}"/>${zeroLine}${body}${xLabels}`,
   });
 }
 
@@ -547,7 +550,7 @@ export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = []
     const y = yAt(bar.value, scale, frame);
     const zero = yAt(0, scale, frame);
     const height_ = Math.max(bar.value > 0 ? 1.2 : 0, Math.abs(zero - y));
-    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8"><title>${esc(bar.label || '')}</title></rect>`;
+    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8" fill="${bar.color || '#79e2c0'}"><title>${esc(bar.label || '')}</title></rect>`;
   }).join('');
   const points = curve.map((value, index) => (Number.isFinite(value) ? `${xAt(index + 1, xMax, frame).toFixed(1)},${yAt(value, scale, frame).toFixed(1)}` : null)).filter(Boolean);
   const curvePath = points.length > 1 ? `<polyline class="ch-line is-average" points="${points.join(' ')}" fill="none"/>` : '';
@@ -700,14 +703,35 @@ export function renderInsightsPage(analysis, fmt = {}) {
     eyebrow: 'كل الفترة المسجلة',
     title: 'الدخل والمصروف شهر بشهر',
     tag: 'بالجنيه المصري',
-    body: `${legend([{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }, { label: 'الصافي', color: '#b19bf4' }])}`
+    body: `${legend([{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }])}`
       + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر' })}</div>`
       + `<div class="ins-table" role="table" aria-label="جدول الشهور">`
       + `<div class="ins-tr ins-th" role="row"><span>الشهر</span><span>دخل</span><span>مصروف</span><span>صافي</span></div>`
       + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
       + `</div>`,
-    note: 'الخط البنفسجي هو الصافي: الدخل ناقص المصروف والسحب. لو نزل تحت الصفر يبقى الشهر ده صرفت أكتر ما دخل.',
+    note: 'كل شهر ليه عمودين: الدخل والمصروف. الصافي في الجدول تحت (الدخل ناقص المصروف والسحب)، والمنحنى اللي بعده بيوضّحه شهر ورا شهر.',
   }));
+
+  /* 3ب) اللي فضل معاك تراكمياً */
+  if (monthly.filter(row => row.count > 0).length > 1) {
+    const cumulativePoints = monthly.map((row, index) => ({ x: index + 1, y: row.cumulative }));
+    const lastPoint = cumulativePoints[cumulativePoints.length - 1];
+    parts.push(panel({
+      eyebrow: 'تراكمي',
+      title: 'اللي فضل معاك شهر ورا شهر',
+      tag: `${money(monthly[monthly.length - 1].cumulative, { sign: true })} من ${esc(shortMonthLabel(monthly[0].month))}`,
+      body: `${legend([{ label: 'تراكم اللي فضل', color: '#79e2c0' }])}`
+        + `<div class="ins-chart">${lineChartSVG({
+          series: [{ points: cumulativePoints, color: '#79e2c0', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر شهر', text: money(lastPoint.y, { sign: true }) }] }],
+          xMax: monthly.length,
+          xTicks: monthly.map((row, index) => ({ x: index + 1, label: shortMonthLabel(row.month) })),
+          yMin: Math.min(0, ...cumulativePoints.map(point => point.y)),
+          yMax: Math.max(0, ...cumulativePoints.map(point => point.y)),
+          label: 'تراكم اللي فضل من الفلوس شهر ورا شهر',
+        })}</div>`,
+      note: 'ده مجموع اللي فضل من دخلك بعد المصروف والسحب، من أول شهر مسجل لحد آخر شهر. لو الخط تحت الصفر يبقى على المدى ده صرفت أكتر ما دخل.',
+    }));
+  }
 
   /* 4) التراكمي مقابل الخطة */
   if (analysis.hasData) {
@@ -805,7 +829,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       tag: heaviest && heaviest.amount > 0 ? `أتقل يوم ${heaviest.label}` : 'مفيش صرف',
       body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', height: 190 })}</div>`,
       note: heaviest && heaviest.amount > 0
-        ? `${heaviest.label} هو أتقل يوم بـ ${money(heaviest.amount)} (${percent(heaviest.share)} من صرف الشهر). ${weekdays.days.filter(day => day.amount === 0).length} يوم من الأسبوع مفيش فيهم صرف خالص.`
+        ? `${heaviest.label} هو أتقل يوم بـ ${money(heaviest.amount)} (${percent(heaviest.share)} من صرف الشهر). ${weekdays.days.filter(day => day.amount === 0).length} من أيام الأسبوع مفيش فيهم صرف خالص.`
         : 'مفيش صرف مسجل الشهر ده.',
     }));
   }
