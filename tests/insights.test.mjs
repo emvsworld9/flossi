@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  barsWithCurveSVG, buildInsights, compactNumber, cumulativeReconciliation, dailySpending, donutSVG,
+  barsWithCurveSVG, buildInsights, compactNumber, cumulativeReconciliation, cumulativeSince, dailyNet, dailySpending, donutSVG,
   groupedBarsSVG, ledgerTotals, lineChartSVG, monthFlow, monthRange, monthlyFlows, movingAverage,
   niceTicks, parkedMoney, renderInsightsPage, walletCash, weekdayProfile,
 } from '../src/insights.js';
@@ -70,7 +70,7 @@ test('الرسومات بتطلع SVG بمحاور وأرقام، والدونا
   assert.match(bars, /<rect class="ch-bar"/);
   const line = lineChartSVG({ series: [{ points: [{ x: 1, y: 0 }, { x: 10, y: 500 }], color: '#79e2c0', area: true }], xMax: 10, xTicks: [{ x: 1, label: '1' }], yMax: 500 });
   assert.match(line, /<path class="ch-area"/);
-  assert.match(line, /<path class="ch-line"/);
+  assert.match(line, /class="ch-line/);
   assert.match(donutSVG({ slices: [] }), /ch-empty/);
   assert.match(donutSVG({ slices: [{ label: 'اكل', value: 10, color: '#79e2c0' }], centerValue: '10' }), /ch-ring/);
 });
@@ -101,7 +101,8 @@ test('الصفحة كلها بتترسم بأرقام الشهر من غير und
   assert.match(html, /الدخل والمصروف شهر بشهر/);
   assert.equal(analysis.categories.rows[0].name, 'اكل');
   assert.equal(analysis.budget, 800);
-  assert.equal(analysis.forecast, 465);
+  assert.equal(analysis.spending, 220);
+  assert.equal(analysis.forecast, 682);
   assert.equal(analysis.allocation.liabilities, 500);
   assert.equal(analysis.allocation.netWorth, 1500);
 });
@@ -166,7 +167,7 @@ test('الفرق بين التراكمي والمحافظ بيطلع بالجن�
   assert.equal(walletCash({ wallets: [{ balance: 300, currency: 'USD' }], rates: { USD: 50 } }), 15000);
 });
 
-test('صفحة التحليلات بتعرض المطابقة مش رقم «اللي فضل معاك» على الهوا', () => {
+test('التراكمي بيبدأ من صفر من أول ديسمبر ومش بيبص على أي شهر قبله', () => {
   const analysis = buildInsights({
     state: {
       transactions,
@@ -178,13 +179,77 @@ test('صفحة التحليلات بتعرض المطابقة مش رقم «ال
     monthKey: '2026-12',
     today: '2026-12-10',
   });
+  assert.equal(analysis.cumulativeEpoch, '2026-12');
+  assert.equal(analysis.cumulative.startMonth, '2026-12');
+  assert.equal(analysis.cumulative.beforeStart, false);
+  // نوفمبر كله (١٠٠٠ دخل و٣٠٠ مصروف) بره الحساب خالص.
+  assert.equal(analysis.cumulative.income, 2000);
+  assert.equal(analysis.cumulative.expense, 150);
+  assert.equal(analysis.cumulative.withdrawal, 70);
+  assert.equal(analysis.cumulative.net, 1780);
   const html = renderInsightsPage(analysis, {
     money: value => `${Math.round(Number(value) || 0)} ج.م`,
     percent: value => `${Math.round(Number(value) || 0)}%`,
     monthLabel: () => 'ديسمبر 2026',
   });
-  assert.match(html, /التراكمي: من حركاتك لكاش محافظك/);
-  assert.match(html, /كاش المحافظ فعلاً/);
-  assert.match(html, /الفرق اللي الحركات مش شايفاه/);
+  assert.match(html, /التراكمي من أول الشهر/);
+  assert.match(html, /التراكمي يوم بيوم/);
+  assert.match(html, /الحساب بيبدأ من صفر يوم 1 ديسمبر 2026/);
   assert.equal(html.includes('اللي فضل معاك شهر ورا شهر'), false, 'اللبس القديم اتشال');
+});
+
+test('شهر قبل التصفير بيقول إن التراكمي بيبدأ من ديسمبر بدل ما يعرض رقم', () => {
+  const analysis = buildInsights({
+    state: { transactions, rates: {} },
+    monthKey: '2026-11',
+    today: '2026-12-10',
+  });
+  assert.equal(analysis.cumulative.beforeStart, true);
+  const html = renderInsightsPage(analysis, {
+    money: value => `${Math.round(Number(value) || 0)} ج.م`,
+    percent: value => `${Math.round(Number(value) || 0)}%`,
+    monthLabel: () => 'نوفمبر 2026',
+  });
+  assert.match(html, /التراكمي اتصفّر من أول/);
+});
+
+test('صرف اليوم لوحده غير إجمالي الشهر، والسحوبات بتتحسب مع الصرف', () => {
+  const analysis = buildInsights({
+    state: { transactions, rates: {} },
+    monthKey: '2026-12',
+    today: '2026-12-05',
+  });
+  assert.equal(analysis.todayDay, 5);
+  assert.equal(analysis.todaySpending, 50, 'يوم ٥ عليه ٥٠ بس');
+  assert.equal(analysis.spending, 220, 'إجمالي الشهر ١٥٠ مصروف + ٧٠ سحب');
+  assert.equal(analysis.dailyRows[4].spending, 50);
+  assert.equal(analysis.dailyRows[4].cumulative, -150);
+  const html = renderInsightsPage(analysis, {
+    money: value => `${Math.round(Number(value) || 0)} ج.م`,
+    percent: value => `${Math.round(Number(value) || 0)}%`,
+    monthLabel: () => 'ديسمبر 2026',
+  });
+  assert.match(html, /صرفت يوم 5 لوحده/);
+  assert.match(html, /إجمالي من 1 ديسمبر 2026 ليوم 5/);
+  assert.match(html, /المتوقع توصل آخر الشهر/);
+});
+
+test('dailyNet بيراكم من صفر جوه الشهر وبيفصل الدخل عن الصرف', () => {
+  const rows = dailyNet({ transactions, monthKey: '2026-12', rates: {} });
+  assert.equal(rows.length, 31);
+  assert.equal(rows[0].cumulative, 0);
+  assert.equal(rows[1].net, -100);
+  assert.equal(rows[4].net, -50);
+  assert.equal(rows[4].cumulative, -150);
+  assert.equal(rows[5].net, 2000);
+  assert.equal(rows[30].cumulative, 1780);
+});
+
+test('cumulativeSince بيتجاهل أي شهر قبل شهر البداية', () => {
+  const since = cumulativeSince({ transactions, rates: {}, startMonth: '2026-12', endMonth: '2026-12' });
+  assert.equal(since.rows.length, 1);
+  assert.equal(since.income, 2000);
+  assert.equal(since.net, 1780);
+  const all = cumulativeSince({ transactions, rates: {}, startMonth: '2026-11', endMonth: '2026-12' });
+  assert.equal(all.net, 2480, 'لو بدأ من نوفمبر بيجمع الشهرين');
 });

@@ -9,11 +9,18 @@ import {
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226f';
+} from './finance.js?v=20261226g';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-export const CATEGORY_PALETTE = ['#79e2c0', '#78c9ef', '#b19bf4', '#f0c273', '#f092a4', '#8fd6a8', '#7fb2f0', '#c9a4ef', '#e7b78a', '#9fd0c4', '#d5a3c4', '#a8c98a'];
+export const CATEGORY_PALETTE = ['#6ff0b8', '#7fd0ff', '#c3aaff', '#ffd166', '#ff9db1', '#a8f0a0', '#8fc4ff', '#e0b6ff', '#ffc59e', '#9ff0dd', '#ffb3d1', '#c8f08a'];
+
+/**
+ * الشهر اللي التراكمي بيبدأ منه من صفر.
+ * طلب أيمن (٢٦ ديسمبر ٢٠٢٦): التراكمي اتصفّر وبيتعاد من أول ديسمبر،
+ * وأي حركة قبل كده مش محسوبة في التراكمي خالص.
+ */
+export const CUMULATIVE_EPOCH = '2026-12';
 
 function num(value) {
   const numeric = Number(value);
@@ -107,6 +114,8 @@ export function monthFlow({ transactions = [], monthKey = currentMonthKey(), rat
     income: round2(income),
     expense: round2(expense),
     withdrawal: round2(withdrawal),
+    // اللي خرج من محفظتك فعلاً: المصروف + السحوبات.
+    spending: round2(expense + withdrawal),
     net: round2(income - expense - withdrawal),
     count,
     incomeCount,
@@ -185,11 +194,12 @@ export function cumulativeReconciliation({ transactions = [], wallets = [], goal
 }
 
 /** صرف كل يوم في الشهر + التراكمي لحد اليوم ده. */
-export function dailySpending({ transactions = [], monthKey = currentMonthKey(), rates = {} } = {}) {
+export function dailySpending({ transactions = [], monthKey = currentMonthKey(), rates = {}, includeWithdrawals = false } = {}) {
   const days = daysInMonth(monthKey);
   const buckets = new Array(days).fill(0);
   transactions.forEach(transaction => {
-    if (transaction.type !== 'expense' || monthOf(transaction) !== monthKey) return;
+    const counts = transaction.type === 'expense' || (includeWithdrawals && transaction.type === 'withdrawal');
+    if (!counts || monthOf(transaction) !== monthKey) return;
     const day = Number(String(transaction.date || '').slice(8, 10));
     if (day >= 1 && day <= days) buckets[day - 1] += amountEGP(transaction, rates);
   });
@@ -198,6 +208,77 @@ export function dailySpending({ transactions = [], monthKey = currentMonthKey(),
     running += amount;
     return { day: index + 1, amount: round2(amount), cumulative: round2(running) };
   });
+}
+
+/**
+ * حركة كل يوم في الشهر: دخل، مصروف، سحب، صافي اليوم، والتراكمي من أول الشهر.
+ * التراكمي بيبدأ من صفر يوم ١، عشان الرسم يوري من فين الشهر بدأ.
+ */
+export function dailyNet({ transactions = [], monthKey = currentMonthKey(), rates = {} } = {}) {
+  const days = daysInMonth(monthKey);
+  const rows = Array.from({ length: days }, (_, index) => ({ day: index + 1, income: 0, expense: 0, withdrawal: 0 }));
+  transactions.forEach(transaction => {
+    if (monthOf(transaction) !== monthKey) return;
+    const day = Number(String(transaction.date || '').slice(8, 10));
+    if (!(day >= 1 && day <= days)) return;
+    const amount = amountEGP(transaction, rates);
+    const row = rows[day - 1];
+    if (transaction.type === 'income') row.income += amount;
+    else if (transaction.type === 'expense') row.expense += amount;
+    else if (transaction.type === 'withdrawal') row.withdrawal += amount;
+  });
+  let running = 0;
+  return rows.map(row => {
+    const income = round2(row.income);
+    const expense = round2(row.expense);
+    const withdrawal = round2(row.withdrawal);
+    const spending = round2(expense + withdrawal);
+    const net = round2(income - spending);
+    running += net;
+    return { day: row.day, income, expense, withdrawal, spending, net, cumulative: round2(running) };
+  });
+}
+
+/**
+ * التراكمي من أول شهر البداية لحد آخر الشهر المختار، من غير ما يبص على أي حاجة قبل كده.
+ * ده اللي طلبه: صفر من أول ديسمبر، ومش بيحسب الشهور اللي قبله.
+ */
+export function cumulativeSince({ transactions = [], rates = {}, startMonth = CUMULATIVE_EPOCH, endMonth = currentMonthKey() } = {}) {
+  const start = isMonthKey(startMonth) ? startMonth : CUMULATIVE_EPOCH;
+  const end = isMonthKey(endMonth) ? endMonth : start;
+  if (end < start) {
+    return { startMonth: start, endMonth: end, rows: [], income: 0, expense: 0, withdrawal: 0, spending: 0, net: 0, count: 0, beforeStart: true };
+  }
+  const rows = [];
+  let cursor = start;
+  let guard = 0;
+  while (cursor <= end && guard < 240) {
+    const flow = monthFlow({ transactions, monthKey: cursor, rates });
+    rows.push({
+      month: cursor,
+      income: flow.income,
+      expense: flow.expense,
+      withdrawal: flow.withdrawal,
+      spending: flow.spending,
+      net: flow.net,
+      count: flow.count,
+    });
+    cursor = shiftMonth(cursor, 1);
+    guard += 1;
+  }
+  const total = key => round2(rows.reduce((sum, row) => sum + num(row[key]), 0));
+  return {
+    startMonth: start,
+    endMonth: end,
+    rows,
+    income: total('income'),
+    expense: total('expense'),
+    withdrawal: total('withdrawal'),
+    spending: total('spending'),
+    net: total('net'),
+    count: rows.reduce((sum, row) => sum + row.count, 0),
+    beforeStart: false,
+  };
 }
 
 /** متوسط متحرك: أول نقطة بتظهر بعد ما تكتمل النافذة، والباقي بمتوسط اللي قبله. */
@@ -422,11 +503,17 @@ export function buildInsights({
   const month = isMonthKey(monthKey) ? monthKey : currentMonthKey();
   const days = daysInMonth(month);
   const flow = monthFlow({ transactions, monthKey: month, rates });
-  const daily = dailySpending({ transactions, monthKey: month, rates });
+  const daily = dailySpending({ transactions, monthKey: month, rates, includeWithdrawals: true });
+  const dailyRows = dailyNet({ transactions, monthKey: month, rates });
   const isCurrent = today ? month === today.slice(0, 7) : month === currentMonthKey();
   const elapsed = isCurrent ? Math.max(1, Math.min(days, Number(String(today).slice(8, 10)) || days)) : days;
-  const averagePerDay = elapsed > 0 ? round2(flow.expense / elapsed) : 0;
-  const forecast = flow.expense > 0 ? round2((flow.expense / elapsed) * days) : 0;
+  // كل أرقام الصرف في الصفحة بتحسب المصروف + السحوبات، عشان "صرفت" تطابق اللي خرج من محفظتك فعلاً.
+  const spending = flow.spending;
+  const averagePerDay = elapsed > 0 ? round2(spending / elapsed) : 0;
+  const forecast = spending > 0 ? round2((spending / elapsed) * days) : 0;
+  // صرف اليوم اللي احنا واقفين عليه لوحده — غير إجمالي الشهر. اللبس بينهم هو اللي كان مضيّع أيمن.
+  const todayRow = dailyRows[Math.max(0, Math.min(days, elapsed) - 1)] || { day: elapsed, spending: 0, expense: 0, withdrawal: 0, income: 0, net: 0, cumulative: 0 };
+  const todaySpending = round2(todayRow.spending);
   const budget = round2(Object.values(state.coreBudget || {}).reduce((sum, value) => sum + num(value), 0));
   const categories_ = categoryBreakdown({ transactions, monthKey: month, categories, rates, categoryName, categoryIcon });
   const income = incomeSources({ transactions, monthKey: month, rates });
@@ -441,6 +528,7 @@ export function buildInsights({
     investments: state.investments || [],
     rates,
   });
+  const cumulative = cumulativeSince({ transactions, rates, startMonth: CUMULATIVE_EPOCH, endMonth: month });
   const top = topExpenses({ transactions, monthKey: month, rates, limit: 5, categoryName, categoryIcon });
   const hasData = flow.count > 0;
   return {
@@ -450,7 +538,13 @@ export function buildInsights({
     isCurrentMonth: isCurrent,
     hasData,
     flow,
+    spending,
+    todaySpending,
+    todayDay: todayRow.day,
     daily,
+    dailyRows,
+    cumulative,
+    cumulativeEpoch: CUMULATIVE_EPOCH,
     budget,
     budgetLeft: budget > 0 ? round2(budget - flow.expense) : null,
     budgetProgress: budget > 0 ? (flow.expense / budget) * 100 : 0,
@@ -572,7 +666,7 @@ export function groupedBarsSVG({ groups = [], series = [], width = 340, height =
  * منحنيات بمحاور: كل سلسلة نقاط في مساحة البيانات، مع إمكانية تعبئة تحت الخط
  * وخط متقطع للتوقع ونقطة معلّمة لليوم.
  */
-export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yMax = 1, width = 340, height = 200, label = 'منحنى', format = value => String(Math.round(Number(value) || 0)), xLabel = value => String(value) } = {}) {
+export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yMax = 1, width = 340, height = 200, label = 'منحنى', format = value => String(Math.round(Number(value) || 0)), xLabel = value => String(value), hitTip = null } = {}) {
   const pad = { left: 42, right: 12, top: 16, bottom: 26 };
   const frame = frameOf({ width, height, pad });
   const scale = niceTicks(yMin, yMax, 5);
@@ -585,7 +679,7 @@ export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yM
       : '';
     const stroke = entry.dashed
       ? `<path class="ch-line" d="${path}" fill="none" stroke="${entry.color}" stroke-dasharray="4 4"/>`
-      : `<path class="ch-line" d="${path}" fill="none" stroke="${entry.color}"/>`;
+      : `<path class="ch-line is-draw" pathLength="1" d="${path}" fill="none" stroke="${entry.color}"/>`;
     const dots = (entry.dots || []).map(dot => {
       const x = xAt(dot.x, xMax, frame);
       const y = yAt(dot.y, scale, frame);
@@ -619,7 +713,8 @@ export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yM
       const point = entry.points.find(item => item.x === x && Number.isFinite(item.y));
       return point ? `${entry.label || 'قيمة'} ${format(point.y)}` : '';
     }).filter(Boolean).join(' · ');
-    const tip = `${tickLabels.get(x) || xLabel(x)} — ${readings}`;
+    const custom = typeof hitTip === 'function' ? hitTip(x) : null;
+    const tip = custom || `${tickLabels.get(x) || xLabel(x)} — ${readings}`;
     return `<rect class="ch-hit" x="${left.toFixed(1)}" y="${frame.top}" width="${Math.max(2, right - left).toFixed(1)}" height="${frame.height}" data-tip="${esc(tip)}"/>`;
   }).join('');
   return svgWrap({
@@ -712,6 +807,10 @@ function metricCard({ label, value, note = '', tone = '' }) {
     + `</article>`;
 }
 
+function factBox(label, value, note = '', tone = '') {
+  return `<div class="ins-fact${tone ? ` ${tone}` : ''}"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+}
+
 function legend(items) {
   return `<div class="ins-legend">${items.map(item => `<span class="ins-key"><i style="background:${item.color}"></i>${esc(item.label)}</span>`).join('')}</div>`;
 }
@@ -743,7 +842,8 @@ export function insightSummary(analysis, fmt = {}) {
   if (flow.count < 5) {
     lines.push(`الشهر ده لسه فيه ${flow.count} حركة بس، فالأرقام دي مبدئية. الرسومات اللي تحت بتوضّح الصورة أكتر لما تسجّل حركات أكتر.`);
   }
-  lines.push(`صرفت ${money(flow.expense)} ودخلك ${money(flow.income)}، فاللي فضل معاك ${money(flow.net, { sign: true })}${flow.withdrawal > 0 ? ` بعد سحب ${money(flow.withdrawal)}` : ''}.`);
+  const spent = Number.isFinite(Number(analysis.spending)) ? Number(analysis.spending) : flow.expense;
+  lines.push(`صرفت ${money(spent)}${flow.withdrawal > 0 ? ` (منهم ${money(flow.withdrawal)} سحوبات)` : ''} ودخلك ${money(flow.income)}، فالصافي ${money(flow.net, { sign: true })}.`);
   if (categories.rows[0]) {
     lines.push(`أكبر بند صرف «${categories.rows[0].name}» بـ ${money(categories.rows[0].amount)}، يعني ${percent(categories.rows[0].share)} من مصروف الشهر.`);
   }
@@ -753,7 +853,7 @@ export function insightSummary(analysis, fmt = {}) {
       : `خطة الشهر ${money(budget)}، صرفت ${percent(budgetProgress)} منها وفاضل ${money(budgetLeft)}.`);
   }
   if (isCurrentMonth && forecast > 0) {
-    lines.push(`لو كملت بنفس المعدل، آخر الشهر هتوصل حوالي ${money(forecast)}.`);
+    lines.push(`لو كملت بنفس معدل ${money(analysis.averagePerDay)} في اليوم، آخر الشهر هتوصل حوالي ${money(forecast)}.`);
   }
   if (income.total > 0) {
     const names = income.sources.slice(0, 3).map(source => source.label);
@@ -785,13 +885,14 @@ export function renderInsightsPage(analysis, fmt = {}) {
   const parts = [];
 
   /* 1) الأرقام الكبيرة */
+  const monthSpend = analysis.spending;
   parts.push(`<div class="ins-kpis">${[
-    metricCard({ label: 'مصروف الشهر', value: money(flow.expense), note: stats.expenseCount ? `${stats.expenseCount} حركة` : 'مفيش مصروف مسجل' }),
+    metricCard({ label: 'مصروف الشهر', value: money(monthSpend), note: flow.withdrawal > 0 ? `منها سحوبات ${money(flow.withdrawal)}` : (stats.expenseCount ? `${stats.expenseCount} حركة` : 'مفيش مصروف مسجل') }),
+    metricCard({ label: `صرفت يوم ${analysis.todayDay} لوحده`, value: money(analysis.todaySpending), note: analysis.isCurrentMonth ? 'يوم واحد بس، مش إجمالي الشهر' : 'آخر يوم في الشهر' }),
     metricCard({ label: 'الدخل', value: money(flow.income), note: flow.incomeCount ? `${flow.incomeCount} حركة دخل` : 'مفيش دخل مسجل' }),
-    metricCard({ label: 'الصافي', value: money(flow.net, { sign: true }), note: flow.withdrawal > 0 ? `بعد سحب ${money(flow.withdrawal)}` : 'الدخل ناقص المصروف', tone: flow.net < 0 ? 'is-negative' : 'is-positive' }),
+    metricCard({ label: 'الصافي', value: money(flow.net, { sign: true }), note: flow.withdrawal > 0 ? `بعد سحب ${money(flow.withdrawal)}` : 'الدخل ناقص اللي خرج', tone: flow.net < 0 ? 'is-negative' : 'is-positive' }),
+    metricCard({ label: 'المتوقع بنهاية الشهر', value: monthSpend > 0 ? money(analysis.forecast) : '—', note: `بمعدل ${money(analysis.averagePerDay)} في اليوم` }),
     metricCard({ label: 'معدل الادخار', value: flow.income > 0 ? percent(analysis.savingRate) : '—', note: flow.income > 0 ? 'من الدخل المسجل' : 'محتاج دخل مسجل' }),
-    metricCard({ label: 'المتوقع بنهاية الشهر', value: flow.expense > 0 ? money(analysis.forecast) : '—', note: `حسب ${analysis.elapsedDays} يوم` }),
-    metricCard({ label: 'متوسط الصرف اليومي', value: money(analysis.averagePerDay), note: 'على أيام الشهر اللي عدّت' }),
     metricCard({ label: budget > 0 ? 'الباقي من الخطة' : 'خطة الشهر', value: budget > 0 ? money(budgetLeft) : 'مش محددة', note: budget > 0 ? `الخطة ${money(budget)} · صرفت ${percent(budgetProgress)}` : 'حدد سقوف الفئات من الميزانية', tone: budget > 0 && budgetLeft < 0 ? 'is-negative' : '' }),
     metricCard({ label: 'أيام فيها صرف', value: `${stats.spendDays} من ${analysis.monthDays}`, note: stats.spendDays ? `متوسط ${money(stats.avgExpense)} للحركة` : 'مفيش أيام صرف' }),
   ].join('')}</div>`);
@@ -820,73 +921,98 @@ export function renderInsightsPage(analysis, fmt = {}) {
     note: 'كل شهر ليه عمودين: الدخل والمصروف. الصافي في الجدول تحت (الدخل ناقص المصروف والسحب)، والمنحنى اللي بعده بيوضّحه شهر ورا شهر.',
   }));
 
-  /* 3ب) التراكمي: من الحركات المسجلة لكاش المحافظ */
-  const recon = analysis.reconciliation || cumulativeReconciliation({});
-  if (recon.ledger.count > 0) {
-    const cumulativePoints = monthly.map((row, index) => ({ x: index + 1, y: row.cumulative }));
-    const lastPoint = cumulativePoints[cumulativePoints.length - 1];
-    const signed = value => `${value < 0 ? '−' : value > 0 ? '+' : ''}${money(Math.abs(value))}`;
-    const bridgeRows = [
-      { label: `صافي حركاتك المسجلة${recon.ledger.firstMonth ? ` من ${monthLabel(recon.ledger.firstMonth)}` : ''}`, note: `${recon.ledger.monthCount} شهر فيه حركات`, value: recon.ledger.net },
-      { label: 'خرج من المحافظ لأهداف الادخار', note: 'مش مصروف، بس مش في المحفظة', value: -recon.parked.goalsSaved },
-      { label: 'خرج من المحافظ للاستثمارات', note: 'اتدفعت من محفظة', value: -recon.parked.invested },
-    ].map(row => `<div class="ins-bridge-row"><span class="ins-bridge-label">${esc(row.label)}<small>${esc(row.note)}</small></span><strong class="${row.value < 0 ? 'is-down' : ''}">${esc(signed(row.value))}</strong></div>`).join('');
-    const gapLine = !recon.hasWallets
-      ? 'مفيش محافظ مسجلة، فمفيش كاش أقارن بيه. سجّل أرصدة محافظك من صفحة المحافظ.'
-      : recon.reconciled
-        ? 'كاش محافظك مطابق للحركات المسجلة بالجنيه.'
-        : recon.gap > 0
-          ? `المحافظ فيها ${money(recon.gap)} أكتر من اللي الحركات بتقوله — غالباً رصيد بداية حطيته في المحافظ، أو شهور قبل أول شهر مسجل، أو كاش مسجلش.`
-          : `المحافظ أقل بـ ${money(Math.abs(recon.gap))} من اللي الحركات بتقوله — غالباً صرف مش مسجل، أو حركة ناقصة.`;
-    const chartCoversAll = !recon.ledger.firstMonth || !monthly.length || recon.ledger.firstMonth >= monthly[0].month;
+  /* 3ب) التراكمي: من أول الشهر اللي اتصفّر فيه، ومن غير أي حاجة قبله */
+  const cumulative = analysis.cumulative || { rows: [], income: 0, expense: 0, withdrawal: 0, spending: 0, net: 0, count: 0, beforeStart: true };
+  const epochMonth = analysis.cumulativeEpoch || CUMULATIVE_EPOCH;
+  const signedMoney = value => `${value < 0 ? '−' : value > 0 ? '+' : ''}${money(Math.abs(value))}`;
+  if (cumulative.beforeStart) {
     parts.push(panel({
       eyebrow: 'تراكمي',
-      title: 'التراكمي: من حركاتك لكاش محافظك',
-      tag: `كاش المحافظ ${money(recon.cash)}`,
-      body: `<div class="ins-bridge">${bridgeRows}`
-        + `<div class="ins-bridge-row is-total"><span class="ins-bridge-label">= المفروض يبقى في المحافظ</span><strong>${esc(money(recon.expected))}</strong></div>`
-        + `<div class="ins-bridge-row is-cash"><span class="ins-bridge-label">كاش المحافظ فعلاً<small>مجموع أرصدة محافظك دلوقتي</small></span><strong>${esc(money(recon.cash))}</strong></div>`
-        + `<div class="ins-bridge-row is-gap"><span class="ins-bridge-label">الفرق اللي الحركات مش شايفاه</span><strong class="${recon.gap < 0 ? 'is-down' : ''}">${esc(signed(recon.gap))}</strong></div>`
+      title: `التراكمي من أول ${monthLabel(epochMonth)}`,
+      body: emptyBlock(`التراكمي اتصفّر من أول ${monthLabel(epochMonth)}، ومش بيحسب أي حاجة قبله. اختار ${monthLabel(epochMonth)} أو أي شهر بعده عشان تشوفه.`),
+    }));
+  } else {
+    const startLabel = monthLabel(cumulative.startMonth);
+    const priorNet = round2((cumulative.rows || []).filter(row => row.month < analysis.month).reduce((sum, row) => sum + row.net, 0));
+    const dailyMap = new Map((analysis.dailyRows || []).map(row => [row.day, row]));
+    const lastDay = analysis.isCurrentMonth ? analysis.elapsedDays : analysis.monthDays;
+    const points = (analysis.dailyRows || []).slice(0, lastDay).map(row => ({ x: row.day, y: round2(priorNet + row.cumulative) }));
+    const lastPoint = points[points.length - 1] || { x: 1, y: priorNet };
+    const cumulativeHitTip = day => {
+      const row = dailyMap.get(day);
+      if (!row) return null;
+      return `يوم ${day} · التراكمي ${signedMoney(round2(priorNet + row.cumulative))} · صرفت النهارده ${money(row.spending)}`;
+    };
+    const startNote = cumulative.startMonth < analysis.month
+      ? `الحساب من أول ${startLabel}: ${signedMoney(cumulative.net)}، وده اللي الرسم بيبدأ منه فوق الشهر ده.`
+      : `الحساب بيبدأ من صفر يوم 1 ${startLabel}.`;
+    parts.push(panel({
+      eyebrow: `تراكمي — من أول ${startLabel}`,
+      title: 'التراكمي من أول الشهر',
+      tag: `الصافي ${signedMoney(cumulative.net)}`,
+      body: `<div class="ins-bridge">`
+        + `<div class="ins-bridge-row"><span class="ins-bridge-label">دخل من أول ${esc(startLabel)}<small>كل الدخل المسجل في الفترة دي</small></span><strong class="is-up">${esc(signedMoney(cumulative.income))}</strong></div>`
+        + `<div class="ins-bridge-row"><span class="ins-bridge-label">صرفت من أول ${esc(startLabel)}<small>${cumulative.withdrawal > 0 ? `مصروف ${money(cumulative.expense)} + سحوبات ${money(cumulative.withdrawal)}` : 'مفيش سحوبات مسجلة'}</small></span><strong class="${cumulative.spending > 0 ? 'is-down' : ''}">${esc(signedMoney(-cumulative.spending))}</strong></div>`
+        + `<div class="ins-bridge-row is-total"><span class="ins-bridge-label">= التراكمي</span><strong class="${cumulative.net < 0 ? 'is-down' : 'is-up'}">${esc(signedMoney(cumulative.net))}</strong></div>`
         + `</div>`
-        + `<p class="ins-bridge-note">${esc(gapLine)}</p>`
-        + `<p class="ins-sub-title">صافي حركاتك شهر ورا شهر</p>`
-        + `${legend([{ label: 'صافي الحركات التراكمي', color: '#79e2c0' }])}`
+        + `<p class="ins-sub-title">التراكمي يوم بيوم في ${esc(monthName)}</p>`
+        + `${legend([{ label: 'التراكمي من أول الشهر', color: '#6ff0b8' }])}`
         + `<div class="ins-chart">${lineChartSVG({
-          series: [{ label: 'التراكمي', points: cumulativePoints, color: '#79e2c0', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر شهر', tip: money(lastPoint.y, { sign: true }), text: money(lastPoint.y, { sign: true }) }] }],
-          xMax: monthly.length,
-          xTicks: monthly.map((row, index) => ({ x: index + 1, label: shortMonthLabel(row.month) })),
-          yMin: Math.min(0, ...cumulativePoints.map(point => point.y)),
-          yMax: Math.max(0, ...cumulativePoints.map(point => point.y)),
-          label: 'صافي الحركات المسجلة تراكمياً شهر ورا شهر',
+          series: [{ label: 'التراكمي', points, color: '#6ff0b8', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر يوم', tip: signedMoney(lastPoint.y) }] }],
+          xMax: lastDay,
+          xTicks: [1, 5, 10, 15, 20, 25, analysis.monthDays].filter((day, index, list) => day <= lastDay && list.indexOf(day) === index).map(day => ({ x: day, label: String(day) })),
+          yMin: Math.min(0, ...points.map(point => point.y)),
+          yMax: Math.max(0, ...points.map(point => point.y)),
+          label: 'التراكمي من أول الشهر يوم بيوم',
           format: money,
+          xLabel: day => `يوم ${day}`,
+          hitTip: cumulativeHitTip,
           width: chartWidth,
           height: chartHeight,
         })}</div>`,
-      note: 'الرسم ده تراكم صافي الحركات المسجلة (دخل ناقص مصروف وسحب)، مش كاش في إيدك. المدخر في الأهداف والاستثمارات خرج من المحافظ بس مش مصروف، فبيبان في الرسم ومش في المحفظة. والشهور اللي قبل أول شهر مسجل مش محسوبة في الرسم خالص.'
-        + (chartCoversAll ? '' : ' في حركات أقدم من الرسم (الرسم آخر ١٢ شهر)، والمطابقة اللي فوق شايفاها كلها.'),
+      note: `${startNote} أي حركة قبل كده مش داخلة في الحساب خالص. الخط بيطلع مع الدخل وينزل مع المصروف والسحب، والقيمة على أي يوم هي مجموع الفترة كلها لحد اليوم ده.`
+        + ' السحوبات بتتحسب هنا فلوس خرجت من محفظتك، حتى لو مش متسجلة كمصروف في الفئات.',
     }));
   }
 
-  /* 4) التراكمي مقابل الخطة */
+  /* 4) إيقاع الصرف: كل رقم متسمّى، والفرق بين «النهارده» و«إجمالي الشهر» مكتوب صريح */
   if (analysis.hasData) {
     const elapsed = analysis.elapsedDays;
     const actual = daily.slice(0, elapsed).map(row => ({ x: row.day, y: row.cumulative }));
-    const series = [{ label: 'اللي صرفته فعلاً', points: actual, color: '#79e2c0', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `تراكمي لحد اليوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
-    if (budget > 0) series.push({ label: 'خطة الشهر', points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: '#f0c273', dashed: true });
+    const spendingByDay = new Map((analysis.dailyRows || []).map(row => [row.day, row]));
+    const paceHitTip = day => {
+      const row = spendingByDay.get(day);
+      if (!row) return null;
+      return `يوم ${day} · صرفت النهارده ${money(row.spending)} · إجمالي من أول الشهر ${money(row.cumulative)}`;
+    };
+    const series = [{ label: 'إجمالي اللي صرفته من أول الشهر', points: actual, color: '#6ff0b8', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `إجمالي لحد يوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
+    // خطة الشهر بتترسم بس لو قريبة من أرقامك؛ لو أعلى بكتير بتضغط الرسم ويبقى مش مقروء،
+    // فبنتكلم عنها في سطر لوحده بدل ما نرسمها.
+    const planShown = budget > 0 && budget <= Math.max(analysis.spending, analysis.forecast, 1) * 2.5;
+    if (planShown) series.push({ label: 'خطة الشهر', points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: '#ffd166', dashed: true });
     if (analysis.isCurrentMonth && analysis.forecast > 0) {
-      series.push({ label: 'المتوقع', points: [{ x: elapsed, y: flow.expense }, { x: analysis.monthDays, y: analysis.forecast }], color: '#b19bf4', dashed: true });
+      series.push({ label: 'المتوقع بنهاية الشهر', points: [{ x: elapsed, y: analysis.spending }, { x: analysis.monthDays, y: analysis.forecast }], color: '#c3aaff', dashed: true });
     }
     const xTicks = [1, 5, 10, 15, 20, 25, analysis.monthDays].filter((day, index, list) => day <= analysis.monthDays && list.indexOf(day) === index).map(day => ({ x: day, label: String(day) }));
-    const yMax = Math.max(budget, analysis.forecast, flow.expense, 1) * 1.08;
+    const yMax = Math.max(planShown ? budget : 0, analysis.forecast, analysis.spending, 1) * 1.12;
     parts.push(panel({
-      eyebrow: 'الصرف التراكمي',
+      eyebrow: 'الصرف التراكمي — يوم بيوم',
       title: `فلوسك بتخلص على إيقاع إيه في ${monthName}`,
       tag: `يوم ${elapsed} من ${analysis.monthDays}`,
-      body: `${legend([{ label: 'اللي صرفته فعلاً', color: '#79e2c0' }, ...(budget > 0 ? [{ label: 'خطة الشهر', color: '#f0c273' }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع', color: '#b19bf4' }] : [])])}`
-        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', format: money, xLabel: day => `يوم ${day}`, width: chartWidth, height: chartHeight })}</div>`,
-      note: budget > 0
-        ? `الخط المتقطع الكهرماني هو خطة الشهر (${money(budget)}) موزعة على ${analysis.monthDays} يوم. طالما الخط الأخضر تحته، انت جوه الخطة.`
-        : 'مفيش سقوف فئات محددة، فمفيش خط خطة. حدد سقوفك من صفحة الميزانية وهنا هيظهر خط الخطة.',
+      body: `${legend([{ label: 'إجمالي اللي صرفته من أول الشهر', color: '#6ff0b8' }, ...(planShown ? [{ label: 'خطة الشهر', color: '#ffd166' }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع بنهاية الشهر', color: '#c3aaff' }] : [])])}`
+        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', format: money, xLabel: day => `يوم ${day}`, hitTip: paceHitTip, width: chartWidth, height: chartHeight })}</div>`
+        + `<div class="ins-facts">${[
+          factBox(`صرفت يوم ${elapsed} لوحده`, money(analysis.todaySpending), 'اليوم ده بس'),
+          factBox(`إجمالي من 1 ${monthName} ليوم ${elapsed}`, money(analysis.spending), `${elapsed} يوم مع بعض`),
+          factBox('المتوقع توصل آخر الشهر', money(analysis.forecast), `بمعدل ${money(analysis.averagePerDay)} × ${analysis.monthDays} يوم`),
+        ].join('')}</div>`,
+      note: 'الخط الأخضر مجموع، مش صرف اليوم: النقطة اللي على يوم ٢٥ معناها كل اللي صرفته من يوم ١ لحد ٢٥. صرف يوم ٢٥ لوحده مكتوب تحت الرسم.'
+        + (analysis.isCurrentMonth && analysis.forecast > 0 ? ` والمتوقع = لو كملت بنفس معدلك (${money(analysis.averagePerDay)} في اليوم) هتوصل ${money(analysis.forecast)} آخر الشهر.` : '')
+        + (planShown
+          ? ` والخط المتقطع الكهرماني خطة الشهر (${money(budget)}) موزعة على ${analysis.monthDays} يوم: طالما الأخضر تحته، انت جوه الخطة.`
+          : budget > 0
+            ? ` خطة الشهر ${money(budget)} أعلى من اللي بتصرفه بكتير (صرفت ${percent(budgetProgress)} منها)، فمش مرسومة عشان الرسم يفضل مقروء.`
+            : ' مفيش سقوف فئات محددة، فمفيش خط خطة — حددها من صفحة الميزانية.'),
     }));
   }
 
@@ -996,7 +1122,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       ['أكتر محفظة استخدمتها', stats.topWallet ? `${stats.topWallet.name} · ${stats.topWallet.count} حركة` : '—'],
       ['أيام من غير صرف', String(Math.max(0, analysis.elapsedDays - stats.spendDays))],
     ].map(([label, value]) => `<div class="ins-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>`,
-    note: 'التحويلات بين محافظك مش مصروف ومش دخل، عشان كده مش داخلة في أي إجمالي فوق. السحوبات بتقل من المحفظة بس مش من مصروف الشهر.',
+    note: 'التحويلات بين محافظك مش مصروف ومش دخل، عشان كده مش داخلة في أي إجمالي فوق. السحوبات بتتحسب في الصفحة دي مع المصروف، لأنها فلوس خرجت من محفظتك فعلاً.',
   }));
 
   /* 11) أكبر الحركات */
