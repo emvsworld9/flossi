@@ -919,53 +919,67 @@ function renderAnalytics() {
 /**
  * تلميح الأرقام على الرسومات: أي عنصر في الرسومات عليه data-tip بيظهر رقمه
  * لما تقف عليه بالماوس أو تلمسه بالإصبع. الأرقام نفسها جاية من insights.js،
- * وده بس الطبقة اللي بتعرضها في مكانها على الشاشة.
+ * وده بس الطبقة اللي بتعرضها جنب المكان اللي انت عليه.
+ * التلميح بيتحط جوه نفس الكارت اللي فيه الرسم، مش في الشاشة، عشان مايتصادمش
+ * مع أي حاجة فوق الصفحة ويفضل مقروء على الموبايل.
  */
 function initChartTooltips() {
   const host = byId('insightsBody');
   if (!host || host.dataset.chartTipReady === '1') return;
   host.dataset.chartTipReady = '1';
-  const tip = document.createElement('div');
-  tip.className = 'chart-tip';
-  tip.setAttribute('role', 'status');
-  tip.hidden = true;
-  document.body.appendChild(tip);
   let hideTimer = 0;
+  let tip = null;
+  // التلميح بيتعمل جوه نفس الكارت اللي فيه الرسم. لو الرسم اتغيّر أو الكارت اتعاد
+  // رسمه، بنعمل عنصر جديد بدل ما ننقل القديم.
+  const tipIn = holder => {
+    if (tip && tip.parentElement === holder && tip.isConnected) return tip;
+    if (tip) tip.remove();
+    tip = document.createElement('div');
+    tip.className = 'chart-tip';
+    tip.setAttribute('role', 'status');
+    holder.appendChild(tip);
+    return tip;
+  };
   const hide = () => {
     clearTimeout(hideTimer);
-    tip.hidden = true;
+    if (tip) tip.remove();
+    tip = null;
+  };
+  const show = (target, x, y) => {
+    const text = target.getAttribute('data-tip');
+    if (!text) return;
+    const holder = target.closest('.ins-chart, .ins-donut, .ins-alloc-bar, .ins-panel') || host;
+    const node = tipIn(holder);
+    clearTimeout(hideTimer);
+    if (node.textContent !== text) node.textContent = text;
+    const frame = holder.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const pad = 4;
+    let left = x - frame.left - box.width / 2;
+    left = Math.max(pad, Math.min(frame.width - box.width - pad, left));
+    let top = y - frame.top - box.height - 12;
+    if (top < pad) top = y - frame.top + 16;
+    node.style.left = `${Math.round(left)}px`;
+    node.style.top = `${Math.round(top)}px`;
   };
   const scheduleHide = (delay = 2800) => {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(hide, delay);
   };
-  const show = (target, x, y) => {
-    const text = target.getAttribute('data-tip');
-    if (!text) return;
-    clearTimeout(hideTimer);
-    if (tip.textContent !== text) tip.textContent = text;
-    tip.hidden = false;
-    const box = tip.getBoundingClientRect();
-    const pad = 10;
-    const left = Math.max(pad, Math.min(window.innerWidth - box.width - pad, x - box.width / 2));
-    let top = y - box.height - 14;
-    if (top < pad) top = y + 20;
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(top)}px`;
-  };
+  const targetOf = event => (event.target.closest ? event.target.closest('[data-tip]') : null);
   host.addEventListener('pointerover', event => {
     if (event.pointerType === 'touch') return;
-    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    const target = targetOf(event);
     if (target) show(target, event.clientX, event.clientY);
   });
   host.addEventListener('pointermove', event => {
     if (event.pointerType === 'touch') return;
-    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    const target = targetOf(event);
     if (target) show(target, event.clientX, event.clientY);
     else hide();
   });
   host.addEventListener('pointerdown', event => {
-    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    const target = targetOf(event);
     if (!target) {
       hide();
       return;
