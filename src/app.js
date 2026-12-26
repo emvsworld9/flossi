@@ -37,11 +37,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226a';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226a';
-import { mountExtendedFeatures } from './extended.js?v=20261226a';
-import { mountDatePickers } from './datepicker.js?v=20261226a';
-import { goalAnalytics } from './goal-analytics.js?v=20261226a';
+} from './finance.js?v=20261226b';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226b';
+import { mountExtendedFeatures } from './extended.js?v=20261226b';
+import { mountDatePickers } from './datepicker.js?v=20261226b';
+import { goalAnalytics } from './goal-analytics.js?v=20261226b';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226b';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -580,21 +581,6 @@ function renderWeekChart(container, monthKey) {
   }).join('');
 }
 
-function renderMonthWeekChart(container, monthKey) {
-  if (!container) return;
-  const totals = [0, 0, 0, 0, 0];
-  state.transactions.forEach(tx => {
-    if (tx.type !== 'expense' || !String(tx.date || '').startsWith(monthKey)) return;
-    const day = Number(String(tx.date).slice(8, 10));
-    if (day >= 1 && day <= 31) totals[Math.min(4, Math.floor((day - 1) / 7))] += toEGP(tx.amount, tx.currency, state.rates);
-  });
-  const max = Math.max(...totals, 1);
-  container.innerHTML = totals.map((value, index) => {
-    const height = value > 0 ? Math.max(7, value / max * 100) : 3;
-    return `<div class="chart-day" title="الأسبوع ${index + 1}: ${escapeHTML(money(value))}"><span class="chart-day-amount">${value > 0 ? escapeHTML(numberFormat.format(Math.round(value))) : ''}</span><div class="chart-bar-wrap"><span class="chart-bar${value === 0 ? ' is-empty' : ''}" style="height:${height}%"></span></div><span class="chart-day-label">الأسبوع ${index + 1}</span></div>`;
-  }).join('');
-}
-
 function renderCategoryBreakdown(container, monthKey, limit = Infinity) {
   if (!container) return;
   const items = categoryTotals(state.transactions, monthKey, state.categories, state.rates).slice(0, limit);
@@ -912,38 +898,21 @@ function renderAnalytics() {
   updateMonthSelects();
   const select = byId('analyticsMonth');
   const month = select?.value || currentMonthKey();
-  const metric = monthMetrics(month);
-  byId('analysisSpent').textContent = money(metric.expenses);
-  byId('analysisForecast').textContent = money(metric.projectedMonthExpenses);
-  byId('analysisSavingRate').textContent = percent(metric.savingRate);
-  byId('analysisDaysLeft').textContent = String(metric.daysRemaining);
-  byId('analysisForecastNote').textContent = metric.hasExpectedMonthly
-    ? `الخطة ${money(metric.expectedMonthly)} · المتوقع ${metric.projectedMonthExpenses > metric.expectedMonthly ? 'يتجاوزها' : 'داخلها'}`
-    : 'حدد سقوف فئاتك لمقارنة أدق';
-  byId('analysisMonthLabel').textContent = formatMonth(month);
-  renderMonthWeekChart(byId('monthWeekChart'), month);
-  renderCategoryBreakdown(byId('analysisCategories'), month, 8);
-  const title = byId('insightTitle');
-  const text = byId('insightText');
-  if (!state.transactions.some(tx => String(tx.date || '').startsWith(month))) {
-    title.textContent = 'ابدأ بالتسجيل';
-    text.textContent = 'سجّل أول معاملة في الشهر عشان تشوف اتجاه مصاريفك بصورة أدق.';
-  } else if (metric.hasExpectedMonthly && metric.monthlyRemaining < 0) {
-    title.textContent = 'مصاريفك عدّت الخطة';
-    text.textContent = `التجاوز الحالي ${money(Math.abs(metric.monthlyRemaining))}. راجع أعلى فئة صرف وعدّل سقوف فئاتك لو أولوياتك اتغيرت.`;
-  } else if (metric.hasExpectedMonthly && metric.projectedMonthExpenses > metric.expectedMonthly) {
-    title.textContent = 'خفّف الإيقاع شوية';
-    text.textContent = `لو استمر الصرف بنفس المعدل، ممكن توصل إلى ${money(metric.projectedMonthExpenses)} قبل نهاية الشهر.`;
-  } else if (metric.income > 0 && metric.savingRate >= 20) {
-    title.textContent = 'معدل ادخار قوي';
-    text.textContent = `أنت مدخر تقريباً ${percent(metric.savingRate)} من دخلك المسجل. حافظ على نفس العادة.`;
-  } else if (metric.income > 0 && metric.savings < 0) {
-    title.textContent = 'المصروف أعلى من الدخل';
-    text.textContent = `الفرق المسجل ${money(Math.abs(metric.savings))}. ابدأ بمراجعة المصاريف المتكررة والفئات الأعلى.`;
-  } else {
-    title.textContent = 'تابع خطتك بهدوء';
-    text.textContent = 'تسجيل المصاريف أولاً بأول يخلّي توقع نهاية الشهر أقرب للواقع.';
-  }
+  const body = byId('insightsBody');
+  if (!body) return;
+  const analysis = buildInsights({
+    state,
+    monthKey: month,
+    today: getCairoDate(),
+    categoryName: getCategoryName,
+    categoryIcon: getCategoryIcon,
+  });
+  body.innerHTML = renderInsightsPage(analysis, {
+    money: (value, options) => money(value, options),
+    percent,
+    monthLabel: formatMonth,
+    dateLabel: formatDate,
+  });
 }
 
 function renderSettings() {

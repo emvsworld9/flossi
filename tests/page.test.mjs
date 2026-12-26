@@ -44,7 +44,7 @@ test('a newer sheet copy on another device is offered, never applied over unsync
 });
 
 test('every module import carries the build stamp so a cached module cannot pair with a new app.js', () => {
-  for (const file of ['app.js', 'extended.js', 'finance.js', 'sync-queue.js', 'datepicker.js']) {
+  for (const file of ['app.js', 'extended.js', 'finance.js', 'sync-queue.js', 'datepicker.js', 'insights.js']) {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     for (const match of source.matchAll(/from '(\.[^']+)'/g)) {
       assert.match(match[1], new RegExp(`\\.js\\?v=${version.build}$`), `${file} imports ${match[1]} without the current build stamp`);
