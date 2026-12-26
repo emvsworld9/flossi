@@ -24,10 +24,10 @@ import {
   recurringDayResolution,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226s';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226s';
-import { mountScrollStrip } from './scroll-strip.js?v=20261226s';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226s';
+} from './finance.js?v=20261226t';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226t';
+import { mountScrollStrip } from './scroll-strip.js?v=20261226t';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226t';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
