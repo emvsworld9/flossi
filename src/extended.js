@@ -24,10 +24,10 @@ import {
   recurringDayResolution,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226r';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226r';
-import { mountScrollStrip } from './scroll-strip.js?v=20261226r';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226r';
+} from './finance.js?v=20261226s';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226s';
+import { mountScrollStrip } from './scroll-strip.js?v=20261226s';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226s';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -798,7 +798,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const wallet = walletFor(item.walletKey || item.wallet)?.name || 'بدون محفظة';
       const status = recurringStatusMarkup(entry, index);
       const pending = entry.state === 'due' || entry.state === 'waiting-day';
-      return `<article class="recurring-row${pending ? ' is-pending' : ''}${entry.state === 'skipped' ? ' is-skipped' : ''}"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small class="recurring-days">${escapeHTML(category)} · ${escapeHTML(wallet)} · ${escapeHTML(recurringDaysLine(entry))}</small></div><strong>${escapeHTML(money(entry.amount))}</strong><span class="row-actions">${status.tag}${status.action}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
+      const kind = item.type === 'withdrawal' ? 'سحب متكرر' : '';
+      const metaLine = [kind, category, wallet, recurringDaysLine(entry)].filter(Boolean).join(' · ');
+      return `<article class="recurring-row${pending ? ' is-pending' : ''}${entry.state === 'skipped' ? ' is-skipped' : ''}${item.type === 'withdrawal' ? ' is-withdrawal' : ''}"><span class="recurring-icon">${item.type === 'withdrawal' ? '↗' : '↻'}</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || (item.type === 'withdrawal' ? 'سحب متكرر' : 'مصروف متكرر'))}</strong><small class="recurring-days">${escapeHTML(metaLine)}</small></div><strong>${escapeHTML(money(entry.amount))}</strong><span class="row-actions">${status.tag}${status.action}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
     }).join('');
     renderRecurringNotifyButton();
   }
@@ -817,14 +819,34 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     button.disabled = !supported || Notification.permission === 'denied';
   }
 
-  function openRecurring(index = null) {
+  function openRecurring(index = null, { type = '' } = {}) {
     const old = index === null ? null : state().recurring[index];
     $('recurringForm').reset(); $('recurringEditIndex').value = index === null ? '' : String(index);
     $('recurringDesc').value = old?.desc || ''; $('recurringAmount').value = old?.amount ?? '';
     $('recurringDay').value = old?.day || 1; $('recurringCategory').innerHTML = categoryOptions(old?.catKey || old?.cat || 'other');
     $('recurringWallet').innerHTML = walletOptions(old?.walletKey || old?.wallet || '');
+    setRecurringType(old?.type === 'withdrawal' ? 'withdrawal' : (type === 'withdrawal' ? 'withdrawal' : 'expense'));
     const label = $('recurringDayLabel'); if (label) label.textContent = dayFieldLabel($('recurringDay').value);
     show('recurringDialog');
+  }
+
+  /* نوع القالب: مصروف، أو سحب. السحب المتكرر بياخد فئة وبيتحسب مصروف فيها،
+     وبيبان كمان في إجمالي السحوبات. */
+  function setRecurringType(type) {
+    const value = type === 'withdrawal' ? 'withdrawal' : 'expense';
+    if ($('recurringType')) $('recurringType').value = value;
+    document.querySelectorAll('[data-recurring-type]').forEach(button => {
+      const active = button.dataset.recurringType === value;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if ($('recurringDialogTitle')) $('recurringDialogTitle').textContent = value === 'withdrawal' ? 'سحب متكرر' : 'مصروف متكرر';
+    if ($('recurringCategoryLabel')) $('recurringCategoryLabel').textContent = value === 'withdrawal' ? 'بيتحسب من فئة' : 'الفئة';
+    if ($('recurringTypeNote')) {
+      $('recurringTypeNote').textContent = value === 'withdrawal'
+        ? 'السحب المتكرر بيتحسب مصروف في الفئة اللي تختارها، وبيبان كمان في إجمالي السحوبات. وفي يومه بنسألك قبل ما يتسجل، وقبلها بيومين بننبهك.'
+        : 'المصروف المتكرر مابيتسجلش لوحده: في يومه بنسألك «هتدفع النهاردة؟»، وقبلها بيومين بننبهك.';
+    }
   }
 
   function saveRecurring(event) {
@@ -833,7 +855,11 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const old = index >= 0 ? state().recurring[index] : null;
     const amount = Number($('recurringAmount').value); const day = Number($('recurringDay').value);
     if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(day) || day < 1 || day > 31) { toast('راجع المبلغ ويوم الشهر.', 'error'); return; }
-    const record = { ...(old || {}), id: old?.id || uid('recurring'), desc: $('recurringDesc').value.trim(), amount, catKey: $('recurringCategory').value, walletKey: $('recurringWallet').value, day, currency: 'EGP' };
+    const type = $('recurringType')?.value === 'withdrawal' ? 'withdrawal' : 'expense';
+    const catKey = $('recurringCategory').value;
+    // السحب المتكرر لازم فئة، عشان يتحسب في مصروفها.
+    if (type === 'withdrawal' && !catKey) { toast('اختار الفئة اللي السحب المتكرر بيتحسب منها.', 'error'); return; }
+    const record = { ...(old || {}), id: old?.id || uid('recurring'), desc: $('recurringDesc').value.trim(), amount, type, catKey, walletKey: $('recurringWallet').value, day, currency: 'EGP' };
     if (!record.desc) { toast('اكتب وصف المصروف.', 'error'); return; }
     if (old) state().recurring[index] = record; else state().recurring.unshift(record);
     close('recurringDialog'); commitChanges(old ? 'تم تعديل قالب المصروف.' : 'اتحفظ المصروف المتكرر.');
@@ -861,13 +887,16 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const date = answerDate > dueDate ? answerDate : dueDate;
     const movedNote = resolution.moved ? ` · اتحوّل من يوم ${resolution.requested} ليوم ${resolution.day} الشهر ده` : '';
     const lateNote = answerDate > dueDate ? ` · مستحق يوم ${resolution.day}، اتسجل يوم ${answerDate.slice(8, 10)}` : '';
+    const withdrawal = item.type === 'withdrawal';
     const record = {
-      id: uid('tx'), desc: item.desc, amount, currency: item.currency || 'EGP', type: 'expense',
+      id: uid('tx'), desc: item.desc, amount, currency: item.currency || 'EGP', type: withdrawal ? 'withdrawal' : 'expense',
       cat: item.catKey || item.cat || 'other', catKey: item.catKey || item.cat || 'other',
       wallet: walletKey, toWallet: '', date,
       note: `مصروف متكرر · اتسجل بعد ما أكّدت إنك دفعته${movedNote}${lateNote}`,
       recurring: true, recurringId: id, recurringMonth: month, recurringConfirmed: true,
     };
+    // السحب المتكرر بيتحسب مصروف في فئته (ويفضل باين في السحوبات).
+    if (withdrawal) record.countsAsExpense = true;
     if (resolution.moved) { record.recurringMovedFrom = resolution.requested; record.recurringMovedTo = resolution.day; }
     applyWalletEffect(record);
     list(state().transactions).unshift(record);
@@ -898,9 +927,10 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const late = entry.dueDate < today();
     $('recurringPayName').textContent = name;
     $('recurringPayAmount').textContent = `${money(entry.amount)} · يوم ${entry.dueDay}${entry.moved ? ` (متحوّل من ${entry.requestedDay})` : ''}`;
+    const verb = item.type === 'withdrawal' ? 'سحب' : 'دفع';
     $('recurringPayQuestion').textContent = late
-      ? `«${name}» كان مستحق يوم ${entry.dueDay}. دفعته؟`
-      : `«${name}» مستحق النهاردة يوم ${entry.dueDay}. هتدفعه؟`;
+      ? `«${name}» كان مستحق يوم ${entry.dueDay}. ${verb === 'سحب' ? 'عملته؟' : 'دفعته؟'}`
+      : `«${name}» مستحق النهاردة يوم ${entry.dueDay}. ${verb === 'سحب' ? 'هتسحبه؟' : 'هتدفعه؟'}`;
     $('recurringPayWallet').textContent = wallet
       ? `من محفظة «${wallet.name}» — الرصيد ${nativeMoney(wallet.balance, wallet.currency || 'EGP')}`
       : 'القالب ده من غير محفظة، فلازم تحدد محفظة الأول.';
@@ -948,6 +978,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (!skips[month]) return false;
     delete skips[month];
     state().recurring[index] = { ...item, skips };
+    askedThisSession.delete(`pay:${item.id}:${month}`);
     commitChanges(`«${item.desc || 'مصروف متكرر'}» رجع مستني ردك في ${formatMonth(month)}.`);
     runRecurringQuestions(500);
     return true;
@@ -1321,6 +1352,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'delete-category') deleteCategory(key);
     else if (action === 'toggle-category-essential') toggleCategory(key, button.checked);
     else if (action === 'new-recurring') openRecurring();
+    else if (action === 'new-recurring-withdrawal') openRecurring(null, { type: 'withdrawal' });
     else if (action === 'edit-recurring') openRecurring(index);
     else if (action === 'delete-recurring') deleteRecurring(index);
     else if (action === 'apply-one-recurring') {
@@ -1370,6 +1402,11 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('investmentForm').addEventListener('submit', saveInvestment);
     $('categoryForm').addEventListener('submit', saveCategory);
     $('recurringForm').addEventListener('submit', saveRecurring);
+    // نوع القالب: مصروف ولا سحب. الاختيار بيغيّر عنوان الشاشة وشرح الفئة.
+    $('recurringTypeSwitch')?.addEventListener('click', event => {
+      const button = event.target.closest('[data-recurring-type]');
+      if (button) setRecurringType(button.dataset.recurringType);
+    });
     // سؤال اليوم الناقص: دوسة على رقم في الشبكة بتحوّل المصروف للشهر ده وتقفل السؤال.
     $('recurringMoveGrid')?.addEventListener('click', event => {
       const day = event.target.closest('[data-move-day]');

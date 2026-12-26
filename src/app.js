@@ -35,18 +35,19 @@ import {
   toEGP,
   isWithdrawal,
   withdrawalSummary,
+  countsAsSpending,
   goalLinkedSaved,
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226r';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226r';
-import { mountExtendedFeatures } from './extended.js?v=20261226r';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226r';
-import { mountDatePickers } from './datepicker.js?v=20261226r';
-import { mountDayPicker } from './daypicker.js?v=20261226r';
-import { goalAnalytics } from './goal-analytics.js?v=20261226r';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226r';
+} from './finance.js?v=20261226s';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226s';
+import { mountExtendedFeatures } from './extended.js?v=20261226s';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226s';
+import { mountDatePickers } from './datepicker.js?v=20261226s';
+import { mountDayPicker } from './daypicker.js?v=20261226s';
+import { goalAnalytics } from './goal-analytics.js?v=20261226s';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226s';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -680,7 +681,7 @@ function dateOffset(dateKey, offset) {
 }
 
 function expenseOn(dateKey) {
-  return state.transactions.filter(tx => tx.type === 'expense' && tx.date === dateKey)
+  return state.transactions.filter(tx => countsAsSpending(tx) && tx.date === dateKey)
     .reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state.rates), 0);
 }
 
@@ -723,7 +724,8 @@ function renderTransactionRows(container, transactions) {
   container.innerHTML = transactions.map(tx => {
     const type = tx.type === 'income' ? 'income' : tx.type === 'transfer' ? 'transfer' : isWithdrawal(tx) ? 'withdrawal' : 'expense';
     const categoryKey = getTransactionCategoryKey(tx);
-    const label = type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل' : type === 'withdrawal' ? `سحب · ${getCategoryName(categoryKey)}` : getCategoryName(categoryKey);
+    const counted = isWithdrawal(tx) && tx.countsAsExpense === true;
+    const label = type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل' : type === 'withdrawal' ? (counted ? `سحب متكرر · محسوب في مصروف ${getCategoryName(categoryKey)}` : `سحب · ${getCategoryName(categoryKey)}`) : getCategoryName(categoryKey);
     const amount = toEGP(tx.amount, tx.currency, state.rates);
     const rawAmount = `${type === 'income' ? '+' : type === 'expense' || type === 'withdrawal' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
     const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : type === 'withdrawal' ? '↗' : getCategoryIcon(categoryKey);
@@ -780,7 +782,8 @@ function renderWithdrawals() {
     const categoryKey = getTransactionCategoryKey(tx);
     const category = getCategory(categoryKey, state.categories);
     const wallet = state.wallets.find(item => String(item.key) === String(tx.wallet));
-    const meta = [category?.name || 'سحب', wallet?.name || '', formatDate(tx.date), tx.note].filter(Boolean).join(' · ');
+    const counted = tx.countsAsExpense === true;
+    const meta = [category?.name || 'سحب', wallet?.name || '', formatDate(tx.date), counted ? `سحب متكرر محسوب في مصروف ${category?.name || 'الفئة'}` : '', tx.note].filter(Boolean).join(' · ');
     const amount = `${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
     const id = escapeHTML(tx.id ?? '');
     return `<div class="tx-row"><span class="tx-icon">${escapeHTML(category?.icon || '🛍️')}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || category?.name || 'سحب')}</strong><small class="tx-meta">${escapeHTML(meta)}</small></span><span class="tx-side"><strong class="tx-amount is-withdrawal" title="${escapeHTML(money(toEGP(tx.amount, tx.currency, state.rates)))}">−${amount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;

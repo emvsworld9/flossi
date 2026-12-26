@@ -27,21 +27,21 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261226r">
-  <link rel="stylesheet" href="assets/fonts/fonts.css?v=20261226r">
+  <link rel="stylesheet" href="styles.css?v=20261226s">
+  <link rel="stylesheet" href="assets/fonts/fonts.css?v=20261226s">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="polish.css">
   <!-- تحميل موديولات التطبيق بالتوازي مع الصفحة بدل ما تستنى بعضها بالدور. -->
-  <link rel="modulepreload" href="src/app.js?v=20261226r">
-  <link rel="modulepreload" href="src/finance.js?v=20261226r">
-  <link rel="modulepreload" href="src/extended.js?v=20261226r">
-  <link rel="modulepreload" href="src/amount-slider.js?v=20261226r">
-  <link rel="modulepreload" href="src/scroll-strip.js?v=20261226r">
-  <link rel="modulepreload" href="src/datepicker.js?v=20261226r">
-  <link rel="modulepreload" href="src/daypicker.js?v=20261226r">
-  <link rel="modulepreload" href="src/sync-queue.js?v=20261226r">
-  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226r">
-  <link rel="modulepreload" href="src/insights.js?v=20261226r">
+  <link rel="modulepreload" href="src/app.js?v=20261226s">
+  <link rel="modulepreload" href="src/finance.js?v=20261226s">
+  <link rel="modulepreload" href="src/extended.js?v=20261226s">
+  <link rel="modulepreload" href="src/amount-slider.js?v=20261226s">
+  <link rel="modulepreload" href="src/scroll-strip.js?v=20261226s">
+  <link rel="modulepreload" href="src/datepicker.js?v=20261226s">
+  <link rel="modulepreload" href="src/daypicker.js?v=20261226s">
+  <link rel="modulepreload" href="src/sync-queue.js?v=20261226s">
+  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226s">
+  <link rel="modulepreload" href="src/insights.js?v=20261226s">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -189,13 +189,13 @@
         </section>
 
         <section class="page-view" id="page-withdrawals" data-view="withdrawals">
-          <div class="page-intro"><div><p class="eyebrow">خرج من محفظتك، ومش من مصاريفك</p><h2>السحوبات</h2><p class="muted">سجّل هنا أي مبلغ سحبته على حاجة مش بتشتريها كل شهر: لبس، مكملات، حاجة مرة واحدة. المبلغ بيقل من رصيد المحفظة اللي تختارها، ومش بيتحسب في مصروف الشهر ولا مصروف النهارده ولا سقف أي فئة ولا ميزانية الأسبوع.</p></div><button class="button button-primary" type="button" data-action="new-withdrawal"><span data-icon="plus"></span> سحب جديد</button></div>
+          <div class="page-intro"><div><p class="eyebrow">خرج من محفظتك، ومش من مصاريفك</p><h2>السحوبات</h2><p class="muted">سجّل هنا أي مبلغ سحبته على حاجة مش بتشتريها كل شهر: لبس، مكملات، حاجة مرة واحدة. المبلغ بيقل من رصيد المحفظة اللي تختارها، ومش بيتحسب في مصروف الشهر ولا مصروف النهارده ولا سقف أي فئة ولا ميزانية الأسبوع. استثناء واحد: السحب المتكرر، لأنه بيتحسب مصروف في الفئة اللي اختارها.</p></div><button class="button button-primary" type="button" data-action="new-withdrawal"><span data-icon="plus"></span> سحب جديد</button></div>
           <div class="summary-strip" id="withdrawalSummary"></div>
           <article class="panel">
             <div class="panel-heading"><div><p class="eyebrow">كل مبلغ خرج برة الميزانية</p><h3>سجل السحوبات</h3></div><span class="subtle-tag" id="withdrawalMonthLabel">—</span></div>
             <div class="transaction-list" id="withdrawalList"></div>
           </article>
-          <article class="panel withdrawal-rules"><div class="panel-heading"><div><p class="eyebrow">ليه نوع لوحده</p><h3>السحب مش مصروف شهري</h3></div></div><ul class="rollover-rules withdrawal-rules-list"><li><strong>بيقل من المحفظة:</strong> الرصيد بيقل بنفس المبلغ، زي أي فلوس خرجت من إيدك.</li><li><strong>برة المصاريف:</strong> مش داخل في مصروف الشهر، ولا مصروف النهارده، ولا التحليلات، ولا ميزانية الأسبوع.</li><li><strong>من غير سقف:</strong> مش بياخد من سقف أي فئة ومش بيقربك من تجاوزها، لأن الفئة هنا نوع السحب بس (لبس، مكملات...).</li><li><strong>الرقم فوق:</strong> إجمالي سحوباتك في الشهر وفي كل الوقت، عشان تعرف فلوسك راحت فين من غير ما تختلط بمصاريفك الشهرية.</li></ul></article>
+          <article class="panel withdrawal-rules"><div class="panel-heading"><div><p class="eyebrow">ليه نوع لوحده</p><h3>السحب مش مصروف شهري</h3></div></div><ul class="rollover-rules withdrawal-rules-list"><li><strong>بيقل من المحفظة:</strong> الرصيد بيقل بنفس المبلغ، زي أي فلوس خرجت من إيدك.</li><li><strong>برة المصاريف:</strong> السحب اللي بتسجله بإيدك مش داخل في مصروف الشهر، ولا مصروف النهارده، ولا التحليلات، ولا ميزانية الأسبوع.</li><li><strong>من غير سقف:</strong> مش بياخد من سقف أي فئة ومش بيقربك من تجاوزها، لأن الفئة هنا نوع السحب بس (لبس، مكملات...).</li><li><strong>السحب المتكرر استثناء:</strong> لما تعمل قالب سحب متكرر وتختار فئته، بيتحسب مصروف في الفئة دي وفي الشهر، ويفضل باين هنا في إجمالي السحوبات كمان.</li><li><strong>الرقم فوق:</strong> إجمالي سحوباتك في الشهر وفي كل الوقت، عشان تعرف فلوسك راحت فين من غير ما تختلط بمصاريفك الشهرية.</li></ul></article>
         </section>
 
         <section class="page-view" id="page-wallets" data-view="wallets">
@@ -270,7 +270,7 @@
         </section>
 
         <section class="page-view" id="page-recurring" data-view="recurring">
-          <div class="page-intro"><div><p class="eyebrow">الحاجات اللي بتتكرر</p><h2>المصروفات المتكررة</h2><p class="muted">المصروف المتكرر مابيتسجلش لوحده. في يومه بنسألك «هتدفع النهاردة؟»، ولو قلت أيوه بيتسجل مرة واحدة للشهر. لو مش هتدفعه الشهر ده، الشهر بيتحسب متخطّى ويفضل باين في السطر وتقدر ترجّعه. ولو قلت بعدين هرجع أسألك تاني. وقبل يوم الدفع بيومين بيوصلك تنبيه. ولو الشهر مفيهوش يومه (زي يوم ٣٠ في فبراير) بنسألك الأول تدفعه يوم كام، والتحويل للشهر ده بس.</p></div><div class="welcome-actions"><button class="button button-outline" type="button" data-action="apply-recurring">راجع المستحق</button><button class="button button-primary" type="button" data-action="new-recurring"><span data-icon="plus"></span> مصروف متكرر</button></div></div>
+          <div class="page-intro"><div><p class="eyebrow">الحاجات اللي بتتكرر</p><h2>المصروفات المتكررة</h2><p class="muted">المتكرر مابيتسجلش لوحده. في يومه بنسألك «هتدفع النهاردة؟»، ولو قلت أيوه بيتسجل مرة واحدة للشهر. لو مش هتدفعه الشهر ده، الشهر بيتحسب متخطّى ويفضل باين في السطر وتقدر ترجّعه. ولو قلت بعدين هرجع أسألك تاني. وقبل يوم الدفع بيومين بيوصلك تنبيه. ولو الشهر مفيهوش يومه (زي يوم ٣٠ في فبراير) بنسألك الأول تدفعه يوم كام، والتحويل للشهر ده بس. والسحب المتكرر بيتحسب مصروف في الفئة اللي تختارها، وبيبان كمان في إجمالي السحوبات.</p></div><div class="welcome-actions"><button class="button button-outline" type="button" data-action="apply-recurring">راجع المستحق</button><button class="button button-outline" type="button" data-action="new-recurring-withdrawal"><span data-icon="plus"></span> سحب متكرر</button><button class="button button-primary" type="button" data-action="new-recurring"><span data-icon="plus"></span> مصروف متكرر</button></div></div>
           <article class="panel"><div class="panel-heading"><h3>القوالب الشهرية</h3><button class="text-link" type="button" id="recurringNotifyBtn" data-action="enable-recurring-notifications">فعّل التنبيه على الشاشة</button></div><div class="recurring-list" id="recurringList"></div></article>
         </section>
 
@@ -402,7 +402,7 @@
     </form>
   </dialog>
 
-  <dialog class="modal modal-narrow" id="recurringDialog" aria-labelledby="recurringDialogTitle"><form id="recurringForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">قالب بدون خصم تلقائي</p><h2 id="recurringDialogTitle">مصروف متكرر</h2></div><button class="mini-icon-btn" type="button" data-close="recurringDialog" aria-label="إغلاق">×</button></div><input id="recurringEditIndex" type="hidden"><label class="form-label">الوصف<input id="recurringDesc" maxlength="70" required></label><div class="form-grid"><label class="form-label">المبلغ<input id="recurringAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required></label><label class="form-label">يوم الشهر<input id="recurringDay" type="hidden" value="1"><button class="day-field" id="recurringDayField" type="button" data-day-picker data-day-input="recurringDay" data-day-title="يوم الشهر" aria-haspopup="dialog" aria-controls="dayPickerDialog"><span class="day-field-value" id="recurringDayLabel" data-day-label>يوم 1</span><span class="day-field-hint">دوس تختار اليوم</span></button></label></div><div class="form-grid"><label class="form-label">الفئة<select id="recurringCategory"></select></label><label class="form-label">المحفظة<select id="recurringWallet"></select></label></div><div class="modal-actions"><button class="button button-quiet" type="button" data-close="recurringDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ القالب</button></div></form></dialog>
+  <dialog class="modal modal-narrow" id="recurringDialog" aria-labelledby="recurringDialogTitle"><form id="recurringForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow">قالب بيتسأل قبل ما يتسجل</p><h2 id="recurringDialogTitle">مصروف متكرر</h2></div><button class="mini-icon-btn" type="button" data-close="recurringDialog" aria-label="إغلاق">×</button></div><input id="recurringEditIndex" type="hidden"><input id="recurringType" type="hidden" value="expense"><div class="recurring-type-switch" id="recurringTypeSwitch" role="group" aria-label="نوع القالب"><button type="button" data-recurring-type="expense" class="is-active" aria-pressed="true">مصروف متكرر</button><button type="button" data-recurring-type="withdrawal" aria-pressed="false">سحب متكرر</button></div><p class="recurring-type-note" id="recurringTypeNote">المصروف المتكرر مابيتسجلش لوحده: في يومه بنسألك «هتدفع النهاردة؟»، وقبلها بيومين بننبهك.</p><label class="form-label">الوصف<input id="recurringDesc" maxlength="70" required></label><div class="form-grid"><label class="form-label">المبلغ<input id="recurringAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required></label><label class="form-label">يوم الشهر<input id="recurringDay" type="hidden" value="1"><button class="day-field" id="recurringDayField" type="button" data-day-picker data-day-input="recurringDay" data-day-title="يوم الشهر" aria-haspopup="dialog" aria-controls="dayPickerDialog"><span class="day-field-value" id="recurringDayLabel" data-day-label>يوم 1</span><span class="day-field-hint">دوس تختار اليوم</span></button></label></div><div class="form-grid"><label class="form-label"><span id="recurringCategoryLabel">الفئة</span><select id="recurringCategory"></select></label><label class="form-label">المحفظة<select id="recurringWallet"></select></label></div><div class="modal-actions"><button class="button button-quiet" type="button" data-close="recurringDialog">إلغاء</button><button class="button button-primary" type="submit">حفظ القالب</button></div></form></dialog>
 
     <dialog class="modal modal-narrow recurring-move" id="recurringMoveDialog" aria-labelledby="recurringMoveTitle">
     <div class="modal-heading"><div><p class="eyebrow" id="recurringMoveMonth">الشهر ده</p><h2 id="recurringMoveTitle">مفيش يوم في الشهر ده</h2></div><button class="mini-icon-btn" type="button" data-close="recurringMoveDialog" aria-label="إغلاق">×</button></div>
@@ -467,7 +467,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261226r';
+      var BUILD = '20261226s';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -481,7 +481,7 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261226r"></script>
-  <script type="module" src="src/polish.js?v=20261226r"></script>
+  <script type="module" src="src/app.js?v=20261226s"></script>
+  <script type="module" src="src/polish.js?v=20261226s"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 import {
   LEGACY_CATEGORY_ALIASES,
   calculateWealth,
+  countsAsSpending,
   currentMonthKey,
   dailyExpectationCopy,
   dailyExpectationSummary,
@@ -12,7 +13,7 @@ import {
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226q';
+} from './finance.js?v=20261226s';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -117,7 +118,8 @@ export function monthFlow({ transactions = [], monthKey = currentMonthKey(), rat
     if (transaction.type === 'income') {
       income += amount;
       incomeCount += 1;
-    } else if (transaction.type === 'expense') {
+    } else if (countsAsSpending(transaction)) {
+      // السحب المتكرر بيتحسب مصروف مرة واحدة بس، ومابيتحسبش تاني كسحب.
       expense += amount;
       expenseCount += 1;
     } else if (transaction.type === 'withdrawal') {
@@ -171,7 +173,7 @@ export function ledgerTotals({ transactions = [], rates = {} } = {}) {
     const amount = amountEGP(transaction, rates);
     count += 1;
     if (transaction.type === 'income') income += amount;
-    else if (transaction.type === 'expense') expense += amount;
+    else if (countsAsSpending(transaction)) expense += amount;
     else if (transaction.type === 'withdrawal') withdrawal += amount;
   });
   const months = monthsWithData(transactions);
@@ -213,7 +215,7 @@ export function dailySpending({ transactions = [], monthKey = currentMonthKey(),
   const days = daysInMonth(monthKey);
   const buckets = new Array(days).fill(0);
   transactions.forEach(transaction => {
-    const counts = transaction.type === 'expense' || (includeWithdrawals && transaction.type === 'withdrawal');
+    const counts = countsAsSpending(transaction) || (includeWithdrawals && transaction.type === 'withdrawal' && !countsAsSpending(transaction));
     if (!counts || monthOf(transaction) !== monthKey) return;
     const day = Number(String(transaction.date || '').slice(8, 10));
     if (day >= 1 && day <= days) buckets[day - 1] += amountEGP(transaction, rates);
@@ -239,7 +241,7 @@ export function dailyNet({ transactions = [], monthKey = currentMonthKey(), rate
     const amount = amountEGP(transaction, rates);
     const row = rows[day - 1];
     if (transaction.type === 'income') row.income += amount;
-    else if (transaction.type === 'expense') row.expense += amount;
+    else if (countsAsSpending(transaction)) row.expense += amount;
     else if (transaction.type === 'withdrawal') row.withdrawal += amount;
   });
   let running = 0;
@@ -346,7 +348,7 @@ export function categoryBreakdown({
   const before = new Map();
   let total = 0;
   transactions.forEach(transaction => {
-    if (transaction.type !== 'expense') return;
+    if (!countsAsSpending(transaction)) return;
     const month = monthOf(transaction);
     const key = String(transaction.cat || transaction.catKey || 'other');
     const amount = amountEGP(transaction, rates);
@@ -398,7 +400,7 @@ export function weekdayProfile({ transactions = [], monthKey = currentMonthKey()
   const totals = new Array(7).fill(0);
   const counts = new Array(7).fill(0);
   transactions.forEach(transaction => {
-    if (transaction.type !== 'expense' || monthOf(transaction) !== monthKey) return;
+    if (!countsAsSpending(transaction) || monthOf(transaction) !== monthKey) return;
     const date = new Date(`${String(transaction.date).slice(0, 10)}T12:00:00Z`);
     if (Number.isNaN(date.getTime())) return;
     totals[date.getUTCDay()] += amountEGP(transaction, rates);
@@ -455,7 +457,7 @@ export function headlineStats({ transactions = [], monthKey = currentMonthKey(),
     if (monthOf(transaction) !== monthKey) return;
     const amount = amountEGP(transaction, rates);
     const walletName = (wallets.find(wallet => wallet.key === transaction.wallet) || {}).name || '';
-    if (transaction.type === 'expense') {
+    if (countsAsSpending(transaction)) {
       expenseCount += 1;
       expenseTotal += amount;
       spendDays.add(String(transaction.date).slice(0, 10));
@@ -493,7 +495,7 @@ export function headlineStats({ transactions = [], monthKey = currentMonthKey(),
 /** أكبر الحركات في الشهر، للقائمة اللي تحت الرسومات. */
 export function topExpenses({ transactions = [], monthKey = currentMonthKey(), rates = {}, limit = 5, categoryName = value => String(value || ''), categoryIcon = () => '🧾' } = {}) {
   return transactions
-    .filter(transaction => transaction.type === 'expense' && monthOf(transaction) === monthKey)
+    .filter(transaction => countsAsSpending(transaction) && monthOf(transaction) === monthKey)
     .map(transaction => ({
       id: transaction.id,
       date: String(transaction.date || ''),

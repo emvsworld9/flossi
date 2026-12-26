@@ -299,7 +299,7 @@ export function calculateMonthMetrics({
 } = {}) {
   const monthDays = daysInMonth(monthKey);
   const monthTransactions = (Array.isArray(transactions) ? transactions : []).filter(tx => typeof tx?.date === 'string' && tx.date.slice(0, 7) === monthKey);
-  const expenses = monthTransactions.filter(tx => tx.type === 'expense');
+  const expenses = monthTransactions.filter(countsAsSpending);
   const income = monthTransactions.filter(tx => tx.type === 'income');
   const expenseTotal = expenses.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const incomeTotal = income.reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
@@ -373,7 +373,7 @@ export function categoryMonthSpent({ transactions = [], monthKey = currentMonthK
   const target = String(key ?? '');
   if (!target) return 0;
   return (Array.isArray(transactions) ? transactions : []).reduce((sum, tx) => {
-    if (tx?.type !== 'expense') return sum;
+    if (!countsAsSpending(tx)) return sum;
     if (!String(tx?.date || '').startsWith(monthKey)) return sum;
     if (excludeId !== null && excludeId !== undefined && excludeId !== '' && String(tx.id) === String(excludeId)) return sum;
     if (categoryKey(tx.catKey || tx.cat || tx.category, categories) !== target) return sum;
@@ -464,7 +464,7 @@ export function pruneDayMoves(moves, monthKey, months = 12) {
  */
 export function planRecurringMissingDays({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), rates = {} } = {}) {
   if (String(monthKey) !== String(today).slice(0, 7)) return [];
-  const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
+  const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => countsAsSpending(tx) && String(tx?.date || '').startsWith(monthKey));
   return (Array.isArray(recurring) ? recurring : []).filter(item => {
     if (!item || !item.id) return false;
     if (!(toEGP(item.amount, item.currency || 'EGP', rates) > 0)) return false;
@@ -521,7 +521,7 @@ export function recurringSnoozedUntil(item, monthKey) {
 export function recurringMonthState({ item, transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
   const resolution = recurringDayResolution(item, monthKey);
   const id = String(item?.id || '');
-  const inMonth = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
+  const inMonth = (Array.isArray(transactions) ? transactions : []).filter(tx => countsAsSpending(tx) && String(tx?.date || '').startsWith(monthKey));
   const postedTx = inMonth.find(tx => String(tx.recurringId || '') === id) || null;
   const amount = toEGP(item?.amount, item?.currency || 'EGP', rates);
   const key = categoryKey(item?.catKey || item?.cat || 'other', categories);
@@ -608,7 +608,7 @@ export function calculateDailyRollover({
   for (const tx of Array.isArray(transactions) ? transactions : []) {
     const date = String(tx?.date || '');
     if (date.slice(0, 7) !== monthKey) continue;
-    if (tx?.type !== 'expense') continue;
+    if (!countsAsSpending(tx)) continue;
     const amount = transactionAmount(tx, rates);
     if (inMonth && date === today) allSpentToday += amount;
     if (!essentialKeys.has(categoryKey(tx.catKey || tx.cat || tx.category, categories))) continue;
@@ -644,7 +644,7 @@ export function dailyResultCopy(rollover = {}, formatMoney = value => String(Mat
 export function dailyExpectationSummary({ transactions = [], expectations = {}, today = getCairoDate(), rates = {} } = {}) {
   const expected = Math.max(0, Number(expectations && expectations[today]) || 0);
   const spent = (Array.isArray(transactions) ? transactions : [])
-    .filter(tx => tx?.type === 'expense' && String(tx?.date || '') === today)
+    .filter(tx => countsAsSpending(tx) && String(tx?.date || '') === today)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const remaining = expected - spent;
   return {
@@ -686,7 +686,7 @@ export function dailyExpectationPromptDue({ now = new Date(), today = getCairoDa
  * عشان الإجابة تبقى دوسة واحدة على الموبايل.
  */
 export function dailyExpectationSuggestions({ transactions = [], today = getCairoDate(), rates = {}, monthlyPlan = 0 } = {}) {
-  const expenses = (Array.isArray(transactions) ? transactions : []).filter(tx => tx && tx.type === 'expense');
+  const expenses = (Array.isArray(transactions) ? transactions : []).filter(countsAsSpending);
   const dayTotal = dateKey => expenses
     .filter(tx => String(tx.date || '') === dateKey)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
@@ -732,7 +732,7 @@ export function calculateWeeklyRollover({ transactions = [], weeklyBudgets = [],
     const partial = Number(slot.days) < 7;
     const effectiveLimit = partial ? Math.round((limit * Number(slot.days) / 7) * 100) / 100 : limit;
     const spent = (Array.isArray(transactions) ? transactions : [])
-      .filter(tx => tx?.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
+      .filter(tx => countsAsSpending(tx) && tx.date >= slot.start && tx.date <= slot.end)
       .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
     const carriedIn = effectiveLimit > 0 ? carry : 0;
     const cap = effectiveLimit + carriedIn;
@@ -761,7 +761,7 @@ export function weeklyLineCopy(week = null, formatMoney = value => String(Math.r
 export function categoryTotals(transactions = [], monthKey = currentMonthKey(), categories = [], rates = {}) {
   const totals = new Map();
   for (const tx of Array.isArray(transactions) ? transactions : []) {
-    if (tx?.type !== 'expense' || !String(tx?.date || '').startsWith(monthKey)) continue;
+    if (!countsAsSpending(tx) || !String(tx?.date || '').startsWith(monthKey)) continue;
     const key = categoryKey(tx.catKey || tx.cat || tx.category || 'other', categories);
     const meta = getCategory(key, categories);
     const name = meta?.name || (key === 'other' ? 'أخرى' : key);
@@ -784,6 +784,17 @@ export const WITHDRAWAL_TYPE = 'withdrawal';
 
 export function isWithdrawal(transaction) {
   return transaction?.type === WITHDRAWAL_TYPE;
+}
+
+/**
+ * حركة بتتحسب على المصروف: مصروف عادي، أو سحب متكرر له فئة (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦).
+ * السحب اللي بيسجله بإيده فضل زي ما هو: بيقل من المحفظة وبيبان في السحوبات، ومش داخل
+ * في مصروف الشهر ولا الفئات. السحب المتكرر بس هو اللي بيتحسب من مصروف فئته.
+ */
+export function countsAsSpending(transaction) {
+  if (!transaction) return false;
+  if (transaction.type === 'expense') return true;
+  return transaction.type === WITHDRAWAL_TYPE && transaction.countsAsExpense === true;
 }
 
 /** ملخص السحوبات: الشهر الحالي، الإجمالي، وكل شهر لوحده، عشان صفحة السحوبات تعرض أرقامها من مصدر واحد. */
@@ -970,7 +981,7 @@ export function calculateWeeklyBudgets({ transactions = [], weeklyBudgets = [], 
   const saved = Array.isArray(weeklyBudgets) ? weeklyBudgets : [];
   return getMonthWeekSlots(monthKey).map(slot => {
     const plan = saved.find(item => item.start === slot.start && item.end === slot.end);
-    const spent = (Array.isArray(transactions) ? transactions : []).filter(tx => tx.type === 'expense' && tx.date >= slot.start && tx.date <= slot.end)
+    const spent = (Array.isArray(transactions) ? transactions : []).filter(tx => countsAsSpending(tx) && tx.date >= slot.start && tx.date <= slot.end)
       .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
     const limit = Math.max(0, Number(plan?.limit) || 0);
     const partial = Number(slot.days) < 7;
