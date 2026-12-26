@@ -39,12 +39,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226k';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226k';
-import { mountExtendedFeatures } from './extended.js?v=20261226k';
-import { mountDatePickers } from './datepicker.js?v=20261226k';
-import { goalAnalytics } from './goal-analytics.js?v=20261226k';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226k';
+} from './finance.js?v=20261226m';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226m';
+import { mountExtendedFeatures } from './extended.js?v=20261226m';
+import { mountDatePickers } from './datepicker.js?v=20261226m';
+import { goalAnalytics } from './goal-analytics.js?v=20261226m';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226m';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -202,6 +202,19 @@ function formatMonth(monthKey) {
   if (!/^\d{4}-\d{2}$/.test(String(monthKey))) return 'هذا الشهر';
   const date = new Date(`${monthKey}-01T12:00:00Z`);
   return new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+/* اسم الشهر والسنة كوحدتين منفصلتين: كل واحدة معزولة باتجاهها، فالترتيب مايتقلبش
+   والأرقام ما تتلخبطش لو الحاوية اتجاهها مختلف (زي فلتر الشهور). الترتيب نفسه
+   جاي من Intl مش مكتوب بإيدينا، فاللغات التانية بتطلع بترتيبها الصح. */
+function formatMonthPill(monthKey) {
+  if (!/^\d{4}-\d{2}$/.test(String(monthKey))) return 'هذا الشهر';
+  const parts = new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .formatToParts(new Date(`${monthKey}-01T12:00:00Z`));
+  const month = parts.find(part => part.type === 'month')?.value || '';
+  const year = parts.find(part => part.type === 'year')?.value || '';
+  if (!month || !year) return formatMonth(monthKey);
+  return `\u2068${month}\u2069 \u2068${year}\u2069`;
 }
 
 function formatDate(dateKey) {
@@ -396,7 +409,7 @@ function updateMonthSelects() {
     const firstLabel = id === 'transactionMonth' ? 'كل الشهور' : '';
     const firstValue = id === 'transactionMonth' ? 'all' : currentMonthKey();
     const choices = id === 'transactionMonth' ? ['<option value="all">كل الشهور</option>'] : [];
-    ordered.forEach(month => choices.push(`<option value="${month}">${escapeHTML(formatMonth(month))}</option>`));
+    ordered.forEach(month => choices.push(`<option value="${month}">${escapeHTML(formatMonthPill(month))}</option>`));
     select.innerHTML = choices.join('');
     if (prior && (prior === 'all' || ordered.includes(prior))) select.value = prior;
     else select.value = firstValue;

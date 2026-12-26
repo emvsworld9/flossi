@@ -249,6 +249,9 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .select-field { min-width: 125px; }
 .select-field select { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-soft); font-size: 10px; cursor: pointer; }
 .select-field option { background: var(--surface); color: var(--text); }
+/* فلتر الشهور: اسم الشهر والسنة وحدتين معزولتين (formatMonthPill)، والاتجاه LTR
+   عشان الترتيب يفضل «ديسمبر ٢٠٢٦» ما يتقلبش في أي متصفح. */
+.select-month select { direction: ltr; }
 .list-summary { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 3px; color: var(--faint); font-size: 10px; }
 .list-summary .text-link { color: var(--muted); }
 
@@ -1056,6 +1059,11 @@ body.is-key-locked { overflow: hidden; }
 }
 .daily-expect-dialog input[type="number"]::-webkit-outer-spin-button,
 .daily-expect-dialog input[type="number"]::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+
+/* كل خانات الأرقام في التطبيق من غير أسهم المتصفح: الرقم بيتكتب بإيدك أو من الأزرار الكبيرة. */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
 .daily-expect-dialog input[type="number"]::placeholder { color: var(--faint); font-size: 17px; font-weight: 600; }
 .daily-expect-dialog input[type="number"]:focus { border-color: var(--mint); outline: none; box-shadow: 0 0 0 3px var(--mint-bg); }
 .daily-expect-chips { display: flex; flex-wrap: wrap; gap: 6px; }
