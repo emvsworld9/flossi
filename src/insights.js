@@ -7,7 +7,7 @@ import {
   currentMonthKey,
   daysInMonth,
   toEGP,
-} from './finance.js?v=20261226c';
+} from './finance.js?v=20261226d';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -472,8 +472,8 @@ function svgWrap({ width, height, label, body }) {
 export function groupedBarsSVG({ groups = [], series = [], width = 340, height = 208, label = 'أعمدة' } = {}) {
   const pad = { left: 40, right: 10, top: 16, bottom: 28 };
   const frame = frameOf({ width, height, pad });
-  const allValues = groups.flatMap(group => group.values).concat(groups.map(group => group.net || 0));
-  const scale = niceTicks(Math.min(0, ...allValues), Math.max(1, ...allValues), 5);
+  const allValues = groups.flatMap(group => group.values);
+  const scale = niceTicks(0, Math.max(1, ...allValues), 5);
   const slot = frame.width / Math.max(1, groups.length);
   const barWidth = Math.min(16, Math.max(5, slot * 0.3));
   const gap = 2.5;
