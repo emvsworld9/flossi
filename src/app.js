@@ -39,13 +39,13 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226o';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226o';
-import { mountExtendedFeatures } from './extended.js?v=20261226o';
-import { createAmountSlider } from './amount-slider.js?v=20261226o';
-import { mountDatePickers } from './datepicker.js?v=20261226o';
-import { goalAnalytics } from './goal-analytics.js?v=20261226o';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226o';
+} from './finance.js?v=20261226p';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226p';
+import { mountExtendedFeatures } from './extended.js?v=20261226p';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226p';
+import { mountDatePickers } from './datepicker.js?v=20261226p';
+import { goalAnalytics } from './goal-analytics.js?v=20261226p';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226p';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -1789,6 +1789,31 @@ function toggleTransactionFields() {
   byId('txCategoryLabel').classList.toggle('is-hidden', transfer);
   const labelType = byId('txType').value;
   byId('txCategoryLabel').firstChild.textContent = labelType === 'income' ? 'مصدر الدخل' : labelType === 'withdrawal' ? 'نوع السحب' : 'الفئة';
+  syncTxSliderScale();
+}
+
+/* مدى البار في فورم الحركة: من حركاته هو في الفئة المختارة. */
+function syncTxSliderScale() {
+  if (!txAmountSlider?.setScale) return;
+  const type = byId('txType').value || 'expense';
+  const categoryKey = type === 'transfer' ? '' : (byId('txCategory').value || '');
+  const scale = scaleForCategory({
+    transactions: Array.isArray(state.transactions) ? state.transactions : [],
+    type, categoryKey,
+    convert: (amount, currency) => toEGP(Number(amount) || 0, currency, state.rates),
+  });
+  txAmountSlider.setScale(scale);
+}
+
+/* السطر اللي تحت بار فورم الحركة: المدى جه منين، بأرقامه هو. */
+function txSliderHint(scale) {
+  const type = byId('txType')?.value || 'expense';
+  const categoryKey = type === 'transfer' ? '' : (byId('txCategory')?.value || '');
+  const name = getCategory(categoryKey, state.categories)?.name || '';
+  const typeLabel = { expense: 'المصروف', income: 'الدخل', transfer: 'التحويلات', withdrawal: 'السحب' }[type] || 'المصروف';
+  if (scale.source === 'category' && name) return `المدى من ${countLabel(scale.samples)} في «${name}»`;
+  if (scale.source === 'type') return name ? `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}` : `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+  return 'مدى مبدئي — أول ما تسجل حركات في الفئة دي هيتظبط على أرقامك';
 }
 
 function getWalletAmount(amount, transactionCurrency, walletCurrency) {
@@ -2109,6 +2134,11 @@ function initEvents() {
     const field = byId(id);
     if (field) field.addEventListener(id === 'txAmount' ? 'input' : 'change', renderTxCapWarning);
   }
+  // الفئة أو نوع الحركة بيتغيّر ⇒ مدى البار بيتغيّر معاهم.
+  for (const id of ['txCategory', 'txType']) {
+    const field = byId(id);
+    if (field) field.addEventListener('change', syncTxSliderScale);
+  }
   const saveTodayExpectBtn = byId('saveTodayExpectBtn');
   if (saveTodayExpectBtn) saveTodayExpectBtn.addEventListener('click', saveTodayExpectation);
   const todayExpectInput = byId('todayExpectInput');
@@ -2224,11 +2254,24 @@ function initPullToRefresh() {
   if (!indicator || !('ontouchstart' in window)) return;
   const threshold = 62;
   let startY = 0;
+  let startX = 0;
   let distance = 0;
   let tracking = false;
   let busy = false;
 
   const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+  /* لو اللمسة بدأت جوه حاجة بتتسحب بالعرض (شريط الفئات)، دي سحبة عرضية مش
+     سحب لتحديث الصفحة — بنسيبها للمتصفح. */
+  const insideHorizontalScroller = target => {
+    let node = target instanceof Element ? target : target?.parentElement;
+    while (node && node !== document.body) {
+      const style = window.getComputedStyle?.(node);
+      const overflowX = style?.overflowX || '';
+      if ((overflowX === 'auto' || overflowX === 'scroll') && node.scrollWidth - node.clientWidth > 1) return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
   const paint = () => {
     indicator.style.setProperty('--pull', `${distance}px`);
     indicator.classList.toggle('is-ready', distance >= threshold);
@@ -2243,7 +2286,9 @@ function initPullToRefresh() {
 
   document.addEventListener('touchstart', event => {
     if (busy || event.touches.length !== 1 || !atTop() || document.querySelector('dialog[open]')) { tracking = false; return; }
+    if (insideHorizontalScroller(event.target)) { tracking = false; return; }
     startY = event.touches[0].clientY;
+    startX = event.touches[0].clientX;
     tracking = true;
     distance = 0;
     indicator.classList.add('is-pulling');
@@ -2253,8 +2298,9 @@ function initPullToRefresh() {
     if (!tracking || busy) return;
     if (event.touches.length !== 1) { reset(); return; }
     const delta = event.touches[0].clientY - startY;
-    // سكرول عادي (فوق أو الصفحة مش في الأول) — نسيب المتصفح يعمل شغله.
-    if (delta <= 0 || !atTop()) { if (distance) { distance = 0; paint(); } return; }
+    const sideways = Math.abs(event.touches[0].clientX - startX);
+    // سكرول عادي (فوق أو الصفحة مش في الأول أو السحبة بالعرض) — نسيب المتصفح يعمل شغله.
+    if (delta <= 0 || !atTop() || sideways > Math.abs(delta)) { if (distance) { distance = 0; paint(); } if (sideways > Math.abs(delta)) reset(); return; }
     event.preventDefault();
     distance = Math.min(96, delta * 0.55);
     paint();
@@ -2302,7 +2348,9 @@ async function init() {
     input: byId('txAmount'),
     range: byId('txAmountRange'),
     bubble: byId('txAmountBubble'),
+    hint: byId('txAmountHint'),
     root: byId('txAmountSlider'),
+    describe: scale => txSliderHint(scale),
     onChange: () => renderTxCapWarning(),
   });
   initEvents();

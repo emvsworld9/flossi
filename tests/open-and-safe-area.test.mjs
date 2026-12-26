@@ -38,7 +38,7 @@ test('the top of the app stays clear of the Dynamic Island', () => {
 
 test('the quick category bar sticks under the header, not over it', () => {
   assert.match(css, /\.quick-category-bar \{\n  position: sticky;\n  top: calc\(78px \+ var\(--safe-top\)\);/, 'on desktop it parks below the header');
-  assert.match(css, /\.quick-category-bar \{ top: calc\(64px \+ var\(--safe-top\)\); padding: 7px calc\(14px \+ var\(--safe-inline\)\); gap: 6px; \}/, 'and on the phone below the shorter header');
+  assert.match(css, /\.quick-category-bar \{ top: calc\(64px \+ var\(--safe-top\)\); padding: 7px calc\(16px \+ var\(--safe-inline\)\); gap: 7px; \}/, 'and on the phone below the shorter header');
   assert.equal(/\.quick-category-bar \{\n  position: sticky;\n  top: 0;/.test(css), false, 'it never covers the header again');
 });
 

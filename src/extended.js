@@ -18,8 +18,9 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226o';
-import { createAmountSlider } from './amount-slider.js?v=20261226o';
+} from './finance.js?v=20261226p';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226p';
+import { mountScrollStrip } from './scroll-strip.js?v=20261226p';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -54,6 +55,8 @@ function previousMonthKey(monthKey) {
 export function mountExtendedFeatures({ getState, commitChanges, notify, money, formatDate, formatMonth, preciseFormat }) {
   let summaryDetailsOpen = false;
   let recurringIdCommitScheduled = false;
+  let quickCategoryStrip = null;
+  let quickAmountSlider = null;
 
   const state = () => getState();
   const toast = (text, kind = 'success') => notify(text, kind);
@@ -63,6 +66,38 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (!field || document.activeElement === field) return;
     try { field.focus({ preventScroll: true }); } catch { field.focus(); }
   };
+  const convertToEGP = (amount, currency) => toEGP(Number(amount) || 0, currency, state().rates);
+
+  /* مدى البار في التسجيل السريع: من حركاته هو في الفئة دي. */
+  function quickSliderScale() {
+    const type = $('quickType').value || 'expense';
+    const categoryKey = type === 'transfer' ? '' : ($('quickCategory').value || '');
+    return scaleForCategory({ transactions: list(state().transactions), type, categoryKey, convert: convertToEGP });
+  }
+
+  /* السطر اللي تحت البار: بيقول المدى جه منين، بأرقامه هو. */
+  function quickSliderHint(scale) {
+    const type = $('quickType').value || 'expense';
+    const categoryKey = type === 'transfer' ? '' : ($('quickCategory').value || '');
+    const name = getCategory(categoryKey, state().categories)?.name || '';
+    const typeLabel = { expense: 'المصروف', income: 'الدخل', transfer: 'التحويلات', withdrawal: 'السحب' }[type] || 'المصروف';
+    if (scale.source === 'category' && name) return `المدى من ${countLabel(scale.samples)} في «${name}»`;
+    if (scale.source === 'type') return name ? `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}` : `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+    return 'مدى مبدئي — أول ما تسجل حركات في الفئة دي هيتظبط على أرقامك';
+  }
+
+  function syncQuickSliderScale() {
+    if (!quickAmountSlider?.setScale) return;
+    quickAmountSlider.setScale(quickSliderScale());
+    // الوصف بيقترح الفئة اللي هو واقف عليها، مش مثال ثابت.
+    const type = $('quickType').value || 'expense';
+    const field = $('quickDesc');
+    if (field && (type === 'expense' || type === 'income')) {
+      const name = getCategory($('quickCategory').value, state().categories)?.name;
+      if (name) field.placeholder = `مثال: ${name}`;
+    }
+  }
+
   const show = (id, focusId = '') => {
     const dialog = $(id);
     if (dialog && !dialog.open) dialog.showModal();
@@ -92,15 +127,38 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     return true;
   }
 
+  /* الشريط بيتعاد رسمه مع كل تحديث للبيانات، ولو سبنا الموضع على حاله بيرجع
+     لأوله في وسط ما هو بيسحب. بنقفل موضعه قبل الرسم ونرجّعه بعده. */
   function renderQuickCategoryBar() {
     const target = $('quickCategoryBar');
     if (!target) return;
+    const scrollLeft = target.scrollLeft;
     const categories = categoryList().filter(category => category.essential === true);
     if (!categories.length) {
       target.innerHTML = '<span class="quick-category-label">تسجيل سريع</span><span class="quick-category-empty">علّم فئة كأساسية عشان تظهر هنا.</span>';
+      quickCategoryStrip?.refresh();
       return;
     }
-    target.innerHTML = `<span class="quick-category-label">سجّل بسرعة</span>${categories.map(category => `<button class="quick-category-chip" type="button" data-action="quick-category" data-category="${escapeHTML(category.key)}" aria-label="إضافة مصروف لفئة ${escapeHTML(category.name)}"><span aria-hidden="true">${escapeHTML(category.icon || '🧾')}</span><span>${escapeHTML(category.name)}</span></button>`).join('')}`;
+    const current = $('quickAddDialog')?.open ? $('quickCategory')?.value : '';
+    target.innerHTML = `<span class="quick-category-label">سجّل بسرعة</span>${categories.map(category => {
+      const active = current && String(category.key) === String(current) ? ' is-active' : '';
+      return `<button class="quick-category-chip${active}" type="button" data-action="quick-category" data-category="${escapeHTML(category.key)}" aria-label="إضافة مصروف لفئة ${escapeHTML(category.name)}"><span aria-hidden="true">${escapeHTML(category.icon || '🧾')}</span><span>${escapeHTML(category.name)}</span></button>`;
+    }).join('')}`;
+    target.scrollLeft = scrollLeft;
+    quickCategoryStrip?.refresh();
+  }
+
+  /* الفئة المختارة في الشيت بتتعلّم في الشريط، وبتتزحلق جوه الشريط لو كانت برّه. */
+  function markQuickCategoryChip(categoryKey = '') {
+    const target = $('quickCategoryBar');
+    if (!target) return;
+    let selected = null;
+    target.querySelectorAll('.quick-category-chip').forEach(chip => {
+      const active = Boolean(categoryKey) && String(chip.dataset.category) === String(categoryKey);
+      chip.classList.toggle('is-active', active);
+      if (active) selected = chip;
+    });
+    if (selected) quickCategoryStrip?.scrollChipIntoView(selected);
   }
 
   function converted(amount, fromCurrency, toCurrency) {
@@ -139,8 +197,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('quickToWallet').innerHTML = walletOptions(to);
   }
 
-  function refreshQuickBalance() {
-    refreshQuickCap();
+  function refreshQuickBalance({ skipCap = false } = {}) {
+    if (!skipCap) refreshQuickCap();
     const type = $('quickType').value;
     const key = type === 'transfer' ? $('quickFromWallet').value : $('quickWallet').value;
     const wallet = walletFor(key);
@@ -203,6 +261,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (categoryLabel) categoryLabel.textContent = type === 'withdrawal' ? 'نوع السحب' : 'الفئة';
     const descField = $('quickDesc');
     if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : 'مثال: مواصلات الشغل';
+    syncQuickSliderScale();
     refreshQuickBalance();
   }
 
@@ -229,9 +288,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     // السحب مالوش فئة شهرية طبيعية، فبيبدأ على «أخرى» بدل ما ياخد فئة المصروف الافتراضية بالغلط.
     if (preset.type === 'withdrawal' && !preset.category) $('quickCategory').value = 'other';
     refreshQuickCap();
-    // المقبض بيتظبط على المبلغ اللي الشيت فتح بيه (reset مابيبعتش أحداث input).
-    quickAmountSlider.syncFromInput();
-    // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
+    // مدى البار بيتظبط على الفئة اللي فتح عليها، والمقبض على المبلغ اللي الشيت فتح بيه.
+    syncQuickSliderScale();
+    markQuickCategoryChip($('quickCategory').value);    // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
     show('quickAddDialog', 'quickAmount');
     focusNow($('quickAmount'));
   }
@@ -812,7 +871,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function renderAll() {
     renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderInvestments(); renderCategories(); renderWeekly(); renderRecurring();
-    if ($('quickAddDialog')?.open) { refreshQuickSelectors(); refreshQuickBalance(); }
+    if ($('quickAddDialog')?.open) { refreshQuickSelectors(); refreshQuickBalance(); syncQuickSliderScale(); markQuickCategoryChip($('quickCategory')?.value || ''); }
     if ($('summaryDialog')?.open) renderSummary();
   }
 
@@ -861,6 +920,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     });
     document.addEventListener('change', event => {
       if (event.target.id === 'quickWallet' || event.target.id === 'quickFromWallet' || event.target.id === 'quickCurrency' || event.target.id === 'quickType') refreshQuickBalance();
+      if (event.target.id === 'quickCategory') { syncQuickSliderScale(); markQuickCategoryChip(event.target.value); }
       if (event.target.id === 'quickCategory' || event.target.id === 'quickDate') refreshQuickCap();
       if (event.target.id === 'summaryRange') renderSummary();
       if (event.target.id === 'weeklyMonthPicker') renderWeekly();
@@ -871,6 +931,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       if (event.target.id === 'summaryStart' || event.target.id === 'summaryEnd') renderSummary();
     });
     $('quickAddForm').addEventListener('submit', saveQuickAdd);
+    // أول ما الشيت يقفل، مفيش فئة «مختارة» في الشريط.
+    $('quickAddDialog')?.addEventListener('close', () => markQuickCategoryChip(''));
     $('walletForm').addEventListener('submit', saveWallet);
     $('debtForm').addEventListener('submit', saveDebt);
     $('partialDebtForm').addEventListener('submit', payDebt);
@@ -883,13 +945,20 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   /* شريط سحب المبلغ في التسجيل السريع: السحب بيكتب المبلغ المقرّب في الخانة،
      والكتابة في الخانة بتحرك المقبض. تحديث سقف الفئة والرصيد بيتأجل شوية مع
      كل حركة عشان السحب يفضل سموز والشيت ما يتلخبطش. */
-  const quickAmountSlider = createAmountSlider({
+  const quickAmountSliderApi = createAmountSlider({
     input: $('quickAmount'),
     range: $('quickAmountRange'),
     bubble: $('quickAmountBubble'),
+    hint: $('quickAmountHint'),
     root: $('quickAmountSlider'),
+    describe: scale => quickSliderHint(scale),
+    // الرصيد بيتحدّث مع السحب نفسه (حساب صغير)، وسقف الفئة بيستنى ما يشيل إيده.
+    onInput: () => refreshQuickBalance({ skipCap: true }),
     onChange: () => refreshQuickBalance(),
   });
+  quickAmountSlider = quickAmountSliderApi;
+  // الشريط بيتسحب بالعرض في الاتجاهين، وطرف اللي فيه حاجة مخبية بيتلاشى.
+  quickCategoryStrip = mountScrollStrip($('quickCategoryBar'));
 
   bind();
   return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped, postDueRecurring };

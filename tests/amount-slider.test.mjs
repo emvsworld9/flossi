@@ -51,7 +51,8 @@ test('اللي بيتحفظ هو رقم من السلم، والقيمة الل�
   assert.equal(positionForAmount(''), 0);
   assert.equal(positionForAmount(25000), SLIDER_POSITIONS);
   // الرقم اللي بيكتبه في الخانة بيفضل زي ما هو، والمقبض بس بيقرب منه.
-  assert.equal(amountForPosition(positionForAmount(253)), 250);
+  assert.equal(amountForPosition(positionForAmount(253)), 255);
+  assert.equal(amountForPosition(positionForAmount(240)), 240);
   assert.equal(amountForPosition(positionForAmount(12.5)), 13);
 });
 
@@ -94,8 +95,10 @@ test('السحب ما بيسحبش الصفحة معاه، والبار بيتح
 });
 
 test('الشيت بيتفتح والمقبض على المبلغ اللي فتح بيه', () => {
-  assert.match(extended, /quickAmountSlider\.syncFromInput\(\)/, 'التسجيل السريع بيزامن المقبض مع المبلغ');
+  assert.match(extended, /function syncQuickSliderScale\(\)[\s\S]{0,200}setScale\(/, 'التسجيل السريع بيظبط المدى والمقبض مع بعض');
+  assert.match(extended, /syncQuickSliderScale\(\);[\s\S]{0,120}markQuickCategoryChip/, 'الشيت بيتفتح على مدى الفئة اللي اتفتح عليها');
   assert.match(app, /txAmountSlider\?\.syncFromInput\(\)/, 'فورم الحركة بيزامن المقبض مع المبلغ');
+  assert.match(module, /function setScale\(next\)[\s\S]{0,900}syncFromInput\(\)/, 'تغيير المدى بيحرك المقبض على المبلغ المكتوب');
 });
 
 test('السحب ما بيزقّش الشيت من تحت الصباع، والتحذيرات بتستقر بعد ما يشيل إيده', () => {

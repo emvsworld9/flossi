@@ -362,8 +362,9 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .settings-panel { padding: 18px; }
 .settings-wide { grid-column: 1 / -1; }
 .settings-panel .panel-heading { margin-bottom: 13px; }
-.form-label { display: grid; gap: 6px; margin-bottom: 12px; color: var(--text-soft); font-size: 10px; font-weight: 650; }
-.form-label input, .form-label select, .form-label textarea, .input-action-row input { width: 100%; min-height: 39px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 10px; outline: none; background: rgba(8,15,11,.28); color: var(--text); font-size: 11px; }
+.form-label { display: grid; min-width: 0; gap: 6px; margin-bottom: 12px; color: var(--text-soft); font-size: 10px; font-weight: 650; }
+/* min-width: 0 مهمة: خانة التاريخ بحجمها الأصلي بتطلع برّه الشيت على الموبايل. */
+.form-label input, .form-label select, .form-label textarea, .input-action-row input { width: 100%; min-width: 0; min-height: 39px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 10px; outline: none; background: rgba(8,15,11,.28); color: var(--text); font-size: 11px; }
 .form-label input::placeholder, .input-action-row input::placeholder, .form-label textarea::placeholder { color: var(--faint); }
 .form-label input:focus, .form-label select:focus, .form-label textarea:focus, .input-action-row input:focus { border-color: rgba(124,224,179,.45); box-shadow: 0 0 0 3px rgba(124,224,179,.07); }
 .form-label select option { background: var(--surface); }
@@ -790,8 +791,12 @@ body {
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  cursor: grab;
   padding: 8px 24px;
   border-bottom: 1px solid rgba(255,255,255,.055);
   background: rgba(13,18,26,.86);
@@ -799,6 +804,14 @@ body {
   -webkit-backdrop-filter: blur(14px);
 }
 .quick-category-bar::-webkit-scrollbar { display: none; }
+/* السحب بالإيد: المؤشر بيتقفل، والنص مش بيتحدد مع السحب. */
+.quick-category-bar.is-dragging { cursor: grabbing; scroll-behavior: auto; user-select: none; -webkit-user-select: none; }
+.quick-category-bar.is-dragging .quick-category-chip { pointer-events: none; }
+/* طرف فيه حاجة مخبية بيتلاشى شوية، فتعرف إن الشريط بيتسحب في الاتجاهين. */
+/* في RTL البداية على اليمين: اللي مخبي في الأول بيتلاشى من اليمين، والنهاية من الشمال. */
+.quick-category-bar.has-more-start { mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+.quick-category-bar.has-more-end { mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent); }
+.quick-category-bar.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
 .quick-category-label { flex: 0 0 auto; color: var(--muted); font-size: 9px; font-weight: 750; }
 .quick-category-chip {
   display: inline-flex;
@@ -826,6 +839,8 @@ body {
   outline: none;
 }
 .quick-category-chip > span:first-child { font-size: 14px; }
+/* الفئة اللي الشيت فاتح عليها بتفضل متعلّمة في الشريط. */
+.quick-category-chip.is-active { border-color: rgba(121,226,192,.42); background: rgba(121,226,192,.16); color: var(--mint); }
 .quick-category-empty { flex: 0 0 auto; color: var(--faint); font-size: 9px; }
 .weekly-comparison-panel { margin-bottom: 12px; }
 .weekly-chart-legend { display: flex; flex-wrap: wrap; gap: 13px; margin: -2px 0 12px; color: var(--muted); font-size: 8px; }
@@ -863,9 +878,12 @@ body {
 .weekly-compare-item.is-over .weekly-bar-fill.is-spent { background: linear-gradient(90deg, #cf6878, #f17f88); }
 .weekly-compare-empty { padding: 10px 0; color: var(--faint); font-size: 9px; }
 @media (max-width: 700px) {
-  .quick-category-bar { top: calc(64px + var(--safe-top)); padding: 7px calc(14px + var(--safe-inline)); gap: 6px; }
+  /* مساحة زيادة في آخر الشريط عشان آخر فئة تطلع كاملة من تحت التلاشي،
+     والمسافة دي هي اللي بتخلي السحب في الاتجاهين محسوس. */
+  .quick-category-bar { top: calc(64px + var(--safe-top)); padding: 7px calc(16px + var(--safe-inline)); gap: 7px; }
+  .quick-category-bar::after { content: ''; flex: 0 0 10px; }
   .quick-category-label { font-size: 8px; }
-  .quick-category-chip { min-height: 32px; padding: 5px 9px; font-size: 8px; }
+  .quick-category-chip { min-height: 38px; padding: 8px 13px; }
   .weekly-compare-item { grid-template-columns: minmax(0,1fr); gap: 8px; padding: 10px; }
   .weekly-compare-copy { grid-template-columns: 1fr auto; align-items: center; }
   .weekly-compare-copy > small { grid-column: 1; }
@@ -957,8 +975,8 @@ body {
 
 /* تقويم التاريخ: خانة التاريخ بتفضل زي ما هي (type=date) وبتاخد أيقونة تقويم جواها،
    والدوسة على الخانة أو الأيقونة بتفتح شهر كامل بالعربي من اليمين للشمال. */
-.date-field { position: relative; display: block; }
-.date-field input[type="date"] { padding-inline-end: 36px; }
+.date-field { position: relative; display: block; min-width: 0; }
+.date-field input[type="date"] { min-width: 0; padding-inline-end: 36px; }
 .date-field-btn { position: absolute; inset-inline-end: 5px; top: 50%; display: grid; place-items: center; width: 27px; height: 27px; padding: 0; transform: translateY(-50%); border: 1px solid var(--line); border-radius: 8px; background: rgba(124,224,179,.09); color: var(--mint); cursor: pointer; }
 .date-field-btn svg { width: 15px; height: 15px; }
 .date-picker { width: min(100% - 24px, 380px); }
@@ -1329,8 +1347,13 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .amount-slider-range::-moz-range-thumb { width: 20px; height: 20px; border: 3px solid var(--mint); border-radius: 50%; background: var(--surface); box-shadow: 0 2px 7px rgba(var(--shadow-rgb), .26); }
 .amount-slider-value { position: absolute; top: calc(100% - 4px); right: clamp(30px, calc(var(--pct) * (100% - var(--thumb)) + var(--thumb) / 2), calc(100% - 30px)); width: 60px; line-height: 18px; border-radius: 999px; background: var(--mint-strong); color: var(--on-accent); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; transform: translateX(50%); opacity: 0; pointer-events: none; transition: opacity 130ms ease; }
 .amount-slider.is-active .amount-slider-value { opacity: 1; }
-.amount-slider-scale { display: flex; justify-content: space-between; margin-top: 4px; padding: 0 1px; color: var(--faint); font-size: 9px; font-variant-numeric: tabular-nums; transition: opacity 130ms ease; }
-.amount-slider.is-active .amount-slider-scale { opacity: .2; }
+.amount-slider-scale { display: flex; justify-content: space-between; margin-top: 4px; padding: 0 1px; color: var(--muted); font-size: 9px; font-variant-numeric: tabular-nums; transition: opacity 130ms ease; }
+/* طرفي السلم هما أرقامه هو، فبيفضلوا مقروئين حتى وهو بيسحب. */
+.amount-slider.is-active .amount-slider-scale { opacity: .75; }
+/* السطر اللي بيقول المدى جه منين: من حركاته هو في الفئة دي، وبكام حركة. */
+.amount-slider-hint { margin: 2px 0 0; color: var(--muted); font-size: 9px; line-height: 1.6; text-align: center; }
+.amount-slider.is-active .amount-slider-hint { opacity: .8; transition: opacity 130ms ease; }
+.amount-slider-hint[hidden] { display: none; }
 .amount-slider.is-compact { margin: 4px 0 9px; }
 /* التحذيرات بتحسب بعد ما يسيب البار، وطول ما هو بيسحب بتفضل باهتة عشان ما تتقراش غلط. */
 .modal.is-slider-dragging .cap-warning, .modal.is-slider-dragging .inline-warning { opacity: .45; transition: opacity 120ms ease; }
@@ -1345,7 +1368,9 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
   .amount-slider-scale { margin-top: 1px; font-size: 8px; }
   .amount-slider-value { top: calc(100% - 3px); width: 56px; line-height: 16px; font-size: 10px; right: clamp(28px, calc(var(--pct) * (100% - var(--thumb)) + var(--thumb) / 2), calc(100% - 28px)); }
   .quick-sheet .amount-slider { margin: 0 0 2px; }
-  .quick-sheet .amount-slider-scale { display: none; }
+  /* طرفي السلم بيفضلوا باينين على الموبايل: هما اللي بيقولوا المدى من كام لكام. */
+  .quick-sheet .amount-slider-scale { display: flex; margin-top: 0; font-size: 8px; }
+  .quick-sheet .amount-slider-hint { margin-top: 1px; font-size: 8px; line-height: 1.5; }
 }
 @media (prefers-reduced-motion: reduce) {
   .amount-slider-fill, .amount-slider-value, .amount-slider-scale, .amount-slider-range::-webkit-slider-thumb { transition: none !important; }
