@@ -39,13 +39,14 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226p';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226p';
-import { mountExtendedFeatures } from './extended.js?v=20261226p';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226p';
-import { mountDatePickers } from './datepicker.js?v=20261226p';
-import { goalAnalytics } from './goal-analytics.js?v=20261226p';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226p';
+} from './finance.js?v=20261226q';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226q';
+import { mountExtendedFeatures } from './extended.js?v=20261226q';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226q';
+import { mountDatePickers } from './datepicker.js?v=20261226q';
+import { mountDayPicker } from './daypicker.js?v=20261226q';
+import { goalAnalytics } from './goal-analytics.js?v=20261226q';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226q';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -2342,6 +2343,8 @@ async function init() {
   // مفتاح الوصول بيفضل محفوظ على الجهاز للمزامنة، وبيتكتب من الإعدادات لو احتاجه.
   initializeSyncQueue();
   injectIcons();
+  // منتقي يوم الشهر (١..٣١) بيتظبط قبل الشاشات عشان زر اليوم في فورم المصروف المتكرر يلاقيه.
+  mountDayPicker();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
   // نفس شريط السحب في فورم الحركة الكامل: السحب بيكتب في خانة المبلغ، والخانة بتحرك المقبض.
   txAmountSlider = createAmountSlider({

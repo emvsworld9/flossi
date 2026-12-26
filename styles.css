@@ -992,10 +992,36 @@ body {
 .date-picker-day.is-today { border-color: rgba(124,224,179,.45); color: var(--mint); font-weight: 800; }
 .date-picker-day.is-selected { border-color: rgba(124,224,179,.6); background: rgba(124,224,179,.22); color: #f3fff7; font-weight: 800; }
 
+/* يوم الشهر في المصروف المتكرر: زر بيفتح شبكة أرقام، مفيش كتابة بالإيد. */
+.day-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 39px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--field-bg, rgba(8,15,11,.28)); color: var(--text); font: inherit; font-size: 11px; text-align: start; cursor: pointer; }
+.day-field:active { border-color: var(--mint); background: var(--mint-bg); }
+.day-field-value { font-weight: 800; font-variant-numeric: tabular-nums; }
+.day-field-hint { color: var(--faint); font-size: 9px; }
+.day-picker { width: min(100% - 24px, 380px); }
+.day-picker .date-picker-head { justify-content: space-between; }
+.day-picker-hint { color: var(--faint); font-size: 9px; font-weight: 650; }
+.day-picker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.day-picker-day { display: grid; place-items: center; min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: var(--field-bg, rgba(8,15,11,.24)); color: var(--text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.day-picker-day.is-today { border-color: var(--mint); color: var(--mint); font-weight: 800; }
+.day-picker-day.is-selected { border-color: var(--mint); background: var(--mint-bg); color: var(--mint-strong); font-weight: 800; }
+
+/* سؤال الشهر الناقص: بيوري المصروف واليوم المطلوب وأرقام الشهر. */
+.recurring-move-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0 0 8px; }
+.recurring-move-what strong { font-size: 13px; font-weight: 800; }
+.recurring-move-what span { color: var(--faint); font-size: 10px; }
+.recurring-move-question { margin: 0 0 10px; color: var(--text-soft); font-size: 11px; line-height: 1.75; }
+.recurring-move-note { margin: 10px 0 0; color: var(--faint); font-size: 9px; line-height: 1.75; }
+.recurring-days { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.55; }
+.recurring-row .row-actions .button.is-pending { border-color: rgba(255,209,102,.55); background: rgba(255,209,102,.12); color: var(--amber); }
+.recurring-row.is-pending { border-color: rgba(255,209,102,.34); background: rgba(255,209,102,.06); }
+
 @media (max-width: 720px) {
   .date-picker { width: 100%; max-width: none; margin-block: auto 0; }
   .date-picker-day { min-height: 42px; font-size: 12px; }
   .date-picker-weekdays span { font-size: 10px; }
+  .day-picker { width: 100%; max-width: none; margin-block: auto 0; }
+  .day-picker-day { min-height: 44px; font-size: 13px; }
+  .recurring-move-question { font-size: 12px; }
 }
 
 /* صفحة الترحيب اللي بتطلب مفتاح الوصول: أول حاجة بتظهر على جهاز لسه معهوش مفتاح،

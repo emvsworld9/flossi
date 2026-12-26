@@ -429,22 +429,72 @@ export function describeCategoryCap({ name = '', cap = 0, spent = 0, amount = 0 
 }
 
 /**
+ * يوم المصروف المتكرر في شهر معيّن.
+ * - لو هو حدّد يوم بديل للشهر ده (dayMoves)، اليوم هو البديل، والتحويل للشهر ده بس.
+ * - لو يوم القالب موجود في الشهر، اليوم هو يوم القالب.
+ * - لو الشهر مفيهوش اليوم (٣٠ في فبراير، ٣١ في شهر ٣٠ يوم) مفيش يوم خالص:
+ *   بنرجّع missing ونستناه يسأل، ومش بنحوّله لآخر يوم من غير ما يعرف،
+ *   ومش بنسيبه يتسجل في يوم تاني من وراه.
+ */
+export function recurringDayResolution(item, monthKey) {
+  const lastDay = daysInMonth(monthKey);
+  const requested = Math.min(31, Math.max(1, Math.round(Number(item?.day) || 1)));
+  const moves = item?.dayMoves && typeof item.dayMoves === 'object' && !Array.isArray(item.dayMoves) ? item.dayMoves : {};
+  const moved = Number(moves[monthKey]);
+  if (Number.isInteger(moved) && moved >= 1 && moved <= lastDay) {
+    return { monthKey: String(monthKey), requested, lastDay, day: moved, moved: true, missing: false };
+  }
+  if (requested > lastDay) return { monthKey: String(monthKey), requested, lastDay, day: null, moved: false, missing: true };
+  return { monthKey: String(monthKey), requested, lastDay, day: requested, moved: false, missing: false };
+}
+
+/** بيشيل تحويلات الشهور القديمة من القالب، عشان خريطة التحويلات ماتكبرش من غير داعي. */
+export function pruneDayMoves(moves, monthKey, months = 12) {
+  const source = moves && typeof moves === 'object' && !Array.isArray(moves) ? moves : {};
+  const [year, month] = String(monthKey || '').split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return { ...source };
+  const cutoff = new Date(Date.UTC(year, month - 1 - months, 1));
+  const cutoffKey = `${cutoff.getUTCFullYear()}-${String(cutoff.getUTCMonth() + 1).padStart(2, '0')}`;
+  return Object.fromEntries(Object.entries(source).filter(([key]) => String(key) >= cutoffKey));
+}
+
+/**
+ * المصروفات المتكررة اللي يومها مش موجود في الشهر الحالي ولسه محتاجة قرار منه.
+ * بترجع القالب نفسه ومعاه اليوم المطلوب وآخر يوم في الشهر، عشان السؤال يقول الأرقام.
+ */
+export function planRecurringMissingDays({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), rates = {} } = {}) {
+  if (String(monthKey) !== String(today).slice(0, 7)) return [];
+  const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
+  return (Array.isArray(recurring) ? recurring : []).filter(item => {
+    if (!item || !item.id) return false;
+    if (!(toEGP(item.amount, item.currency || 'EGP', rates) > 0)) return false;
+    if (!recurringDayResolution(item, monthKey).missing) return false;
+    return !posted.some(tx => String(tx.recurringId || '') === String(item.id));
+  }).map(item => {
+    const resolution = recurringDayResolution(item, monthKey);
+    return { ...item, requestedDay: resolution.requested, lastDay: resolution.lastDay };
+  });
+}
+
+/**
  * المصروفات المتكررة اللي لازم تتسجل لوحدها أول ما يفتح التطبيق:
  * - بتتسجل في يومها في الشهر الحالي بس. يوم عدّى في نفس الشهر بيتسجل بتاريخه،
  *   وشهر عدّى خالص مش بيتسجل أبداً.
  * - متتسجلش مرتين لنفس الشهر، سواء اتسجلت تلقائي أو بالزرار.
  * - لو هو سجل نفس المصروف بإيده في الشهر ده (نفس الفئة ونفس المبلغ تقريباً)، مش بتتسجل تاني.
  * - قالب من غير مبلغ صحيح مش بيتسجل.
+ * - قالب يومه مش موجود في الشهر (٣٠ في فبراير) مابيتسجلش لوحده خالص: بنسأله الأول
+ *   عايزه يوم كام الشهر ده، ومابيتحوّلش لآخر يوم من غير ما يعرف.
  */
 export function planRecurringDue({ recurring = [], transactions = [], monthKey = currentMonthKey(), today = getCairoDate(), categories = [], rates = {} } = {}) {
   // شهر عدّى مش بيتسجل، حتى لو الشهر اللي فات فيه قوالب ما اتسجلتش.
   if (String(monthKey) !== String(today).slice(0, 7)) return [];
-  const lastDay = daysInMonth(monthKey);
   const posted = (Array.isArray(transactions) ? transactions : []).filter(tx => tx?.type === 'expense' && String(tx?.date || '').startsWith(monthKey));
   return (Array.isArray(recurring) ? recurring : []).filter(item => {
     if (!item || !item.id) return false;
-    const day = Math.min(Math.max(1, Number(item.day) || 1), lastDay);
-    const dueDate = `${monthKey}-${String(day).padStart(2, '0')}`;
+    const resolution = recurringDayResolution(item, monthKey);
+    if (resolution.missing) return false;
+    const dueDate = `${monthKey}-${String(resolution.day).padStart(2, '0')}`;
     if (dueDate > today) return false;
     const amount = toEGP(item.amount, item.currency || 'EGP', rates);
     if (!(amount > 0)) return false;

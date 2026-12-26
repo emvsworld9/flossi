@@ -5,7 +5,6 @@ import {
   categoryPickerChoices,
   defaultQuickAddCategory,
   currentMonthKey,
-  daysInMonth,
   describeCategoryCap,
   getCairoDate,
   getCategories,
@@ -16,11 +15,15 @@ import {
   investmentLinkedCost,
   planInvestmentWalletMove,
   planRecurringDue,
+  planRecurringMissingDays,
+  pruneDayMoves,
+  recurringDayResolution,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226p';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226p';
-import { mountScrollStrip } from './scroll-strip.js?v=20261226p';
+} from './finance.js?v=20261226q';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226q';
+import { mountScrollStrip } from './scroll-strip.js?v=20261226q';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226q';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -697,9 +700,21 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     target.innerHTML = recurring.map((item, index) => {
       const id = item.id;
       const postedTx = list(state().transactions).find(tx => tx.recurringId === id && tx.recurringMonth === month);
+      const resolution = recurringDayResolution(item, month);
       const category = getCategory(item.catKey || item.cat, state().categories)?.name || item.catKey || 'أخرى';
       const wallet = walletFor(item.walletKey || item.wallet)?.name || 'بدون محفظة';
-      return `<article class="recurring-row"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small>${escapeHTML(category)} · ${escapeHTML(wallet)} · يوم ${Number(item.day) || 1} من الشهر</small></div><strong>${escapeHTML(money(toEGP(item.amount, item.currency || 'EGP', state().rates)))}</strong><span class="row-actions">${postedTx ? `<span class="subtle-tag">${postedTx.auto ? 'اتسجل تلقائي' : 'اتسجل الشهر ده'}</span>${postedTx.auto ? `<button class="tx-action" type="button" data-action="undo-recurring-auto" data-id="${escapeHTML(postedTx.id)}" aria-label="تراجع عن التسجيل التلقائي">↺</button>` : ''}` : `<button class="button button-mint button-small" type="button" data-action="apply-one-recurring" data-index="${index}">سجّل</button>`}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
+      // يوم الشهر في السطر: بيوري التحويل للشهر ده لما يكون حصل، وبيوري إن اليوم مش موجود لما لسه محتاج قرار.
+      const dayLine = resolution.moved
+        ? `يوم ${resolution.requested} من الشهر · الشهر ده يوم ${resolution.day}`
+        : resolution.missing
+          ? `يوم ${resolution.requested} من الشهر · الشهر ده مفيهوش يوم ${resolution.requested}`
+          : `يوم ${resolution.requested} من الشهر`;
+      const postedTag = postedTx
+        ? `<span class="subtle-tag">${postedTx.recurringMovedFrom ? `اتسجل يوم ${postedTx.recurringMovedTo} (متحوّل من ${postedTx.recurringMovedFrom})` : postedTx.auto ? 'اتسجل تلقائي' : 'اتسجل الشهر ده'}</span>${postedTx.auto ? `<button class="tx-action" type="button" data-action="undo-recurring-auto" data-id="${escapeHTML(postedTx.id)}" aria-label="تراجع عن التسجيل التلقائي">↺</button>` : ''}`
+        : resolution.missing
+          ? `<button class="button button-mint button-small is-pending" type="button" data-action="move-recurring-day" data-index="${index}">حدّد اليوم</button>`
+          : `<button class="button button-mint button-small" type="button" data-action="apply-one-recurring" data-index="${index}">سجّل</button>`;
+      return `<article class="recurring-row${resolution.missing ? ' is-pending' : ''}"><span class="recurring-icon">↻</span><div class="recurring-copy"><strong>${escapeHTML(item.desc || 'مصروف متكرر')}</strong><small class="recurring-days">${escapeHTML(category)} · ${escapeHTML(wallet)} · ${escapeHTML(dayLine)}</small></div><strong>${escapeHTML(money(toEGP(item.amount, item.currency || 'EGP', state().rates)))}</strong><span class="row-actions">${postedTag}<button class="tx-action" type="button" data-action="edit-recurring" data-index="${index}" aria-label="تعديل">✎</button><button class="tx-action danger" type="button" data-action="delete-recurring" data-index="${index}" aria-label="حذف">×</button></span></article>`;
     }).join('');
   }
 
@@ -709,6 +724,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('recurringDesc').value = old?.desc || ''; $('recurringAmount').value = old?.amount ?? '';
     $('recurringDay').value = old?.day || 1; $('recurringCategory').innerHTML = categoryOptions(old?.catKey || old?.cat || 'other');
     $('recurringWallet').innerHTML = walletOptions(old?.walletKey || old?.wallet || '');
+    const label = $('recurringDayLabel'); if (label) label.textContent = dayFieldLabel($('recurringDay').value);
     show('recurringDialog');
   }
 
@@ -724,24 +740,62 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     close('recurringDialog'); commitChanges(old ? 'تم تعديل قالب المصروف.' : 'اتحفظ المصروف المتكرر.');
   }
 
-  function applyRecurringOne(index) {
+  /* تسجيل المصروف المتكرر مرة واحدة للشهر ده. بيرجع سبب واضح بدل ما يسجل غلط،
+     عشان السؤال عن اليوم الناقص يعرف يقول له اتحوّل واتسجل ولا اتحوّل ولسه محتاج حاجة. */
+  function postRecurringOnce(index, { auto = false } = {}) {
     ensureRecurringIds();
-    const item = state().recurring[index]; if (!item) return false;
+    const item = state().recurring[index]; if (!item) return { ok: false, reason: 'gone' };
     const month = currentMonthKey(); const id = item.id;
-    if (list(state().transactions).some(tx => tx.recurringId === id && tx.recurringMonth === month)) return false;
+    if (list(state().transactions).some(tx => tx.recurringId === id && tx.recurringMonth === month)) return { ok: false, reason: 'posted' };
+    const resolution = recurringDayResolution(item, month);
+    // يوم مش موجود في الشهر: مش بنحوّله ولا بنسيبه، بنسأله هو عايزه يوم كام.
+    if (resolution.missing) return { ok: false, reason: 'needs-day' };
     const walletKey = item.walletKey || item.wallet; const wallet = walletFor(walletKey);
-    if (!wallet) { toast(`اختار محفظة لقالب «${item.desc}» الأول.`, 'warning'); return false; }
-    const day = Math.min(Math.max(1, Number(item.day) || 1), daysInMonth(month));
-    const record = { id: uid('tx'), desc: item.desc, amount: Number(item.amount) || 0, currency: item.currency || 'EGP', type: 'expense', cat: item.catKey || item.cat || 'other', wallet: walletKey, toWallet: '', date: `${month}-${String(day).padStart(2, '0')}`, note: 'مصروف متكرر', recurring: true, recurringId: id, recurringMonth: month };
-    if (!hasEnough(wallet, record.amount, record.currency)) { toast(`رصيد محفظة «${wallet.name}» مش كفاية لتسجيل ${item.desc}.`, 'warning'); return false; }
-    applyWalletEffect(record); state().transactions.unshift(record); return true;
+    // من غير محفظة أو برصيد مش كافي، بنسيبه له بدل ما نسجله على محفظة غلط.
+    if (!wallet) return { ok: false, reason: 'wallet' };
+    const amount = Number(item.amount) || 0;
+    if (!hasEnough(wallet, amount, item.currency || 'EGP')) return { ok: false, reason: 'balance' };
+    const record = {
+      id: uid('tx'), desc: item.desc, amount, currency: item.currency || 'EGP', type: 'expense',
+      cat: item.catKey || item.cat || 'other', catKey: item.catKey || item.cat || 'other',
+      wallet: walletKey, toWallet: '', date: `${month}-${String(resolution.day).padStart(2, '0')}`,
+      note: resolution.moved ? `مصروف متكرر · اتحوّل من يوم ${resolution.requested} ليوم ${resolution.day} الشهر ده` : 'مصروف متكرر',
+      recurring: true, recurringId: id, recurringMonth: month,
+    };
+    // التحويل ظاهر على الحركة نفسها: متحوّل من يوم كام ليوم كام، والشهر ده بس.
+    if (resolution.moved) { record.recurringMovedFrom = resolution.requested; record.recurringMovedTo = resolution.day; }
+    if (auto) { record.auto = true; record.note = resolution.moved
+      ? `مصروف متكرر اتسجل تلقائي · اتحوّل من يوم ${resolution.requested} ليوم ${resolution.day} الشهر ده`
+      : 'مصروف متكرر اتسجل تلقائي'; }
+    applyWalletEffect(record);
+    list(state().transactions).unshift(record);
+    return { ok: true, record };
+  }
+
+  function applyRecurringOne(index) {
+    const result = postRecurringOnce(index);
+    if (result.ok) return true;
+    const item = state().recurring[index] || {};
+    if (result.reason === 'needs-day') { openRecurringMove(index); return false; }
+    if (result.reason === 'wallet') toast(`اختار محفظة لقالب «${item.desc}» الأول.`, 'warning');
+    else if (result.reason === 'balance') toast(`رصيد محفظة «${walletFor(item.walletKey || item.wallet)?.name || ''}» مش كفاية لتسجيل ${item.desc}.`, 'warning');
+    return false;
   }
 
   function applyRecurringDue() {
-    const currentDay = Number(today().slice(8, 10)); let count = 0;
-    list(state().recurring).forEach((item, index) => { if ((Number(item.day) || 1) <= currentDay && applyRecurringOne(index)) count += 1; });
-    if (!count) { toast('مفيش مصروفات مستحقة جديدة للتسجيل.', 'warning'); return; }
+    const currentDay = Number(today().slice(8, 10)); let count = 0; let waiting = 0;
+    list(state().recurring).forEach((item, index) => {
+      const resolution = recurringDayResolution(item, currentMonthKey());
+      if (resolution.missing) { waiting += 1; return; }
+      if (resolution.day <= currentDay && applyRecurringOne(index)) count += 1;
+    });
+    if (!count) {
+      toast(waiting ? 'في مصروف متكرر يومه مش موجود في الشهر ده — حدّد تدفعه يوم كام.' : 'مفيش مصروفات مستحقة جديدة للتسجيل.', 'warning');
+      if (waiting) scheduleMissingDayQuestion(200, { force: true });
+      return;
+    }
     commitChanges(`اتسجل ${count} مصروف متكرر من غير تكرار للحركات السابقة.`);
+    if (waiting) scheduleMissingDayQuestion(400, { force: true });
   }
 
   /* أول ما يفتح التطبيق: أي مصروف متكرر يومه جه ولسه مش مسجل، بيتسجل لوحده مرة واحدة. */
@@ -754,26 +808,113 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     });
     const names = [];
     for (const item of due) {
-      const walletKey = item.walletKey || item.wallet;
-      const wallet = walletFor(walletKey);
-      // من غير محفظة أو برصيد مش كافي، بنسيبه له بدل ما نسجله على محفظة غلط.
-      if (!wallet) continue;
-      const amount = Number(item.amount) || 0;
-      if (!hasEnough(wallet, amount, item.currency || 'EGP')) continue;
-      const day = Math.min(Math.max(1, Number(item.day) || 1), daysInMonth(month));
-      const record = {
-        id: uid('tx'), desc: item.desc, amount, currency: item.currency || 'EGP', type: 'expense',
-        cat: item.catKey || item.cat || 'other', catKey: item.catKey || item.cat || 'other',
-        wallet: walletKey, toWallet: '', date: `${month}-${String(day).padStart(2, '0')}`,
-        note: 'مصروف متكرر اتسجل تلقائي', recurring: true, recurringId: item.id, recurringMonth: month, auto: true,
-      };
-      applyWalletEffect(record);
-      list(state().transactions).unshift(record);
-      names.push(item.desc || 'مصروف متكرر');
+      const index = list(state().recurring).findIndex(entry => String(entry.id) === String(item.id));
+      if (index < 0) continue;
+      if (postRecurringOnce(index, { auto: true }).ok) names.push(item.desc || 'مصروف متكرر');
     }
-    if (!names.length) return 0;
-    commitChanges(`اتسجل تلقائي: ${names.join('، ')}. تقدر تتراجع من صفحة المصروفات المتكررة.`);
+    if (names.length) commitChanges(`اتسجل تلقائي: ${names.join('، ')}. تقدر تتراجع من صفحة المصروفات المتكررة.`);
+    // لو في قالب يومه مش موجود في الشهر ده (٣٠ في فبراير، ٣١ في شهر ٣٠ يوم)،
+    // بنسأله أول الشهر عايزه يوم كام، بدل ما نسجله في يوم تاني من وراه أو نسيبه.
+    scheduleMissingDayQuestion();
     return names.length;
+  }
+
+  /* ===== اليوم اللي مش موجود في الشهر =====
+     القالب بيفضل على يومه (٣٠ أو ٣١). لو الشهر الحالي مفيهوش اليوم ده، بنسأله
+     أول ما يفتح التطبيق في الشهر: تدفعه الشهر ده يوم كام؟ والإجابة بتتحفظ للشهر ده
+     بس في dayMoves، فالقالب ما بيتغيّرش والشهور الجاية بتشتغل على يومها الأصلي. */
+  let moveIndex = -1;
+  let moveLastDay = 0;
+  let missingAskTimer = 0;
+  const askedDayMoves = new Set();
+
+  function pendingDayMoves() {
+    const month = currentMonthKey();
+    const waiting = planRecurringMissingDays({
+      recurring: list(state().recurring), transactions: list(state().transactions),
+      monthKey: month, today: today(), rates: state().rates,
+    });
+    return waiting
+      .map(item => ({ item, index: list(state().recurring).findIndex(entry => String(entry.id) === String(item.id)) }))
+      .filter(entry => entry.index >= 0);
+  }
+
+  /* بيسأل مرة واحدة عن كل قالب في الفتحة الواحدة؛ لو قال «مش دلوقتي» بيفضل مستني
+     في الصفحة بزرار «حدّد اليوم»، وبيرجع يسأل تاني أول فتحة في الشهر. */
+  function scheduleMissingDayQuestion(delay = 1500, { force = false } = {}) {
+    clearTimeout(missingAskTimer);
+    const startedAt = Date.now();
+    const tick = () => {
+      const next = pendingDayMoves().find(entry => force || !askedDayMoves.has(String(entry.item.id)));
+      if (!next) return;
+      // مفيش سؤال فوق حاجة هو بيكتبها دلوقتي.
+      if (document.querySelector('dialog[open]')) {
+        if (Date.now() - startedAt < 10000) { missingAskTimer = setTimeout(tick, 600); return; }
+        return;
+      }
+      askedDayMoves.add(String(next.item.id));
+      openRecurringMove(next.index);
+    };
+    missingAskTimer = setTimeout(tick, delay);
+  }
+
+  function openRecurringMove(index) {
+    ensureRecurringIds();
+    const item = list(state().recurring)[index];
+    if (!item) return false;
+    const month = currentMonthKey();
+    const resolution = recurringDayResolution(item, month);
+    if (!resolution.missing) { toast('يوم القالب موجود في الشهر ده، مفيش حاجة تتحوّل.', 'warning'); return false; }
+    moveIndex = index; moveLastDay = resolution.lastDay;
+    const monthName = formatMonth(month);
+    const name = item.desc || 'مصروف متكرر';
+    $('recurringMoveMonth').textContent = monthName;
+    $('recurringMoveTitle').textContent = `مفيش يوم ${resolution.requested} في الشهر ده`;
+    $('recurringMoveDesc').textContent = name;
+    $('recurringMoveAmount').textContent = `${money(toEGP(item.amount, item.currency || 'EGP', state().rates))} · يوم ${resolution.requested} من الشهر`;
+    $('recurringMoveQuestion').textContent = `«${name}» بيتدفع يوم ${resolution.requested}، و${monthName} آخره يوم ${resolution.lastDay}. تحب تدفعه الشهر ده يوم كام؟`;
+    $('recurringMoveNote').textContent = `التحويل للشهر ده بس. القالب بيفضل على يوم ${resolution.requested}، والشهر الجاي لو مفيهوش اليوم هنسألك تاني.`;
+    const currentDay = Number(today().slice(8, 10));
+    $('recurringMoveGrid').innerHTML = dayGrid(resolution.lastDay).map(day => {
+      const classes = ['day-picker-day'];
+      if (day === currentDay) classes.push('is-today');
+      return `<button type="button" class="${classes.join(' ')}" data-move-day="${day}" aria-label="يوم ${day}">${day}</button>`;
+    }).join('');
+    $('recurringMoveLastDay').textContent = `آخر يوم في الشهر (${resolution.lastDay})`;
+    show('recurringMoveDialog');
+    // التركيز على «آخر يوم» بدل ما يقف على زر الإغلاق أول ما الشاشة تفتح.
+    $('recurringMoveLastDay').focus();
+    return true;
+  }
+
+  function applyRecurringMove(index, day) {
+    const item = list(state().recurring)[index]; if (!item) return false;
+    const month = currentMonthKey();
+    const resolution = recurringDayResolution(item, month);
+    if (!resolution.missing) return false;
+    const numeric = Math.round(Number(day));
+    if (!Number.isInteger(numeric) || numeric < 1 || numeric > resolution.lastDay) return false;
+    const target = numeric;
+    const moves = pruneDayMoves({ ...(item.dayMoves && typeof item.dayMoves === 'object' && !Array.isArray(item.dayMoves) ? item.dayMoves : {}), [month]: target }, month);
+    state().recurring[index] = { ...item, dayMoves: moves };
+    close('recurringMoveDialog');
+    const name = item.desc || 'مصروف متكرر';
+    const reached = target <= Number(today().slice(8, 10));
+    const result = reached ? postRecurringOnce(index) : { ok: false, reason: 'future' };
+    if (result.ok) {
+      commitChanges(`«${name}» اتحوّل ليوم ${target} في الشهر ده واتسجل، والقالب لسه على يوم ${resolution.requested}.`);
+    } else if (result.reason === 'future') {
+      commitChanges(`«${name}» اتحوّل ليوم ${target} في الشهر ده بس، وهيتسجل يوم ${target}.`);
+    } else if (result.reason === 'wallet' || result.reason === 'balance') {
+      const walletName = walletFor(item.walletKey || item.wallet)?.name || '';
+      commitChanges(result.reason === 'wallet'
+        ? `«${name}» اتحوّل ليوم ${target} في الشهر ده، بس مفيش محفظة مختارة عشان يتسجل.`
+        : `«${name}» اتحوّل ليوم ${target} في الشهر ده، بس رصيد «${walletName}» مش كفاية عشان يتسجل.`);
+    } else {
+      commitChanges(`«${name}» اتحوّل ليوم ${target} في الشهر ده بس.`);
+    }
+    if (pendingDayMoves().length) scheduleMissingDayQuestion(600);
+    return true;
   }
 
   /* تراجع عن تسجيل تلقائي: بيمسح الحركة ويرجّع رصيد المحفظة زي ما كان. */
@@ -903,6 +1044,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'apply-one-recurring') {
       if (applyRecurringOne(index)) commitChanges('اتسجل المصروف المتكرر مرة واحدة للشهر ده.');
     }
+    else if (action === 'move-recurring-day') openRecurringMove(index);
     else if (action === 'apply-recurring') applyRecurringDue();
     else if (action === 'undo-recurring-auto') undoAutoRecurring(button.dataset.id);
     else if (action === 'share-summary') void shareText(summaryText());
@@ -939,6 +1081,16 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('investmentForm').addEventListener('submit', saveInvestment);
     $('categoryForm').addEventListener('submit', saveCategory);
     $('recurringForm').addEventListener('submit', saveRecurring);
+    // سؤال اليوم الناقص: دوسة على رقم في الشبكة بتحوّل المصروف للشهر ده وتقفل السؤال.
+    $('recurringMoveGrid')?.addEventListener('click', event => {
+      const day = event.target.closest('[data-move-day]');
+      if (day) applyRecurringMove(moveIndex, Number(day.dataset.moveDay));
+    });
+    $('recurringMoveLastDay')?.addEventListener('click', () => applyRecurringMove(moveIndex, moveLastDay));
+    // لو سؤال اليوم كان مفتوح، سؤال الشهر الناقص بيستنى لما يقفله عشان مايتلخبطش الاتنين.
+    $('dailyExpectDialog')?.addEventListener('close', () => scheduleMissingDayQuestion(500));
+    // رقم اليوم في فورم القالب بيتغيّر من المنتقي، فالزر بيعرض الرقم الجديد على طول.
+    $('recurringDay')?.addEventListener('change', () => { const label = $('recurringDayLabel'); if (label) label.textContent = dayFieldLabel($('recurringDay').value); });
     $('saveWeeklyBudgetsBtn').addEventListener('click', saveWeekly);
   }
 
@@ -961,5 +1113,5 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   quickCategoryStrip = mountScrollStrip($('quickCategoryBar'));
 
   bind();
-  return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped, postDueRecurring };
+  return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped, postDueRecurring, askMissingRecurringDays: () => scheduleMissingDayQuestion(0, { force: true }) };
 }

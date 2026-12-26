@@ -65,12 +65,16 @@ test('a template with no usable amount or no id never posts', () => {
   assert.deepEqual(due, []);
 });
 
-test('day 31 in a 30-day month lands on the last day', () => {
+test('day 31 in a 30-day month is never clamped behind his back', () => {
   const item = { id: 'rec-late', desc: 'آخر الشهر', amount: 50, day: 31, catKey: 'جيم_1780299049271' };
-  const onLastDay = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2026-11', today: '2026-11-30', categories: CATEGORIES, rates: RATES });
-  assert.deepEqual(ids(onLastDay), ['rec-late']);
-  const dayBefore = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2026-11', today: '2026-11-29', categories: CATEGORIES, rates: RATES });
-  assert.deepEqual(dayBefore, []);
+  // نوفمبر ٣٠ يوم: مفيش ٣١، فمش بيتسجل لوحده ولا بيتحوّل لآخر يوم من غير سؤاله.
+  const inThirty = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2026-11', today: '2026-11-30', categories: CATEGORIES, rates: RATES });
+  assert.deepEqual(inThirty, [], 'مفيش تسجيل في يوم مش موجود');
+  // ديسمبر ٣١ يوم: بيتسجل في يومه عادي.
+  const inThirtyOne = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2026-12', today: '2026-12-31', categories: CATEGORIES, rates: RATES });
+  assert.deepEqual(ids(inThirtyOne), ['rec-late']);
+  const before = planRecurringDue({ recurring: [item], transactions: [], monthKey: '2026-12', today: '2026-12-30', categories: CATEGORIES, rates: RATES });
+  assert.deepEqual(before, []);
 });
 
 test('the app posts on open, tags the record, and offers an undo', async () => {
