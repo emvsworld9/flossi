@@ -1079,7 +1079,7 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .ins-key { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 9.5px; font-weight: 620; }
 .ins-key i { width: 9px; height: 9px; border-radius: 3px; }
 .ins-chart { margin: 2px 0 0; }
-.ch-svg { display: block; width: 100%; height: auto; max-width: 560px; margin-inline: auto; stroke: none; overflow: visible; }
+.ch-svg { display: block; width: 100%; height: auto; max-width: 660px; margin-inline: auto; stroke: none; overflow: visible; }
 .ch-svg text { font-size: 10px; fill: var(--faint); font-variant-numeric: tabular-nums; }
 .ch-grid { stroke: rgba(218,238,226,.075); stroke-width: 1; }
 .ch-axis { stroke: rgba(218,238,226,.18); stroke-width: 1; }
@@ -1154,6 +1154,7 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 }
 @media (min-width: 720px) {
   .ins-kpis { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .ins-summary ul { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .ins-grid-2 { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .ins-split { grid-template-columns: 190px minmax(0,1fr); }
   .ins-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }

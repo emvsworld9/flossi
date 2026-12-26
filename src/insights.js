@@ -7,7 +7,7 @@ import {
   currentMonthKey,
   daysInMonth,
   toEGP,
-} from './finance.js?v=20261226d';
+} from './finance.js?v=20261226e';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -674,6 +674,10 @@ export function renderInsightsPage(analysis, fmt = {}) {
   const dateLabel = fmt.dateLabel || (value => String(value || ''));
   const { flow, daily, categories, income, monthly, weekdays, allocation, stats, topExpenses, budget, budgetLeft, budgetProgress } = analysis;
   const monthName = monthLabel(analysis.month);
+  // عرض الرسم حسب الشاشة: على الموبايل ٣٤٠ وحدة (نص مقروء)، وعلى اللابتوب أوسع.
+  const wide = fmt.wide === true;
+  const chartWidth = wide ? 640 : 340;
+  const chartHeight = wide ? 248 : 208;
   const parts = [];
 
   /* 1) الأرقام الكبيرة */
@@ -704,7 +708,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
     title: 'الدخل والمصروف شهر بشهر',
     tag: 'بالجنيه المصري',
     body: `${legend([{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }])}`
-      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر' })}</div>`
+      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر', width: chartWidth, height: chartHeight })}</div>`
       + `<div class="ins-table" role="table" aria-label="جدول الشهور">`
       + `<div class="ins-tr ins-th" role="row"><span>الشهر</span><span>دخل</span><span>مصروف</span><span>صافي</span></div>`
       + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
@@ -728,6 +732,8 @@ export function renderInsightsPage(analysis, fmt = {}) {
           yMin: Math.min(0, ...cumulativePoints.map(point => point.y)),
           yMax: Math.max(0, ...cumulativePoints.map(point => point.y)),
           label: 'تراكم اللي فضل من الفلوس شهر ورا شهر',
+          width: chartWidth,
+          height: chartHeight,
         })}</div>`,
       note: 'ده مجموع اللي فضل من دخلك بعد المصروف والسحب، من أول شهر مسجل لحد آخر شهر. لو الخط تحت الصفر يبقى على المدى ده صرفت أكتر ما دخل.',
     }));
@@ -749,7 +755,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       title: `فلوسك بتخلص على إيقاع إيه في ${monthName}`,
       tag: `يوم ${elapsed} من ${analysis.monthDays}`,
       body: `${legend([{ label: 'اللي صرفته فعلاً', color: '#79e2c0' }, ...(budget > 0 ? [{ label: 'خطة الشهر', color: '#f0c273' }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع', color: '#b19bf4' }] : [])])}`
-        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة' })}</div>`,
+        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', width: chartWidth, height: chartHeight })}</div>`,
       note: budget > 0
         ? `الخط المتقطع الكهرماني هو خطة الشهر (${money(budget)}) موزعة على ${analysis.monthDays} يوم. طالما الخط الأخضر تحته، انت جوه الخطة.`
         : 'مفيش سقوف فئات محددة، فمفيش خط خطة. حدد سقوفك من صفحة الميزانية وهنا هيظهر خط الخطة.',
@@ -766,7 +772,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       title: 'الصرف اليومي ومتوسط آخر ٧ أيام',
       tag: `أعلى يوم ${money(Math.max(...daily.map(row => row.amount)))}`,
       body: `${legend([{ label: 'صرف اليوم', color: '#79e2c0' }, { label: 'متوسط ٧ أيام', color: '#f0c273' }])}`
-        + `<div class="ins-chart">${barsWithCurveSVG({ bars, curve, xMax: analysis.monthDays, xTicks, label: 'الصرف اليومي ومتوسط ٧ أيام' })}</div>`,
+        + `<div class="ins-chart">${barsWithCurveSVG({ bars, curve, xMax: analysis.monthDays, xTicks, label: 'الصرف اليومي ومتوسط ٧ أيام', width: chartWidth, height: chartHeight })}</div>`,
       note: 'الأعمدة هي صرف كل يوم، والخط الكهرماني متوسط آخر ٧ أيام: لما يطلع فوق الأعمدة يبقى الصرف زاد، ولما ينزل يبقى الدنيا هديت.',
     }));
   }
@@ -776,7 +782,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
   const rest = categories.rows.slice(7);
   if (rest.length) donutSlices.push({ label: 'حاجات تانية', value: rest.reduce((sum, row) => sum + row.amount, 0), color: '#7a8b82' });
   const donutBody = categories.rows.length
-    ? `<div class="ins-split"><div class="ins-donut">${donutSVG({ slices: donutSlices, centerValue: money(categories.total), centerLabel: 'مصروف الشهر', label: 'توزيع المصروف على الفئات' })}</div>`
+    ? `<div class="ins-split"><div class="ins-donut">${donutSVG({ slices: donutSlices, centerValue: money(categories.total), centerLabel: 'مصروف الشهر', label: 'توزيع المصروف على الفئات', size: wide ? 210 : 176 })}</div>`
       + `<div class="ins-donut-legend">${donutSlices.map(slice => `<div class="ins-dl-row"><i style="background:${slice.color}"></i><span class="ins-dl-name">${esc(slice.label)}</span><strong>${esc(money(slice.value))}</strong><span class="ins-dl-share">${esc(percent(categories.total > 0 ? (slice.value / categories.total) * 100 : 0))}</span></div>`).join('')}</div></div>`
     : emptyBlock('مفيش مصروف مسجل في الشهر ده، فمفيش توزيع.');
 
@@ -827,7 +833,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       eyebrow: 'العادة',
       title: 'صرفك على أيام الأسبوع',
       tag: heaviest && heaviest.amount > 0 ? `أتقل يوم ${heaviest.label}` : 'مفيش صرف',
-      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', height: 190 })}</div>`,
+      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', width: chartWidth, height: wide ? 230 : 190 })}</div>`,
       note: heaviest && heaviest.amount > 0
         ? `${heaviest.label} هو أتقل يوم بـ ${money(heaviest.amount)} (${percent(heaviest.share)} من صرف الشهر). ${weekdays.days.filter(day => day.amount === 0).length} من أيام الأسبوع مفيش فيهم صرف خالص.`
         : 'مفيش صرف مسجل الشهر ده.',
