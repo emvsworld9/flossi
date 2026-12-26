@@ -13,15 +13,15 @@
   <meta name="description" content="فلوسي — متابعة مصاريف الشهر، ميزانيتك اليومية، وادخارك في مكان واحد.">
   <title>فلوسي — قرارات أهدى لفلوسك</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%231c2824'/%3E%3Cpath d='M19 43V22h26M19 32h19' fill='none' stroke='%237ce0b3' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='42' r='5' fill='%237ce0b3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20261226h">
+  <link rel="stylesheet" href="styles.css?v=20261226i">
   <!-- تحميل موديولات التطبيق بالتوازي مع الصفحة بدل ما تستنى بعضها بالدور. -->
-  <link rel="modulepreload" href="src/app.js?v=20261226h">
-  <link rel="modulepreload" href="src/finance.js?v=20261226h">
-  <link rel="modulepreload" href="src/extended.js?v=20261226h">
-  <link rel="modulepreload" href="src/datepicker.js?v=20261226h">
-  <link rel="modulepreload" href="src/sync-queue.js?v=20261226h">
-  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226h">
-  <link rel="modulepreload" href="src/insights.js?v=20261226h">
+  <link rel="modulepreload" href="src/app.js?v=20261226i">
+  <link rel="modulepreload" href="src/finance.js?v=20261226i">
+  <link rel="modulepreload" href="src/extended.js?v=20261226i">
+  <link rel="modulepreload" href="src/datepicker.js?v=20261226i">
+  <link rel="modulepreload" href="src/sync-queue.js?v=20261226i">
+  <link rel="modulepreload" href="src/goal-analytics.js?v=20261226i">
+  <link rel="modulepreload" href="src/insights.js?v=20261226i">
 </head>
 <body>
   <div class="pull-refresh" id="pullRefresh" aria-hidden="true"><span class="pull-refresh-spinner" aria-hidden="true"></span><span class="pull-refresh-label">اسحب للتحديث</span></div>
@@ -398,7 +398,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261226h';
+      var BUILD = '20261226i';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -412,6 +412,6 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261226h"></script>
+  <script type="module" src="src/app.js?v=20261226i"></script>
 </body>
 </html>

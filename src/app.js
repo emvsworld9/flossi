@@ -37,12 +37,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226h';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226h';
-import { mountExtendedFeatures } from './extended.js?v=20261226h';
-import { mountDatePickers } from './datepicker.js?v=20261226h';
-import { goalAnalytics } from './goal-analytics.js?v=20261226h';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226h';
+} from './finance.js?v=20261226i';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226i';
+import { mountExtendedFeatures } from './extended.js?v=20261226i';
+import { mountDatePickers } from './datepicker.js?v=20261226i';
+import { goalAnalytics } from './goal-analytics.js?v=20261226i';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226i';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;

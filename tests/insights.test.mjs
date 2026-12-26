@@ -101,8 +101,9 @@ test('الصفحة كلها بتترسم بأرقام الشهر من غير und
   assert.match(html, /الدخل والمصروف شهر بشهر/);
   assert.equal(analysis.categories.rows[0].name, 'اكل');
   assert.equal(analysis.budget, 800);
-  assert.equal(analysis.spending, 220);
-  assert.equal(analysis.forecast, 682);
+  assert.equal(analysis.spending, 150, 'مصروف الشهر من غير السحوبات');
+  assert.equal(analysis.withdrawals.month, 70);
+  assert.equal(analysis.forecast, 465);
   assert.equal(analysis.allocation.liabilities, 500);
   assert.equal(analysis.allocation.netWorth, 1500);
 });
@@ -213,7 +214,7 @@ test('شهر قبل التصفير بيقول إن التراكمي بيبدأ �
   assert.match(html, /التراكمي اتصفّر من أول/);
 });
 
-test('صرف اليوم لوحده غير إجمالي الشهر، والسحوبات بتتحسب مع الصرف', () => {
+test('صرف اليوم لوحده غير إجمالي الشهر، والسحوبات ليها رقمها لوحدها', () => {
   const analysis = buildInsights({
     state: { transactions, rates: {} },
     monthKey: '2026-12',
@@ -221,9 +222,10 @@ test('صرف اليوم لوحده غير إجمالي الشهر، والسحو
   });
   assert.equal(analysis.todayDay, 5);
   assert.equal(analysis.todaySpending, 50, 'يوم ٥ عليه ٥٠ بس');
-  assert.equal(analysis.spending, 220, 'إجمالي الشهر ١٥٠ مصروف + ٧٠ سحب');
-  assert.equal(analysis.dailyRows[4].spending, 50);
-  assert.equal(analysis.dailyRows[4].cumulative, -150);
+  assert.equal(analysis.spending, 150, 'مصروف الشهر من غير السحوبات');
+  assert.equal(analysis.withdrawals.month, 70, 'السحوبات رقم منفصل');
+  assert.equal(analysis.withdrawals.monthCount, 1);
+  assert.equal(analysis.withdrawals.total, 70);
   const html = renderInsightsPage(analysis, {
     money: value => `${Math.round(Number(value) || 0)} ج.م`,
     percent: value => `${Math.round(Number(value) || 0)}%`,
@@ -231,7 +233,10 @@ test('صرف اليوم لوحده غير إجمالي الشهر، والسحو
   });
   assert.match(html, /صرفت يوم 5 لوحده/);
   assert.match(html, /إجمالي من 1 ديسمبر 2026 ليوم 5/);
-  assert.match(html, /المتوقع توصل آخر الشهر/);
+  assert.match(html, /سحبت في ديسمبر 2026: 70 ج.م/, 'السحب بيبان برقمه');
+  assert.match(html, /مش محسوبة في مصروف الشهر ولا في الفئات/);
+  assert.match(html, /وسحبت كمان 70 ج.م/, 'والخلاصة بتقولها في جملة لوحدها');
+  assert.equal(html.includes('منها سحوبات'), false, 'السحب مش جوّه مصروف الشهر');
 });
 
 test('dailyNet بيراكم من صفر جوه الشهر وبيفصل الدخل عن الصرف', () => {
@@ -254,13 +259,15 @@ test('cumulativeSince بيتجاهل أي شهر قبل شهر البداية', 
   assert.equal(all.net, 2480, 'لو بدأ من نوفمبر بيجمع الشهرين');
 });
 
-test('تلميح إيقاع الصرف بيوري إجمالي الصرف من أول الشهر، مش الصافي', () => {
+test('تلميح إيقاع الصرف بيوري إجمالي الصرف من أول الشهر، والسحب لوحده', () => {
   const analysis = buildInsights({ state: { transactions, rates: {} }, monthKey: '2026-12', today: '2026-12-07' });
   const html = renderInsightsPage(analysis, {
     money: value => `${Math.round(Number(value) || 0)} ج.م`,
     percent: value => `${Math.round(Number(value) || 0)}%`,
     monthLabel: () => 'ديسمبر 2026',
   });
-  // يوم ٧ فيه سحب ٧٠، وإجمالي اللي خرج من أول الشهر ١٠٠ + ٥٠ + ٧٠ = ٢٢٠ (مش الصافي ١٧٨٠).
-  assert.match(html, /يوم 7 · صرفت النهارده 70 ج.م · إجمالي من أول الشهر 220 ج.م/);
+  // يوم ٧ فيه سحب ٧٠، وإجمالي المصروف من أول الشهر ١٠٠ + ٥٠ = ١٥٠.
+  assert.match(html, /يوم 7 · صرفت النهارده 0 ج.م · إجمالي من أول الشهر 150 ج.م/);
+  // والتراكمي بيخصم السحب: ٢٠٠٠ دخل − ١٥٠ مصروف − ٧٠ سحب = ١٧٨٠.
+  assert.match(html, /يوم 7 · التراكمي \+1780 ج.م · صرفت النهارده 0 ج.م · سحبت 70 ج.م/);
 });

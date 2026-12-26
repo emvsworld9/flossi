@@ -1248,3 +1248,11 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
     scroll-behavior: auto !important;
   }
 }
+
+/* ===== السحوبات: رقم باين لوحده، مش مصروف الشهر ===== */
+.ins-withdraw { display: flex; align-items: center; gap: 11px; margin: -3px 0 14px; padding: 11px 13px; border: 1px dashed var(--line-strong); border-radius: var(--radius-md); background: rgba(255,255,255,.022); }
+.ins-withdraw.has-amount { border-style: solid; border-color: rgba(255,209,102,.32); background: linear-gradient(120deg, rgba(255,209,102,.11), rgba(255,209,102,.02)); }
+.ins-withdraw-icon { width: 29px; height: 29px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 9px; background: rgba(255,209,102,.15); color: var(--amber); font-size: 14px; font-weight: 800; }
+.ins-withdraw-main { display: grid; min-width: 0; gap: 2px; }
+.ins-withdraw-main strong { font-size: 12px; font-weight: 760; }
+.ins-withdraw-main small { color: var(--muted); font-size: 9.5px; line-height: 1.75; }
