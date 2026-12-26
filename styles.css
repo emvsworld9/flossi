@@ -1061,9 +1061,9 @@ body.is-key-locked { overflow: hidden; }
 .daily-expect-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .daily-expect-chips[hidden] { display: none; }
 .daily-expect-chip {
-  display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 11px;
+  display: inline-flex; flex: 0 0 auto; align-items: baseline; gap: 6px; max-width: 100%; padding: 7px 11px;
   border: 1px dashed var(--line-strong); border-radius: 99px; background: transparent;
-  color: var(--text-soft); font-family: inherit; font-size: 10px; cursor: pointer;
+  color: var(--text-soft); font-family: inherit; font-size: 10px; white-space: nowrap; cursor: pointer;
 }
 .daily-expect-chip strong { color: var(--mint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .daily-expect-chip:hover { border-color: var(--mint); background: var(--mint-bg); }
