@@ -1312,3 +1312,41 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .ins-withdraw-main { display: grid; min-width: 0; gap: 2px; }
 .ins-withdraw-main strong { font-size: 12px; font-weight: 760; }
 .ins-withdraw-main small { color: var(--muted); font-size: 9.5px; line-height: 1.75; }
+
+/* ===== شريط سحب المبلغ: البار بيملا من اليمين (الأقل) للشمال (الأكبر)،
+   وبيشتغل باللمس والماوس والكيبورد، وبيتعاون مع الثيمات عبر التوكنز. ===== */
+.amount-slider { --pct: 0; --thumb: 26px; position: relative; margin: 3px 0 8px; }
+.amount-slider-rail { position: relative; height: 34px; }
+.amount-slider-track { position: absolute; top: 50%; right: 0; left: 0; height: 12px; margin-top: -6px; overflow: hidden; border-radius: 999px; background: var(--track); box-shadow: inset 0 0 0 1px var(--line); }
+.amount-slider-fill { position: absolute; inset-block: 0; right: 0; width: calc(var(--pct) * (100% - var(--thumb)) + var(--thumb) / 2); border-radius: 999px; background: linear-gradient(to left, var(--accent-a), var(--accent-b)); transition: width 170ms cubic-bezier(.2,.7,.25,1); }
+.amount-slider.is-active .amount-slider-fill { transition: none; }
+.amount-slider-range { position: absolute; inset: 0; z-index: 1; width: 100%; height: 34px; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; -webkit-appearance: none; appearance: none; direction: rtl; touch-action: none; cursor: pointer; }
+.amount-slider-range:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; border-radius: 999px; }
+.amount-slider-range::-webkit-slider-runnable-track { height: 34px; border: 0; background: transparent; }
+.amount-slider-range::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: 4px; border: 3px solid var(--mint); border-radius: 50%; background: var(--surface); box-shadow: 0 2px 7px rgba(var(--shadow-rgb), .26); transition: transform 140ms cubic-bezier(.2,.7,.25,1), box-shadow 140ms ease; }
+.amount-slider.is-active .amount-slider-range::-webkit-slider-thumb { transform: scale(1.12); box-shadow: 0 3px 12px rgba(var(--shadow-rgb), .32); }
+.amount-slider-range::-moz-range-track { height: 34px; border: 0; background: transparent; }
+.amount-slider-range::-moz-range-thumb { width: 20px; height: 20px; border: 3px solid var(--mint); border-radius: 50%; background: var(--surface); box-shadow: 0 2px 7px rgba(var(--shadow-rgb), .26); }
+.amount-slider-value { position: absolute; top: calc(100% - 4px); right: clamp(30px, calc(var(--pct) * (100% - var(--thumb)) + var(--thumb) / 2), calc(100% - 30px)); width: 60px; line-height: 18px; border-radius: 999px; background: var(--mint-strong); color: var(--on-accent); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; transform: translateX(50%); opacity: 0; pointer-events: none; transition: opacity 130ms ease; }
+.amount-slider.is-active .amount-slider-value { opacity: 1; }
+.amount-slider-scale { display: flex; justify-content: space-between; margin-top: 4px; padding: 0 1px; color: var(--faint); font-size: 9px; font-variant-numeric: tabular-nums; transition: opacity 130ms ease; }
+.amount-slider.is-active .amount-slider-scale { opacity: .2; }
+.amount-slider.is-compact { margin: 4px 0 9px; }
+/* التحذيرات بتحسب بعد ما يسيب البار، وطول ما هو بيسحب بتفضل باهتة عشان ما تتقراش غلط. */
+.modal.is-slider-dragging .cap-warning, .modal.is-slider-dragging .inline-warning { opacity: .45; transition: opacity 120ms ease; }
+
+@media (max-width: 700px) {
+  /* على الموبايل الشيت مضغوط: البار أقصر والمسافة تحته أقل، لكن مساحة اللمس
+     بتفضل ٣٠px عشان الصباع يمسك المقبض من غير ما يغلط. */
+  .amount-slider { --thumb: 24px; margin: 0 0 3px; }
+  .amount-slider-rail, .amount-slider-range, .amount-slider-range::-webkit-slider-runnable-track, .amount-slider-range::-moz-range-track { height: 30px; }
+  .amount-slider-range::-webkit-slider-thumb { margin-top: 3px; }
+  .amount-slider-track { height: 11px; margin-top: -5.5px; }
+  .amount-slider-scale { margin-top: 1px; font-size: 8px; }
+  .amount-slider-value { top: calc(100% - 3px); width: 56px; line-height: 16px; font-size: 10px; right: clamp(28px, calc(var(--pct) * (100% - var(--thumb)) + var(--thumb) / 2), calc(100% - 28px)); }
+  .quick-sheet .amount-slider { margin: 0 0 2px; }
+  .quick-sheet .amount-slider-scale { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amount-slider-fill, .amount-slider-value, .amount-slider-scale, .amount-slider-range::-webkit-slider-thumb { transition: none !important; }
+}

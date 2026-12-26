@@ -39,12 +39,13 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226n';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226n';
-import { mountExtendedFeatures } from './extended.js?v=20261226n';
-import { mountDatePickers } from './datepicker.js?v=20261226n';
-import { goalAnalytics } from './goal-analytics.js?v=20261226n';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226n';
+} from './finance.js?v=20261226o';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226o';
+import { mountExtendedFeatures } from './extended.js?v=20261226o';
+import { createAmountSlider } from './amount-slider.js?v=20261226o';
+import { mountDatePickers } from './datepicker.js?v=20261226o';
+import { goalAnalytics } from './goal-analytics.js?v=20261226o';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226o';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -110,6 +111,7 @@ let remotePollDelay = REMOTE_POLL_MS;
 let remoteCheckBusy = false;
 let sheetLoadInFlight = false;
 let extended = null;
+let txAmountSlider = null;
 let activePage = 'dashboard';
 let toastTimer = null;
 // سؤال «متوقع تصرف النهاردة قد إيه؟»: بعد ٦ الصبح، ومرة واحدة في كل فتحة للتطبيق.
@@ -1774,6 +1776,8 @@ function openTransactionDialog(transaction = null, preset = {}) {
   byId('txWalletRow').classList.toggle('is-hidden', state.wallets.length === 0);
   toggleTransactionFields();
   renderTxCapWarning();
+  // المقبض بيتظبط على المبلغ الحالي قبل ما الشيت يظهر (reset مابيبعتش أحداث input).
+  txAmountSlider?.syncFromInput();
   byId('transactionDialog').showModal();
   // التركيز جوه نفس اللمسة عشان كيبورد الأرقام يفتح لوحده على iOS (التأجيل بيلغي الإيماءة).
   byId('txAmount').focus({ preventScroll: true });
@@ -2293,6 +2297,14 @@ async function init() {
   initializeSyncQueue();
   injectIcons();
   extended = mountExtendedFeatures({ getState: () => state, commitChanges, notify: toast, money, formatDate, formatMonth, preciseFormat });
+  // نفس شريط السحب في فورم الحركة الكامل: السحب بيكتب في خانة المبلغ، والخانة بتحرك المقبض.
+  txAmountSlider = createAmountSlider({
+    input: byId('txAmount'),
+    range: byId('txAmountRange'),
+    bubble: byId('txAmountBubble'),
+    root: byId('txAmountSlider'),
+    onChange: () => renderTxCapWarning(),
+  });
   initEvents();
   mountDatePickers({ today: getCairoDate });
   initPullToRefresh();

@@ -398,6 +398,14 @@
 
 :root[data-theme] .ins-withdraw { background: var(--surface-muted); border-color: var(--line-strong); }
 
+/* خانة المبلغ الكبيرة في التسجيل السريع: كانت بخلفية غامقة من الثيم القديم
+   وطالعة رمادية على الألوان الفاتحة. بقت من نفس عيلة باقي الخانات. */
+:root[data-theme] .quick-amount-wrap { border-color: var(--line-strong); background: var(--surface-muted); }
+:root[data-theme] .quick-amount-wrap:focus-within { border-color: var(--mint); box-shadow: 0 0 0 3px var(--mint-bg); }
+:root[data-theme] .quick-amount-wrap > span { color: var(--mint-strong); }
+/* مسار البار نفسه: أغمق شوية من الخلفية عشان يبان على الكريمي من غير ما يبقى خط تقيل. */
+:root[data-theme] .amount-slider-track { background: var(--field-bg-strong); }
+
 /* شكل الشريحة النشطة في القائمة الجانبية — على الديسكتوب بس.
    على الموبايل شريط التنقل السفلي له شكل تاني (شرطة فوق الأيقونة). */
 @media (min-width: 701px) {

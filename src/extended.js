@@ -18,7 +18,8 @@ import {
   planRecurringDue,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226n';
+} from './finance.js?v=20261226o';
+import { createAmountSlider } from './amount-slider.js?v=20261226o';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -228,6 +229,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     // السحب مالوش فئة شهرية طبيعية، فبيبدأ على «أخرى» بدل ما ياخد فئة المصروف الافتراضية بالغلط.
     if (preset.type === 'withdrawal' && !preset.category) $('quickCategory').value = 'other';
     refreshQuickCap();
+    // المقبض بيتظبط على المبلغ اللي الشيت فتح بيه (reset مابيبعتش أحداث input).
+    quickAmountSlider.syncFromInput();
     // كيبورد الأرقام يفتح لوحده مع شيت التسجيل السريع، من غير دوسة زيادة على خانة المبلغ.
     show('quickAddDialog', 'quickAmount');
     focusNow($('quickAmount'));
@@ -876,6 +879,17 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('recurringForm').addEventListener('submit', saveRecurring);
     $('saveWeeklyBudgetsBtn').addEventListener('click', saveWeekly);
   }
+
+  /* شريط سحب المبلغ في التسجيل السريع: السحب بيكتب المبلغ المقرّب في الخانة،
+     والكتابة في الخانة بتحرك المقبض. تحديث سقف الفئة والرصيد بيتأجل شوية مع
+     كل حركة عشان السحب يفضل سموز والشيت ما يتلخبطش. */
+  const quickAmountSlider = createAmountSlider({
+    input: $('quickAmount'),
+    range: $('quickAmountRange'),
+    bubble: $('quickAmountBubble'),
+    root: $('quickAmountSlider'),
+    onChange: () => refreshQuickBalance(),
+  });
 
   bind();
   return { renderAll, renderPage: renderAll, handleAction, openQuickAdd, openSummary, openWealth, openWrapped, postDueRecurring };
