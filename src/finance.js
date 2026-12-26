@@ -312,7 +312,7 @@ export function calculateMonthMetrics({
   const essentialKeys = new Set(getEssentialCategories(categories).map(category => category.key));
   const coreMonthlyTotal = Object.entries(budgetMap).reduce((sum, [key, amount]) => sum + (essentialKeys.has(key) ? Number(amount) || 0 : 0), 0);
   const dailyLimit = coreMonthlyTotal / monthDays;
-  const coreTodaySpent = expenses.filter(tx => tx.date === today && isEssentialCategory(tx.catKey || tx.cat || tx.category, categories))
+  const coreTodaySpent = monthTransactions.filter(tx => countsInDailySpending(tx) && tx.date === today && isEssentialCategory(tx.catKey || tx.cat || tx.category, categories))
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const elapsedDays = monthKey === today.slice(0, 7) ? Math.max(1, Math.min(monthDays, Number(today.slice(8, 10)) || 1)) : monthDays;
   const projectedMonthExpenses = expenseTotal > 0 ? (expenseTotal / elapsedDays) * monthDays : 0;
@@ -608,7 +608,9 @@ export function calculateDailyRollover({
   for (const tx of Array.isArray(transactions) ? transactions : []) {
     const date = String(tx?.date || '');
     if (date.slice(0, 7) !== monthKey) continue;
-    if (!countsAsSpending(tx)) continue;
+    // السحب بره المصروف اليومي: ما بيزودش صرف النهارده، وما بياخدش من حد اليوم
+    // حتى لو فئته أساسية. بيتحسب في مصروف الشهر وفي صفحة السحوبات.
+    if (!countsInDailySpending(tx)) continue;
     const amount = transactionAmount(tx, rates);
     if (inMonth && date === today) allSpentToday += amount;
     if (!essentialKeys.has(categoryKey(tx.catKey || tx.cat || tx.category, categories))) continue;
@@ -644,7 +646,7 @@ export function dailyResultCopy(rollover = {}, formatMoney = value => String(Mat
 export function dailyExpectationSummary({ transactions = [], expectations = {}, today = getCairoDate(), rates = {} } = {}) {
   const expected = Math.max(0, Number(expectations && expectations[today]) || 0);
   const spent = (Array.isArray(transactions) ? transactions : [])
-    .filter(tx => countsAsSpending(tx) && String(tx?.date || '') === today)
+    .filter(tx => countsInDailySpending(tx) && String(tx?.date || '') === today)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
   const remaining = expected - spent;
   return {
@@ -686,7 +688,7 @@ export function dailyExpectationPromptDue({ now = new Date(), today = getCairoDa
  * عشان الإجابة تبقى دوسة واحدة على الموبايل.
  */
 export function dailyExpectationSuggestions({ transactions = [], today = getCairoDate(), rates = {}, monthlyPlan = 0 } = {}) {
-  const expenses = (Array.isArray(transactions) ? transactions : []).filter(countsAsSpending);
+  const expenses = (Array.isArray(transactions) ? transactions : []).filter(countsInDailySpending);
   const dayTotal = dateKey => expenses
     .filter(tx => String(tx.date || '') === dateKey)
     .reduce((sum, tx) => sum + transactionAmount(tx, rates), 0);
@@ -795,6 +797,16 @@ export function countsAsSpending(transaction) {
   if (!transaction) return false;
   if (transaction.type === 'expense') return true;
   return transaction.type === WITHDRAWAL_TYPE && transaction.countsAsExpense === true;
+}
+
+/**
+ * اللي بيتحسب في المصروف اليومي (الحد اليومي وصرف اليوم): المصروف بس.
+ * السحب كله بره الحساب ده، أياً كانت فئته — حتى السحب المتكرر اللي فئته أساسية
+ * (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦: السحب من الفئات غير الأساسية بالنسبة لليوم).
+ * مصروف الشهر لسه بيشوف السحب المتكرر زي ما هو، والسحوبات ليها رقمها في صفحتها.
+ */
+export function countsInDailySpending(transaction) {
+  return countsAsSpending(transaction) && !isWithdrawal(transaction);
 }
 
 /** ملخص السحوبات: الشهر الحالي، الإجمالي، وكل شهر لوحده، عشان صفحة السحوبات تعرض أرقامها من مصدر واحد. */

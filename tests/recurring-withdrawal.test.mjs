@@ -44,17 +44,30 @@ test('السحب المتكرر بيتحسب مصروف، والسحب اللي 
   assert.equal(isWithdrawal(RECURRING_WITHDRAWAL), true, 'ولسه سحب في صفحة السحوبات');
 });
 
-test('مصروف الشهر والحد اليومي والفئات بيشوفوا السحب المتكرر، والسحب العادي مش فيهم', () => {
+test('مصروف الشهر والفئات بيشوفوا السحب المتكرر، والسحب العادي مش فيهم', () => {
   const transactions = [RECURRING_WITHDRAWAL, ONE_OFF_WITHDRAWAL];
   const metrics = calculateMonthMetrics({ transactions, monthKey: '2026-12', today: '2026-12-20', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
   assert.equal(metrics.expenses, 400, 'السحب المتكرر بس هو اللي في مصروف الشهر');
   assert.equal(categoryMonthSpent({ transactions, monthKey: '2026-12', key: 'cat-gym', categories: CATEGORIES, rates: RATES }), 400);
   assert.equal(categoryMonthSpent({ transactions, monthKey: '2026-12', key: 'cat-clothes', categories: CATEGORIES, rates: RATES }), 0, 'السحب العادي مش في الفئات');
-  const rollover = calculateDailyRollover({ transactions: [RECURRING_WITHDRAWAL], monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
-  assert.equal(rollover.essentialSpentToday, 400, 'بيتحسب في حد اليوم لو فئته أساسية');
-  assert.equal(rollover.allSpentToday, 400);
   const totals = categoryTotals([RECURRING_WITHDRAWAL, ONE_OFF_WITHDRAWAL], '2026-12', CATEGORIES, RATES);
   assert.deepEqual(totals.map(row => row.key), ['cat-gym']);
+});
+
+test('السحب المتكرر بره المصروف اليومي حتى لو فئته أساسية (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦)', () => {
+  const transactions = [RECURRING_WITHDRAWAL];
+  const rollover = calculateDailyRollover({ transactions, monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
+  assert.equal(rollover.essentialSpentToday, 0, 'مش داخل في صرف اليوم المحتسب للحد اليومي');
+  assert.equal(rollover.allSpentToday, 0, 'ولا في صرف اليوم ككل');
+  assert.equal(rollover.dailyAllowance, 3000 / 31, 'الحد اليومي زي ما هو، السحب مش بياخد منه');
+  assert.equal(rollover.remainingToday, 3000 / 31, 'ومتبقي اليوم ما اتغيّرش');
+  const metrics = calculateMonthMetrics({ transactions, monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
+  assert.equal(metrics.coreTodaySpent, 0, 'وصرف اليوم في حساب الميزانية برضه من غير السحب');
+  assert.equal(metrics.dailyRemaining, 3000 / 31);
+  // مصروف عادي في نفس اليوم لسه بيتحسب عادي
+  const withExpense = calculateDailyRollover({ transactions: [RECURRING_WITHDRAWAL, { type: 'expense', date: '2026-12-05', amount: 100, currency: 'EGP', catKey: 'cat-gym' }], monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
+  assert.equal(withExpense.essentialSpentToday, 100);
+  assert.equal(withExpense.allSpentToday, 100);
 });
 
 test('إجمالي السحوبات في صفحة السحوبات فيه السحب المتكرر كمان', () => {

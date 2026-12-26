@@ -55,6 +55,17 @@ test('السحب مش داخل في مصروف الشهر ولا مصروف ال
   assert.equal(daily.essentialSpentToday, 100, 'السحب مش من الفئات الأساسية كمان');
 });
 
+test('سحب في فئة أساسية برضه مش بياخد من حد اليوم ولا من صرف اليوم', () => {
+  const transactions = [withdrawal({ amount: 500, cat: 'transport', catKey: 'transport' }), expense({ amount: 100 })];
+  const daily = calculateDailyRollover({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
+  assert.equal(daily.dailyAllowance, 100, 'الحد اليومي من مخصصات الفئات الأساسية بس');
+  assert.equal(daily.essentialSpentToday, 100, 'السحب مش داخل في صرف اليوم حتى لو فئته أساسية');
+  assert.equal(daily.allSpentToday, 100, 'ولا في صرف اليوم ككل');
+  assert.equal(daily.remainingToday, 0);
+  const metrics = calculateMonthMetrics({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
+  assert.equal(metrics.coreTodaySpent, 100, 'ونفس الحكاية في حساب الميزانية');
+});
+
 test('السحب مش بياخد من سقف أي فئة ولا من سقف الأسبوع', () => {
   const transactions = [withdrawal({ amount: 900 }), expense({ amount: 50 })];
   assert.equal(categoryMonthSpent({ transactions, monthKey, key: 'clothes', categories, rates: {} }), 0);
