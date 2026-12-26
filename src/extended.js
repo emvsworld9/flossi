@@ -20,14 +20,15 @@ import {
   planRecurringReminders,
   pruneDayMoves,
   pruneRecurringMarks,
+  reconcileRecurringPostings,
   daysBetween,
   recurringDayResolution,
   normalizeUsdRate,
   toEGP,
-} from './finance.js?v=20261226w';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226w';
-import { mountScrollStrip } from './scroll-strip.js?v=20261226w';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226w';
+} from './finance.js?v=20261226x';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226x';
+import { mountScrollStrip } from './scroll-strip.js?v=20261226x';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261226x';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -862,7 +863,14 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const record = { ...(old || {}), id: old?.id || uid('recurring'), desc: $('recurringDesc').value.trim(), amount, type, catKey, walletKey: $('recurringWallet').value, day, currency: 'EGP' };
     if (!record.desc) { toast('اكتب وصف المصروف.', 'error'); return; }
     if (old) state().recurring[index] = record; else state().recurring.unshift(record);
-    close('recurringDialog'); commitChanges(old ? 'تم تعديل قالب المصروف.' : 'اتحفظ المصروف المتكرر.');
+    // نوع القالب اتغيّر؟ الحركة اللي اتسجلت منه الشهر ده بتبعه على طول: سحب متكرر بيفضل
+    // في مصروف الشهر وبينزل من المحفظة، بس بيخرج من صرف اليوم وبيبان في السحوبات.
+    const aligned = reconcileRecurringPostings({ recurring: list(state().recurring), transactions: list(state().transactions), monthKey: currentMonthKey() });
+    if (aligned.changed) state().transactions = aligned.transactions;
+    close('recurringDialog');
+    commitChanges(aligned.changed
+      ? `اتحفظ القالب، والحركة اللي اتسجلت منه الشهر ده بقت ${record.type === 'withdrawal' ? 'سحب' : 'مصروف'}.`
+      : (old ? 'تم تعديل قالب المصروف.' : 'اتحفظ المصروف المتكرر.'));
     runRecurringQuestions(600);
   }
 

@@ -38,16 +38,17 @@ import {
   countsAsSpending,
   goalLinkedSaved,
   migrateCartToGoals,
+  reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226w';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226w';
-import { mountExtendedFeatures } from './extended.js?v=20261226w';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226w';
-import { mountDatePickers } from './datepicker.js?v=20261226w';
-import { mountDayPicker } from './daypicker.js?v=20261226w';
-import { goalAnalytics } from './goal-analytics.js?v=20261226w';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226w';
+} from './finance.js?v=20261226x';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226x';
+import { mountExtendedFeatures } from './extended.js?v=20261226x';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261226x';
+import { mountDatePickers } from './datepicker.js?v=20261226x';
+import { mountDayPicker } from './daypicker.js?v=20261226x';
+import { goalAnalytics } from './goal-analytics.js?v=20261226x';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226x';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -106,6 +107,8 @@ const numberFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 0 }
 const preciseFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
 // عدد عناصر سلة المشتريات اللي اتحوّلت لأهداف وقت فتح التطبيق، عشان نبلّغه مرة واحدة.
 let cartMergedOnLoad = 0;
+// عدد الحركات المتكررة اللي نوعها اتظبط على نوع قالبها وقت فتح التطبيق.
+let recurringAlignedOnLoad = 0;
 let state = loadState();
 let syncQueue = null;
 let remotePollTimer = null;
@@ -183,6 +186,10 @@ function loadState() {
   next.goals = cartMerge.goals;
   next.shoppingList = cartMerge.shoppingList;
   cartMergedOnLoad = cartMerge.migrated;
+  // القالب المتكرر لما نوعه بيتغيّر (مصروف ↔ سحب)، الحركة اللي اتسجلت منه الشهر ده بتتبعه.
+  const recurringAlign = reconcileRecurringPostings({ recurring: next.recurring, transactions: next.transactions, monthKey: currentMonthKey() });
+  next.transactions = recurringAlign.transactions;
+  recurringAlignedOnLoad = recurringAlign.changed;
   return next;
 }
 
@@ -1550,6 +1557,9 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   next.goals = cartMerge.goals;
   next.shoppingList = cartMerge.shoppingList;
   next.coreBudget = getCoreBudgetMap({ coreBudget: data.coreBudget || {}, budget: next.budget, categories: next.categories });
+  // نفس الحكاية مع الشيت: الحركة المتسجلة من قالب متكرر بتتبع نوع القالب المحفوظ.
+  const recurringAlign = reconcileRecurringPostings({ recurring: next.recurring, transactions: next.transactions, monthKey: currentMonthKey() });
+  next.transactions = recurringAlign.transactions;
   state = next;
   if (!saveLocalState()) {
     state = previousState;
@@ -1562,8 +1572,9 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   }
   renderAll();
   if (cartMerge.migrated) toast(`نقلنا ${cartMerge.migrated} من سلة المشتريات لأهداف الادخار.`);
+  if (recurringAlign.changed) toast('الحركة اللي اتسجلت من القالب المتكرر اتبعتت نوعه الجديد.');
   if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
-  if (normalizedCategories.changed || sheetStillListsDeleted || cartMerge.migrated) queueSync();
+  if (normalizedCategories.changed || sheetStillListsDeleted || cartMerge.migrated || recurringAlign.changed) queueSync();
   closeDailyPromptIfAnswered();
   return true;
 }
@@ -2369,6 +2380,7 @@ async function init() {
   // سؤال متوقع النهاردة بعد الرسم، وبعد مهلة قصيرة للتحميل الأول من الشيت.
   scheduleDailyExpectationPrompt();
   if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
+  if (recurringAlignedOnLoad) commitChanges('الحركة اللي اتسجلت من القالب المتكرر اتبعتت نوعه الجديد.');
   // المصروف المتكرر مابيتسجلش لوحده: في يومه بنسأله «هتدفع النهاردة؟»، وقبلها بيومين بننبهه.
   extended?.askRecurringDue();
   const normalizedLocal = normalizeCategoryIcons(state.categories);

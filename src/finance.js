@@ -828,6 +828,43 @@ export function countsInDailySpending(transaction) {
   return countsAsSpending(transaction) && !isWithdrawal(transaction);
 }
 
+/**
+ * الحركة اللي اتسجلت من قالب متكرر بتتبع نوع القالب: القالب لو بقى «سحب متكرر» بعد ما الحركة
+ * اتسجلت، الحركة بتتحول سحب — بتفضل في مصروف الشهر مرة واحدة، وبتخرج من صرف اليوم، وبتظهر في
+ * صفحة السحوبات. ولو رجع «مصروف» بترجع مصروف. المبلغ والمحفظة والفئة والتاريخ ما بيتغيّروش،
+ * والشهور اللي فاتت ما بتتلمسش، والحركة تفضل واحدة فمفيش حاجة بتتعد مرتين.
+ * (أيمن، ٢٦ ديسمبر ٢٠٢٦: سجّل الجيم وهو قالب مصروف، وبعدها خلّى القالب سحب — فالـ٤٠٠ فضل في
+ * صرف اليوم وما بانش في السحوبات.)
+ */
+export function reconcileRecurringPostings({ recurring = [], transactions = [], monthKey = currentMonthKey() } = {}) {
+  const rows = Array.isArray(transactions) ? transactions : [];
+  const templates = new Map();
+  for (const item of Array.isArray(recurring) ? recurring : []) {
+    if (item && item.id !== undefined && item.id !== null && item.id !== '') templates.set(String(item.id), item);
+  }
+  if (!templates.size) return { transactions: rows, changed: 0 };
+  let changed = 0;
+  const next = rows.map(transaction => {
+    if (!transaction || transaction.recurring !== true) return transaction;
+    const template = templates.get(String(transaction.recurringId || ''));
+    if (!template) return transaction;
+    // الحركة المتسجلة من قالب نوعها مصروف أو سحب بس؛ أي نوع تاني مش بتاعنا.
+    if (transaction.type !== 'expense' && transaction.type !== WITHDRAWAL_TYPE) return transaction;
+    const month = String(transaction.recurringMonth || String(transaction.date || '').slice(0, 7));
+    if (month !== String(monthKey)) return transaction;
+    const wanted = template.type === WITHDRAWAL_TYPE ? WITHDRAWAL_TYPE : 'expense';
+    const aligned = wanted === WITHDRAWAL_TYPE
+      ? transaction.type === WITHDRAWAL_TYPE && transaction.countsAsExpense === true
+      : transaction.type === 'expense' && transaction.countsAsExpense !== true;
+    if (aligned) return transaction;
+    changed += 1;
+    if (wanted === WITHDRAWAL_TYPE) return { ...transaction, type: WITHDRAWAL_TYPE, countsAsExpense: true };
+    const { countsAsExpense, ...rest } = transaction;
+    return { ...rest, type: 'expense' };
+  });
+  return { transactions: changed ? next : rows, changed };
+}
+
 /** ملخص السحوبات: الشهر الحالي، الإجمالي، وكل شهر لوحده، عشان صفحة السحوبات تعرض أرقامها من مصدر واحد. */
 export function withdrawalSummary({ transactions = [], monthKey = currentMonthKey(), rates = {} } = {}) {
   const rows = (Array.isArray(transactions) ? transactions : []).filter(isWithdrawal);
