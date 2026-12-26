@@ -8,6 +8,7 @@ import {
   categoryTotals,
   countsAsSpending,
   isWithdrawal,
+  dailyExpectationSummary,
   planRecurringAsks,
   planRecurringReminders,
   recurringMonthState,
@@ -54,20 +55,22 @@ test('مصروف الشهر والفئات بيشوفوا السحب المتك�
   assert.deepEqual(totals.map(row => row.key), ['cat-gym']);
 });
 
-test('السحب المتكرر بره المصروف اليومي حتى لو فئته أساسية (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦)', () => {
+test('السحب المتكرر في المصروف ككل النهارده، وبره صرف الأساسية حتى لو فئته أساسية (طلب أيمن، ٢٦ ديسمبر ٢٠٢٦)', () => {
   const transactions = [RECURRING_WITHDRAWAL];
   const rollover = calculateDailyRollover({ transactions, monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
-  assert.equal(rollover.essentialSpentToday, 0, 'مش داخل في صرف اليوم المحتسب للحد اليومي');
-  assert.equal(rollover.allSpentToday, 0, 'ولا في صرف اليوم ككل');
+  assert.equal(rollover.essentialSpentToday, 0, 'مش داخل في صرف الأساسية المحتسب للحد اليومي');
+  assert.equal(rollover.allSpentToday, 400, 'بس داخل في المصروف ككل النهارده');
   assert.equal(rollover.dailyAllowance, 3000 / 31, 'الحد اليومي زي ما هو، السحب مش بياخد منه');
   assert.equal(rollover.remainingToday, 3000 / 31, 'ومتبقي اليوم ما اتغيّرش');
   const metrics = calculateMonthMetrics({ transactions, monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
   assert.equal(metrics.coreTodaySpent, 0, 'وصرف اليوم في حساب الميزانية برضه من غير السحب');
   assert.equal(metrics.dailyRemaining, 3000 / 31);
-  // مصروف عادي في نفس اليوم لسه بيتحسب عادي
+  // مصروف عادي في نفس اليوم لسه بيتحسب عادي، والسحب معاه في الرقم الكلي
   const withExpense = calculateDailyRollover({ transactions: [RECURRING_WITHDRAWAL, { type: 'expense', date: '2026-12-05', amount: 100, currency: 'EGP', catKey: 'cat-gym' }], monthKey: '2026-12', today: '2026-12-05', categories: CATEGORIES, coreBudget: CORE, rates: RATES });
   assert.equal(withExpense.essentialSpentToday, 100);
-  assert.equal(withExpense.allSpentToday, 100);
+  assert.equal(withExpense.allSpentToday, 500);
+  const expectation = dailyExpectationSummary({ transactions: [RECURRING_WITHDRAWAL, { type: 'expense', date: '2026-12-05', amount: 100, currency: 'EGP', catKey: 'cat-gym' }], expectations: { '2026-12-05': 80 }, today: '2026-12-05', rates: RATES });
+  assert.equal(expectation.spent, 100, 'المتوقع بيتقارن بالمصروف بس');
 });
 
 test('إجمالي السحوبات في صفحة السحوبات فيه السحب المتكرر كمان', () => {

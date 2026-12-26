@@ -65,10 +65,10 @@ test('الحركة المسجّلة بتتبع نوع قالبها: سحب مت�
   assert.equal(countsInDailySpending(record), false, 'وبره المصروف اليومي');
   assert.equal(countsInMonthSpending(record), true);
 
-  // صرف اليوم نزل لـ٨، والحد اليومي والمتبقي زي ما هم.
+  // صرف الأساسية اليومي نزل لـ٨، والحد اليومي والمتبقي زي ما هم، والـ٤٠٠ لسه في المصروف ككل.
   const after = day(aligned.transactions);
   assert.equal(after.essentialSpentToday, 8);
-  assert.equal(after.allSpentToday, 8, 'صرف اليوم بقى ٨ بس');
+  assert.equal(after.allSpentToday, 408, 'المصروف ككل النهارده لسه فيه الـ٤٠٠');
   assert.equal(after.dailyAllowance, 2900 / 31, 'الحد اليومي ٩٤ بالتقريب');
   assert.equal(after.remainingToday, 2900 / 31 - 8);
 

@@ -46,21 +46,21 @@ test('ملخص السحوبات يجمع الشهر والإجمالي وكل ش
   assert.deepEqual(summary.months.map(item => item.monthKey), ['2026-12', '2026-11']);
 });
 
-test('السحب داخل في مصروف الشهر، وبره مصروف النهارده', () => {
+test('السحب داخل في مصروف الشهر وفي «المصروف ككل النهارده»، وبره صرف الأساسية', () => {
   const transactions = [withdrawal({ amount: 700 }), expense({ amount: 100 })];
   const metrics = calculateMonthMetrics({ transactions, monthKey, today: '2026-12-20', categories, rates: {} });
   assert.equal(metrics.expenses, 800, 'مصروف الشهر = المصروفات + السحوبات، كل حركة مرة واحدة');
   const daily = calculateDailyRollover({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
-  assert.equal(daily.allSpentToday, 100, 'صرف النهارده كله من غير السحب');
-  assert.equal(daily.essentialSpentToday, 100, 'السحب مش من الفئات الأساسية كمان');
+  assert.equal(daily.allSpentToday, 800, 'المصروف ككل النهارده = المصروف + السحب');
+  assert.equal(daily.essentialSpentToday, 100, 'والسحب مش داخل في صرف الفئات الأساسية');
 });
 
-test('سحب في فئة أساسية برضه مش بياخد من حد اليوم ولا من صرف اليوم', () => {
+test('سحب في فئة أساسية برضه مش بياخد من حد اليوم ولا من صرف الأساسية', () => {
   const transactions = [withdrawal({ amount: 500, cat: 'transport', catKey: 'transport' }), expense({ amount: 100 })];
   const daily = calculateDailyRollover({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
   assert.equal(daily.dailyAllowance, 100, 'الحد اليومي من مخصصات الفئات الأساسية بس');
-  assert.equal(daily.essentialSpentToday, 100, 'السحب مش داخل في صرف اليوم حتى لو فئته أساسية');
-  assert.equal(daily.allSpentToday, 100, 'ولا في صرف اليوم ككل');
+  assert.equal(daily.essentialSpentToday, 100, 'السحب مش داخل في صرف الأساسية اليومي حتى لو فئته أساسية');
+  assert.equal(daily.allSpentToday, 600, 'لكن داخل في المصروف ككل النهارده');
   assert.equal(daily.remainingToday, 0);
   const metrics = calculateMonthMetrics({ transactions, monthKey, today: '2026-12-20', categories, coreBudget: { transport: 3100 }, rates: {} });
   assert.equal(metrics.coreTodaySpent, 100, 'ونفس الحكاية في حساب الميزانية');
