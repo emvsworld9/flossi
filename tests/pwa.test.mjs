@@ -42,7 +42,9 @@ test('the page points at the manifest and the iOS icon', () => {
   assert.match(html, /<link rel="apple-touch-icon" href="icons\/apple-touch-icon\.png">/);
   assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes">/);
   assert.match(html, /<meta name="apple-mobile-web-app-title" content="فلوسي">/);
-  assert.match(html, /<meta name="theme-color" content="#101714">/);
+  const themeColor = html.match(/<meta name="theme-color" content="(#[0-9a-f]{6})">/i);
+  assert.ok(themeColor, 'مفيش theme-color في الصفحة');
+  assert.equal(themeColor[1], manifest.theme_color, 'لون شريط المتصفح لازم يطابق المانيفست');
 });
 
 test('the service worker never serves a stale page and never touches the sheet', () => {

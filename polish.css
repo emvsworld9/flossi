@@ -1,0 +1,78 @@
+/* ============================================================
+   صقل الشكل — مش ألوان. ترتيب الهيدر، صف الأزرار، مساحات الموبايل،
+   والحالات الفاضية. بيشتغل مع أي ثيم.
+   ============================================================ */
+
+/* صف أزرار الترحيب: كان بيتراكب تحت بعضه بأحجام مختلفة. */
+.welcome-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
+.welcome-actions .button { margin: 0; }
+
+/* الهيدر: زر المزامنة الملوّن كان بينافس زر الإضافة على الانتباه. */
+.topbar-actions .button-primary#syncBtn { box-shadow: none; }
+
+/* الحالات الفاضية: كانت سطر رمادي وسط الفراغ. */
+.empty-state, .category-empty { display: grid; place-items: center; gap: 6px; padding: 26px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius-md); color: var(--muted); font-size: 12px; line-height: 1.8; text-align: center; }
+
+/* ملخص تحليلاتي: السطور كانت لازقة في بعضها. */
+.ins-summary li { line-height: 1.95; }
+.ins-summary li + li { margin-top: 4px; }
+
+/* شرائح الفئات في تحليلاتي: مسافة أوضح بين الاسم والرقم. */
+.ins-cat-row { row-gap: 6px; }
+
+@media (max-width: 700px) {
+  /* الهيدر على الموبايل: العنوان وبس، وأزرار صغيرة ساكتة. */
+  .topbar { min-height: 60px; gap: 8px; padding-top: calc(9px + var(--safe-top)); padding-bottom: 9px; }
+  .topbar-title-wrap .eyebrow { display: none; }
+  .topbar-title-wrap h1 { font-size: 18px; }
+  .topbar-actions { gap: 6px; }
+  .topbar-actions .sync-label { display: none; }
+  .topbar-actions .button { min-height: 34px; padding: 6px 10px; }
+  /* الزرار العايم كان بيقعد فوق نص الكروت. الإضافة بقت زرار صغير ثابت في الهيدر،
+     ومفيش حاجة عايمة فوق المحتوى خالص. */
+  .mobile-quick-fab { display: none !important; }
+  #addTxHeader { display: inline-grid; width: 36px; min-height: 34px; padding: 0; place-items: center; border-color: transparent; background: linear-gradient(140deg, var(--accent-a), var(--accent-b)); color: var(--on-accent); box-shadow: 0 6px 14px rgba(var(--shadow-rgb), .18); }
+  #addTxHeader > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* المزامنة تبقى أيقونة ساكتة بدل ما تكون الزرار الأزرق الوحيد فوق. */
+  #syncBtn { width: 36px; min-height: 34px; padding: 0; background: var(--surface); border: 1px solid var(--line-strong); color: var(--text-soft); }
+  #syncBtn > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* الترحيب: العنوان بعرض الشاشة، والأزرار صف واحد بيتسحب. */
+  .welcome-row { flex-direction: column; align-items: stretch; gap: 11px; margin-bottom: 15px; }
+  .welcome-row h2 { font-size: 21px; line-height: 1.5; }
+  .welcome-row .muted { max-width: none; font-size: 12px; }
+  .welcome-actions { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; margin-inline: -2px; scrollbar-width: none; }
+  .welcome-actions::-webkit-scrollbar { display: none; }
+  .welcome-actions .button { flex: 0 0 auto; min-height: 33px; padding: 6px 13px; border-radius: 999px; font-size: 11px; }
+  .welcome-actions .button-mint { background: var(--surface); border-color: var(--line-strong); color: var(--mint-strong); }
+
+  /* الزرار العايم: كان قاعد فوق آخر سطر في الكروت. بقى في الناحية التانية
+     (شمال في العربي) وبيتخبى وهو نازل بالصفحة. */
+  .mobile-quick-fab { inset-inline-start: auto; inset-inline-end: 14px; width: 46px; height: 46px; border-radius: 15px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); transition: transform 200ms cubic-bezier(.2,.7,.25,1), opacity 200ms ease; }
+  .mobile-quick-fab.is-tucked { transform: translateY(78px) scale(.9); opacity: 0; pointer-events: none; }
+
+  /* مساحة تحت الصفحة عشان آخر كارت ما ييجيش تحت الشريط السفلي. */
+  .page-wrap { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+
+  /* المسافة فوق أول كارت بعد الهيدر كانت أكبر من اللازم. */
+  .page-wrap { padding-top: 18px; }
+}
+
+/* شريحة السحب في تحليلاتي: سطرين أريح للقراية. */
+.ins-withdraw-main { gap: 3px; }
+.ins-withdraw-main small { line-height: 1.85; }
+
+/* سحب للتحديث: الشريحة كانت بتلمع فوق والصفحة ساكتة. */
+.pull-refresh:not(.is-pulling):not(.is-ready):not(.is-busy) { opacity: 0; }
+
+@media (max-width: 700px) {
+  /* أزرار الترحيب: التفاف بدل قص الشمال. */
+  .welcome-actions { flex-wrap: wrap; overflow: visible; justify-content: flex-start; }
+  /* كارت الشهر: الرقمين كانوا على طرفي الكارت وبعيدين عن بعض. */
+  .monthly-remaining-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .month-spent { text-align: right; }
+  .month-spent span, .month-spent strong { display: inline; }
+  .month-spent span { margin-inline-end: 6px; }
+}
+/* ديكور الدايرة في كارت اليوم كان بارز زيادة على الخلفية الفاتحة. */
+.daily-hero::after { border-color: rgba(var(--tint-rgb), .07); box-shadow: 0 0 0 19px rgba(var(--tint-rgb), .02), 0 0 0 39px rgba(var(--tint-rgb), .02); }

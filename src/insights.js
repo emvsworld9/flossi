@@ -9,11 +9,23 @@ import {
   goalLinkedSaved,
   investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226i';
+} from './finance.js?v=20261226j';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 export const CATEGORY_PALETTE = ['#6ff0b8', '#7fd0ff', '#c3aaff', '#ffd166', '#ff9db1', '#a8f0a0', '#8fc4ff', '#e0b6ff', '#ffc59e', '#9ff0dd', '#ffb3d1', '#c8f08a'];
+
+/** لون من توكنز الثيم. المتصفح بيرجّع القيمة المحسوبة، فالرسومات بتتلوّن مع الثيم. */
+export function themeColor(name, fallback = '#1e7fd0') {
+  try {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+    return value || fallback;
+  } catch { return fallback; }
+}
+const CHART_KEYS = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6', 'chart-7', 'chart-8'];
+/** ألوان الفئات الافتراضية: بتتقري من الثيم عشان تتوضح على أي خلفية. */
+export function chartPalette() { return CHART_KEYS.map((key, index) => themeColor(key, CATEGORY_PALETTE[index])); }
+
 
 /**
  * الشهر اللي التراكمي بيبدأ منه من صفر.
@@ -366,7 +378,7 @@ export function categoryBreakdown({
         key: row.key,
         name: row.label,
         icon: categoryIcon(row.key),
-        color: core?.color || CATEGORY_PALETTE[index % CATEGORY_PALETTE.length],
+        color: core?.color || chartPalette()[index % CHART_KEYS.length],
         amount: round2(row.amount),
         count: row.count,
         share: total > 0 ? (row.amount / total) * 100 : 0,
@@ -406,10 +418,10 @@ export function weekdayProfile({ transactions = [], monthKey = currentMonthKey()
 export function allocationSplit({ wallets = [], investments = [], goals = [], debts = {}, rates = {} } = {}) {
   const wealth = calculateWealth({ wallets, debts, investments, goals, rates });
   const assets = [
-    { key: 'wallets', label: 'المحافظ', amount: round2(wealth.walletAssets), color: '#79e2c0' },
-    { key: 'investments', label: 'الاستثمارات', amount: round2(wealth.investmentAssets), color: '#b19bf4' },
-    { key: 'goals', label: 'مدخر في الأهداف', amount: round2(wealth.savedAssets), color: '#78c9ef' },
-    { key: 'lent', label: 'فلوس ليك عند حد', amount: round2(wealth.receivables), color: '#f0c273' },
+    { key: 'wallets', label: 'المحافظ', amount: round2(wealth.walletAssets), color: themeColor('chart-income', '#79e2c0') },
+    { key: 'investments', label: 'الاستثمارات', amount: round2(wealth.investmentAssets), color: themeColor('chart-3', '#b19bf4') },
+    { key: 'goals', label: 'مدخر في الأهداف', amount: round2(wealth.savedAssets), color: themeColor('chart-2', '#78c9ef') },
+    { key: 'lent', label: 'فلوس ليك عند حد', amount: round2(wealth.receivables), color: themeColor('chart-5', '#f0c273') },
   ].filter(row => row.amount > 0);
   const totalAssets = round2(assets.reduce((sum, row) => sum + row.amount, 0));
   return {
@@ -657,7 +669,7 @@ export function groupedBarsSVG({ groups = [], series = [], width = 340, height =
       const y = yAt(value, scale, frame);
       const zero = yAt(0, scale, frame);
       const height_ = Math.max(value > 0 ? 1.5 : 0, Math.abs(zero - y));
-      const color = series[valueIndex]?.color || '#79e2c0';
+      const color = series[valueIndex]?.color || themeColor('chart-income', '#79e2c0');
       const tip = `${group.label} · ${series[valueIndex]?.label || ''}: ${format(value)}`;
       return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="2.4" fill="${color}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
     }).join('');
@@ -745,7 +757,7 @@ export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = []
     const zero = yAt(0, scale, frame);
     const height_ = Math.max(bar.value > 0 ? 1.2 : 0, Math.abs(zero - y));
     const tip = bar.label || `يوم ${bar.x}: ${format(bar.value)}`;
-    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8" fill="${bar.color || '#79e2c0'}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
+    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8" fill="${bar.color || themeColor('chart-income', '#79e2c0')}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
   }).join('');
   const points = curve.map((value, index) => (Number.isFinite(value) ? `${xAt(index + 1, xMax, frame).toFixed(1)},${yAt(value, scale, frame).toFixed(1)}` : null)).filter(Boolean);
   const curvePath = points.length > 1 ? `<polyline class="ch-line is-average" points="${points.join(' ')}" fill="none"/>` : '';
@@ -783,14 +795,14 @@ export function donutSVG({ slices = [], size = 176, thickness = 24, centerValue 
     const shift = (-offset).toFixed(2);
     const tip = `${slice.label}: ${format(slice.value)} · ${Math.round(share * 100)}%`;
     // حلقة مرئية + حلقة التقاط أعرض منها، عشان الإصبع على الموبايل يلاقي القطاع بسهولة.
-    const ring = `<circle class="ch-ring" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="${slice.color || '#79e2c0'}" stroke-width="${thickness}" stroke-dasharray="${dash}" stroke-dashoffset="${shift}" stroke-linecap="round" transform="rotate(-90 ${center} ${center})" data-tip="${esc(tip)}"><title>${esc(tip)}</title></circle>`
+    const ring = `<circle class="ch-ring" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="${slice.color || themeColor('chart-income', '#79e2c0')}" stroke-width="${thickness}" stroke-dasharray="${dash}" stroke-dashoffset="${shift}" stroke-linecap="round" transform="rotate(-90 ${center} ${center})" data-tip="${esc(tip)}"><title>${esc(tip)}</title></circle>`
       + `<circle class="ch-slice-hit" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="transparent" stroke-width="${thickness + 18}" stroke-dasharray="${dash}" stroke-dashoffset="${shift}" transform="rotate(-90 ${center} ${center})" data-tip="${esc(tip)}"/>`;
     offset += share * circumference;
     return ring;
   }).join('');
   return svgWrap({
     width: size, height: size, label,
-    body: `<circle cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="rgba(255,255,255,.055)" stroke-width="${thickness}"/>${rings}`
+    body: `<circle cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="${themeColor('track', 'rgba(255,255,255,.055)')}" stroke-width="${thickness}"/>${rings}`
       + `<text class="ch-center-value" x="${center}" y="${center - 1}" text-anchor="middle">${esc(centerValue)}</text>`
       + `<text class="ch-center-label" x="${center}" y="${center + 14}" text-anchor="middle">${esc(centerLabel)}</text>`,
   });
@@ -931,8 +943,8 @@ export function renderInsightsPage(analysis, fmt = {}) {
     eyebrow: 'كل الفترة المسجلة',
     title: 'الدخل والمصروف شهر بشهر',
     tag: 'بالجنيه المصري',
-    body: `${legend([{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }])}`
-      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر', format: money, width: chartWidth, height: chartHeight })}</div>`
+    body: `${legend([{ label: 'دخل', color: themeColor('chart-income', '#79e2c0') }, { label: 'مصروف', color: themeColor('chart-expense', '#f092a4') }])}`
+      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: themeColor('chart-income', '#79e2c0') }, { label: 'مصروف', color: themeColor('chart-expense', '#f092a4') }], label: 'الدخل والمصروف شهر بشهر', format: money, width: chartWidth, height: chartHeight })}</div>`
       + `<div class="ins-table" role="table" aria-label="جدول الشهور">`
       + `<div class="ins-tr ins-th" role="row"><span>الشهر</span><span>دخل</span><span>مصروف</span><span>صافي</span></div>`
       + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
@@ -979,9 +991,9 @@ export function renderInsightsPage(analysis, fmt = {}) {
         + `<div class="ins-bridge-row is-total"><span class="ins-bridge-label">= التراكمي</span><strong class="${cumulative.net < 0 ? 'is-down' : 'is-up'}">${esc(signedMoney(cumulative.net))}</strong></div>`
         + `</div>`
         + `<p class="ins-sub-title">التراكمي يوم بيوم في ${esc(monthName)}</p>`
-        + `${legend([{ label: 'التراكمي من أول الشهر', color: '#6ff0b8' }])}`
+        + `${legend([{ label: 'التراكمي من أول الشهر', color: themeColor('chart-income', '#6ff0b8') }])}`
         + `<div class="ins-chart">${lineChartSVG({
-          series: [{ label: 'التراكمي', points, color: '#6ff0b8', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر يوم', tip: signedMoney(lastPoint.y) }] }],
+          series: [{ label: 'التراكمي', points, color: themeColor('chart-income', '#6ff0b8'), area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر يوم', tip: signedMoney(lastPoint.y) }] }],
           xMax: lastDay,
           xTicks: [1, 5, 10, 15, 20, 25, analysis.monthDays].filter((day, index, list) => day <= lastDay && list.indexOf(day) === index).map(day => ({ x: day, label: String(day) })),
           yMin: Math.min(0, ...points.map(point => point.y)),
@@ -1009,13 +1021,13 @@ export function renderInsightsPage(analysis, fmt = {}) {
       if (!row) return null;
       return `يوم ${day} · صرفت النهارده ${money(row.amount)} · إجمالي من أول الشهر ${money(row.cumulative)}`;
     };
-    const series = [{ label: 'إجمالي اللي صرفته من أول الشهر', points: actual, color: '#6ff0b8', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `إجمالي لحد يوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
+    const series = [{ label: 'إجمالي اللي صرفته من أول الشهر', points: actual, color: themeColor('chart-expense', '#6ff0b8'), area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `إجمالي لحد يوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
     // خطة الشهر بتترسم بس لو قريبة من أرقامك؛ لو أعلى بكتير بتضغط الرسم ويبقى مش مقروء،
     // فبنتكلم عنها في سطر لوحده بدل ما نرسمها.
     const planShown = budget > 0 && budget <= Math.max(analysis.spending, analysis.forecast, 1) * 2.5;
-    if (planShown) series.push({ label: 'خطة الشهر', points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: '#ffd166', dashed: true });
+    if (planShown) series.push({ label: 'خطة الشهر', points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: themeColor('chart-plan', '#ffd166'), dashed: true });
     if (analysis.isCurrentMonth && analysis.forecast > 0) {
-      series.push({ label: 'المتوقع بنهاية الشهر', points: [{ x: elapsed, y: analysis.spending }, { x: analysis.monthDays, y: analysis.forecast }], color: '#c3aaff', dashed: true });
+      series.push({ label: 'المتوقع بنهاية الشهر', points: [{ x: elapsed, y: analysis.spending }, { x: analysis.monthDays, y: analysis.forecast }], color: themeColor('chart-forecast', '#c3aaff'), dashed: true });
     }
     const xTicks = [1, 5, 10, 15, 20, 25, analysis.monthDays].filter((day, index, list) => day <= analysis.monthDays && list.indexOf(day) === index).map(day => ({ x: day, label: String(day) }));
     const yMax = Math.max(planShown ? budget : 0, analysis.forecast, analysis.spending, 1) * 1.12;
@@ -1023,7 +1035,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       eyebrow: 'الصرف التراكمي — يوم بيوم',
       title: `فلوسك بتخلص على إيقاع إيه في ${monthName}`,
       tag: `يوم ${elapsed} من ${analysis.monthDays}`,
-      body: `${legend([{ label: 'إجمالي اللي صرفته من أول الشهر', color: '#6ff0b8' }, ...(planShown ? [{ label: 'خطة الشهر', color: '#ffd166' }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع بنهاية الشهر', color: '#c3aaff' }] : [])])}`
+      body: `${legend([{ label: 'إجمالي اللي صرفته من أول الشهر', color: themeColor('chart-expense', '#6ff0b8') }, ...(planShown ? [{ label: 'خطة الشهر', color: themeColor('chart-plan', '#ffd166') }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع بنهاية الشهر', color: themeColor('chart-forecast', '#c3aaff') }] : [])])}`
         + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', format: money, xLabel: day => `يوم ${day}`, hitTip: paceHitTip, width: chartWidth, height: chartHeight })}</div>`
         + `<div class="ins-facts">${[
           factBox(`صرفت يوم ${elapsed} لوحده`, money(analysis.todaySpending), 'اليوم ده بس'),
@@ -1049,7 +1061,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       eyebrow: 'يوم بيوم',
       title: 'الصرف اليومي ومتوسط آخر ٧ أيام',
       tag: `أعلى يوم ${money(Math.max(...daily.map(row => row.amount)))}`,
-      body: `${legend([{ label: 'صرف اليوم', color: '#79e2c0' }, { label: 'متوسط ٧ أيام', color: '#f0c273' }])}`
+      body: `${legend([{ label: 'صرف اليوم', color: themeColor('chart-daily', '#79e2c0') }, { label: 'متوسط ٧ أيام', color: themeColor('chart-avg', '#f0c273') }])}`
         + `<div class="ins-chart">${barsWithCurveSVG({ bars, curve, xMax: analysis.monthDays, xTicks, label: 'الصرف اليومي ومتوسط ٧ أيام', format: money, width: chartWidth, height: chartHeight })}</div>`,
       note: 'الأعمدة هي صرف كل يوم، والخط الكهرماني متوسط آخر ٧ أيام: لما يطلع فوق الأعمدة يبقى الصرف زاد، ولما ينزل يبقى الدنيا هديت.',
     }));
@@ -1058,7 +1070,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
   /* 6) رايحة فين + جاية منين */
   const donutSlices = categories.rows.slice(0, 7).map(row => ({ label: row.name, value: row.amount, color: row.color }));
   const rest = categories.rows.slice(7);
-  if (rest.length) donutSlices.push({ label: 'حاجات تانية', value: rest.reduce((sum, row) => sum + row.amount, 0), color: '#7a8b82' });
+  if (rest.length) donutSlices.push({ label: 'حاجات تانية', value: rest.reduce((sum, row) => sum + row.amount, 0), color: themeColor('chart-other', '#7a8b82') });
   const donutBody = categories.rows.length
     ? `<div class="ins-split"><div class="ins-donut">${donutSVG({ slices: donutSlices, centerValue: money(categories.total), centerLabel: 'مصروف الشهر', label: 'توزيع المصروف على الفئات', format: money, size: wide ? 210 : 176 })}</div>`
       + `<div class="ins-donut-legend">${donutSlices.map(slice => `<div class="ins-dl-row"><i style="background:${slice.color}"></i><span class="ins-dl-name">${esc(slice.label)}</span><strong>${esc(money(slice.value))}</strong><span class="ins-dl-share">${esc(percent(categories.total > 0 ? (slice.value / categories.total) * 100 : 0))}</span></div>`).join('')}</div></div>`
@@ -1111,7 +1123,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       eyebrow: 'العادة',
       title: 'صرفك على أيام الأسبوع',
       tag: heaviest && heaviest.amount > 0 ? `أتقل يوم ${heaviest.label}` : 'مفيش صرف',
-      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', format: money, width: chartWidth, height: wide ? 230 : 190 })}</div>`,
+      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: themeColor('chart-1', '#78c9ef') }], label: 'الصرف على أيام الأسبوع', format: money, width: chartWidth, height: wide ? 230 : 190 })}</div>`,
       note: heaviest && heaviest.amount > 0
         ? `${heaviest.label} هو أتقل يوم بـ ${money(heaviest.amount)} (${percent(heaviest.share)} من صرف الشهر). ${weekdays.days.filter(day => day.amount === 0).length} من أيام الأسبوع مفيش فيهم صرف خالص.`
         : 'مفيش صرف مسجل الشهر ده.',

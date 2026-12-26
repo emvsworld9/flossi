@@ -1,0 +1,433 @@
+/* ============================================================
+   ثيمات فلوسي — كل حاجة بتمر من التوكنز هنا.
+   الصفحة بتختار الثيم بـ data-theme على <html>، والافتراضي هو
+   اللي في :root تحت (نفس ثيم التطبيق الحالي لما مفيش اختيار).
+   ============================================================ */
+
+/* ---------- 1) كريمي وسماوي — Cream & Sky ---------- */
+:root[data-theme="cream"] {
+  color-scheme: light;
+  --bg: #fbf6ee;
+  --bg-soft: #f6efe4;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f7f2ea;
+  --surface-sunken: #f3ece1;
+  --line: rgba(58, 48, 36, .10);
+  --line-strong: rgba(58, 48, 36, .18);
+  --text: #23303a;
+  --text-soft: #3d4a55;
+  --muted: #6b7783;
+  --faint: #8b959f;
+  --tint-rgb: 35, 48, 58;
+  --shadow-rgb: 90, 70, 45;
+  --shadow: 0 16px 40px rgba(90, 70, 45, .10);
+
+  --mint: #1e7fd0;
+  --mint-strong: #1668ad;
+  --mint-bg: rgba(30, 127, 208, .10);
+  --accent-a: #4aa3e8;
+  --accent-b: #1f74c4;
+  --on-accent: #ffffff;
+  --blue: #1e7fd0;
+  --violet: #7b61d6;
+  --amber: #b97700;
+  --rose: #d1496a;
+  --lime: #4f8f16;
+  --coral: #e2622f;
+  --danger: #8c2140;
+  --danger-rgb: 140, 33, 64;
+  --expense: #c1526b;
+
+  --field-bg: #f8f4ec;
+  --field-bg-strong: #f1e9dc;
+  --track: rgba(35, 48, 58, .10);
+  --topbar-bg: rgba(255, 253, 249, .92);
+  --sidebar-a: #fffdf8;
+  --sidebar-b: #f7f0e4;
+  --menu-bg: #fffdf8;
+  --backdrop: rgba(52, 40, 26, .42);
+
+  --hero-a: #e1effd;
+  --hero-b: #f3f9ff;
+  --hero-glow: rgba(74, 163, 232, .30);
+  --hero-border: rgba(30, 127, 208, .18);
+  --hero-text: #1d3346;
+  --hero2-a: #ffffff;
+  --hero2-b: #fdf7ee;
+  --brand-a: #ffffff;
+  --brand-b: #eef5fc;
+
+  --amber-rgb: 184, 119, 0;
+  --chart-income: #1e7fd0;
+  --chart-expense: #e2622f;
+  --chart-plan: #b97700;
+  --chart-forecast: #7b61d6;
+  --chart-daily: #1f9d8b;
+  --chart-avg: #c2410c;
+  --chart-other: #9aa5b1;
+  --chart-grid: rgba(35, 48, 58, .10);
+  --chart-axis: rgba(35, 48, 58, .22);
+  --chart-1: #1e7fd0; --chart-2: #1f9d8b; --chart-3: #7b61d6;
+  --chart-4: #e2622f; --chart-5: #b97700; --chart-6: #d1496a;
+  --chart-7: #2f6f3e; --chart-8: #8a5cf5;
+
+  --font-ui: 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --font-display: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --lh-body: 1.78; --lh-tight: 1.4;
+  --radius-sm: 11px; --radius-md: 17px; --radius-lg: 24px; --radius-xl: 30px;
+  --shadow-card: 0 2px 3px rgba(90,70,45,.04), 0 10px 26px rgba(90,70,45,.07);
+}
+
+/* ---------- 2) نعناعي ولبن — Mint & Milk ---------- */
+:root[data-theme="mint"] {
+  color-scheme: light;
+  --bg: #f1fbf5;
+  --bg-soft: #e7f7ee;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f0faf4;
+  --surface-sunken: #e6f6ec;
+  --line: rgba(16, 62, 46, .10);
+  --line-strong: rgba(16, 62, 46, .19);
+  --text: #0f2e25;
+  --text-soft: #274a3e;
+  --muted: #5c7a6e;
+  --faint: #7d9a8e;
+  --tint-rgb: 15, 46, 37;
+  --shadow-rgb: 18, 90, 62;
+  --shadow: 0 16px 40px rgba(18, 90, 62, .10);
+
+  --mint: #0e9f6e;
+  --mint-strong: #0b7f57;
+  --mint-bg: rgba(14, 159, 110, .10);
+  --accent-a: #2fd39a;
+  --accent-b: #0e9f6e;
+  --on-accent: #ffffff;
+  --blue: #0d7ea8;
+  --violet: #6b5bd2;
+  --amber: #a86a00;
+  --rose: #cf3f68;
+  --lime: #4d8f0f;
+  --coral: #d9603a;
+  --danger: #851f3c;
+  --danger-rgb: 133, 31, 60;
+  --expense: #f08fa0;
+
+  --field-bg: #f2fbf6;
+  --field-bg-strong: #e6f6ec;
+  --track: rgba(15, 46, 37, .10);
+  --topbar-bg: rgba(250, 255, 252, .92);
+  --sidebar-a: #fbfffc;
+  --sidebar-b: #eefaf2;
+  --menu-bg: #fbfffc;
+  --backdrop: rgba(12, 48, 36, .40);
+
+  --hero-a: #d3f8e6;
+  --hero-b: #f1fffa;
+  --hero-glow: rgba(47, 211, 154, .32);
+  --hero-border: rgba(14, 159, 110, .24);
+  --hero-text: #0b3a2b;
+  --hero2-a: #ffffff;
+  --hero2-b: #f4fdf8;
+  --brand-a: #ffffff;
+  --brand-b: #e4f9ed;
+
+  --amber-rgb: 168, 106, 0;
+  --chart-income: #0e9f6e;
+  --chart-expense: #e2543a;
+  --chart-plan: #a86a00;
+  --chart-forecast: #6b5bd2;
+  --chart-daily: #0d7ea8;
+  --chart-avg: #b45309;
+  --chart-other: #94a8a0;
+  --chart-grid: rgba(15, 46, 37, .09);
+  --chart-axis: rgba(15, 46, 37, .20);
+  --chart-1: #0e9f6e; --chart-2: #0d7ea8; --chart-3: #6b5bd2;
+  --chart-4: #e2543a; --chart-5: #a86a00; --chart-6: #cf3f68;
+  --chart-7: #2f7a4a; --chart-8: #8b5cf6;
+
+  --font-ui: 'Cairo', system-ui, -apple-system, 'Segoe UI', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --font-display: 'Cairo', system-ui, sans-serif;
+  --lh-body: 1.8; --lh-tight: 1.45;
+  --radius-sm: 12px; --radius-md: 18px; --radius-lg: 26px; --radius-xl: 32px;
+  --shadow-card: 0 2px 3px rgba(18,90,62,.04), 0 10px 26px rgba(18,90,62,.07);
+}
+
+/* ---------- 3) خوخ وليلَك — Peach & Lilac ---------- */
+:root[data-theme="peach"] {
+  color-scheme: light;
+  --bg: #fff7f4;
+  --bg-soft: #ffefea;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #fff6f2;
+  --surface-sunken: #fdece5;
+  --line: rgba(72, 44, 54, .10);
+  --line-strong: rgba(72, 44, 54, .18);
+  --text: #35242e;
+  --text-soft: #4d3a44;
+  --muted: #7d6772;
+  --faint: #9c8891;
+  --tint-rgb: 53, 36, 46;
+  --shadow-rgb: 120, 70, 90;
+  --shadow: 0 16px 40px rgba(120, 70, 90, .10);
+
+  --mint: #8a5cf0;
+  --mint-strong: #6f45d6;
+  --mint-bg: rgba(138, 92, 240, .10);
+  --accent-a: #ff9a76;
+  --accent-b: #f2683f;
+  --on-accent: #ffffff;
+  --blue: #3f7fce;
+  --violet: #8a5cf0;
+  --amber: #b46a00;
+  --rose: #d64a76;
+  --lime: #57891b;
+  --coral: #e2542c;
+  --danger: #7d1a3c;
+  --danger-rgb: 125, 26, 60;
+  --expense: #f08fa0;
+
+  --field-bg: #fff5f1;
+  --field-bg-strong: #fdeae3;
+  --track: rgba(53, 36, 46, .10);
+  --topbar-bg: rgba(255, 251, 249, .92);
+  --sidebar-a: #fffbf9;
+  --sidebar-b: #fff1ec;
+  --menu-bg: #fffbf9;
+  --backdrop: rgba(70, 38, 50, .40);
+
+  --hero-a: #ffe3d8;
+  --hero-b: #fff4ef;
+  --hero-glow: rgba(255, 138, 104, .34);
+  --hero-border: rgba(242, 104, 63, .20);
+  --hero-text: #4a2233;
+  --hero2-a: #ffffff;
+  --hero2-b: #fdf4ff;
+  --brand-a: #ffffff;
+  --brand-b: #ffe9e0;
+
+  --amber-rgb: 180, 106, 0;
+  --chart-income: #8a5cf0;
+  --chart-expense: #e2542c;
+  --chart-plan: #b46a00;
+  --chart-forecast: #3f7fce;
+  --chart-daily: #c2497a;
+  --chart-avg: #a8490f;
+  --chart-other: #a9959e;
+  --chart-grid: rgba(53, 36, 46, .09);
+  --chart-axis: rgba(53, 36, 46, .20);
+  --chart-1: #8a5cf0; --chart-2: #e2542c; --chart-3: #3f7fce;
+  --chart-4: #c2497a; --chart-5: #b46a00; --chart-6: #57891b;
+  --chart-7: #d64a76; --chart-8: #6d4bd6;
+
+  --font-ui: 'Tajawal', system-ui, -apple-system, 'Segoe UI', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --font-display: 'Tajawal', system-ui, sans-serif;
+  --lh-body: 1.8; --lh-tight: 1.42;
+  --radius-sm: 13px; --radius-md: 20px; --radius-lg: 28px; --radius-xl: 34px;
+  --shadow-card: 0 2px 3px rgba(120,70,90,.05), 0 10px 26px rgba(120,70,90,.08);
+}
+
+/* ============================================================
+   أساس مشترك لكل الثيمات الفاتحة: الخط، المقاسات، والمحاذاة.
+   ============================================================ */
+:root[data-theme] {
+  font-family: var(--font-ui);
+  --fs-eyebrow: 10.5px;
+  --fs-micro: 10px;
+  --fs-small: 12px;
+  --fs-body: 14px;
+  --fs-lead: 15px;
+  --fs-h3: 15px;
+  --fs-h2: 22px;
+  --fs-h1: 25px;
+  --fs-hero: 40px;
+}
+:root[data-theme] body {
+  background:
+    radial-gradient(900px 520px at 8% -10%, var(--hero-glow), transparent 62%),
+    radial-gradient(760px 420px at 102% 4%, rgba(var(--tint-rgb), .04), transparent 58%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+/* العربي مش بيتحمل letter-spacing: بيقطّع الوصل بين الحروف. */
+:root[data-theme] h1, :root[data-theme] h2, :root[data-theme] h3, :root[data-theme] h4,
+:root[data-theme] .brand-copy strong, :root[data-theme] .hero-number,
+:root[data-theme] .metric-value, :root[data-theme] .monthly-number,
+:root[data-theme] .welcome-row h2, :root[data-theme] .page-intro h2,
+:root[data-theme] .eyebrow, :root[data-theme] .nav-caption,
+:root[data-theme] .panel-heading h3, :root[data-theme] .topbar-title-wrap h1 {
+  letter-spacing: 0;
+  font-family: var(--font-display);
+}
+:root[data-theme] .topbar-title-wrap h1 { font-size: var(--fs-h1); font-weight: 800; line-height: var(--lh-tight); }
+:root[data-theme] .welcome-row h2, :root[data-theme] .page-intro h2 { font-size: var(--fs-h2); font-weight: 800; line-height: var(--lh-tight); }
+:root[data-theme] .panel-heading h3 { font-size: var(--fs-h3); font-weight: 700; }
+:root[data-theme] .eyebrow { font-size: var(--fs-eyebrow); font-weight: 700; color: var(--muted); }
+:root[data-theme] .hero-number { font-size: var(--fs-hero); font-weight: 800; line-height: 1.08; }
+:root[data-theme] .metric-value { font-size: clamp(18px, 1.7vw, 22px); font-weight: 800; }
+:root[data-theme] .monthly-number { font-size: 27px; font-weight: 800; color: var(--mint-strong); }
+:root[data-theme] .muted { font-size: var(--fs-small); line-height: var(--lh-body); }
+:root[data-theme] .small-copy { font-size: 12px; line-height: 1.85; }
+:root[data-theme] .brand-copy strong { font-size: 19px; font-weight: 800; }
+:root[data-theme] .brand-copy small { font-size: var(--fs-micro); color: var(--muted); }
+:root[data-theme] .nav-caption { font-size: var(--fs-micro); font-weight: 700; color: var(--faint); }
+:root[data-theme] .nav-link { font-size: 13px; font-weight: 600; }
+:root[data-theme] .button { font-size: var(--fs-small); font-weight: 700; }
+:root[data-theme] .hero-detail, :root[data-theme] .hero-week-line, :root[data-theme] .hero-caption,
+:root[data-theme] .monthly-footnote, :root[data-theme] .hero-footnote { font-size: 11px; line-height: 1.75; }
+
+/* ============================================================
+   الأسطح: كل عنصر كان لونه غامق ثابت بقى بياخد توكن.
+   ============================================================ */
+:root[data-theme] .topbar { background: var(--topbar-bg); border-bottom-color: var(--line); }
+:root[data-theme] .sidebar { background: linear-gradient(180deg, var(--sidebar-a), var(--sidebar-b)); border-left-color: var(--line); }
+:root[data-theme] .brand-mark { color: var(--mint); background: linear-gradient(145deg, var(--brand-a), var(--brand-b)); border-color: var(--line-strong); box-shadow: var(--shadow-card); }
+:root[data-theme] .profile-avatar { color: var(--on-accent); background: linear-gradient(145deg, var(--accent-a), var(--accent-b)); }
+:root[data-theme] .nav-link:hover { background: rgba(var(--tint-rgb), .05); color: var(--text); }
+:root[data-theme] .nav-link.is-active { color: var(--mint); background: var(--mint-bg); border-color: var(--line); }
+:root[data-theme] .nav-link.is-active::before { background: var(--mint); box-shadow: none; }
+:root[data-theme] .sidebar-note { border-color: var(--line); background: var(--surface-muted); }
+:root[data-theme] .connection-card { background: var(--surface); border-color: var(--line); }
+:root[data-theme] .button { background: rgba(var(--tint-rgb), .03); border-color: var(--line-strong); color: var(--text-soft); }
+:root[data-theme] .button:hover { background: rgba(var(--tint-rgb), .07); border-color: var(--line-strong); color: var(--text); }
+:root[data-theme] .button-primary { background: linear-gradient(140deg, var(--accent-a), var(--accent-b)); color: var(--on-accent); border-color: transparent; box-shadow: 0 8px 18px rgba(var(--shadow-rgb), .18); }
+:root[data-theme] .button-primary:hover { background: linear-gradient(140deg, var(--accent-a), var(--accent-b)); filter: brightness(1.04); color: var(--on-accent); }
+:root[data-theme] .button-mint { background: var(--mint-bg); color: var(--mint); border-color: var(--line); }
+:root[data-theme] .button-quiet, :root[data-theme] .button-outline { background: var(--surface); border-color: var(--line-strong); }
+:root[data-theme] .pull-refresh { background: var(--surface); border-color: var(--line); color: var(--muted); }
+:root[data-theme] .panel { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-card); }
+:root[data-theme] .metric-card { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-card); }
+:root[data-theme] .daily-hero { color: var(--hero-text); border-color: var(--hero-border); background: radial-gradient(ellipse at 100% 0%, var(--hero-glow), transparent 58%), linear-gradient(140deg, var(--hero-a), var(--hero-b)); box-shadow: var(--shadow-card); }
+:root[data-theme] .daily-hero::after { border-color: var(--hero-border); box-shadow: 0 0 0 19px rgba(var(--tint-rgb), .025), 0 0 0 39px rgba(var(--tint-rgb), .025); }
+:root[data-theme] .monthly-hero { background: linear-gradient(145deg, var(--hero2-a), var(--hero2-b)); border-color: var(--line); box-shadow: var(--shadow-card); }
+:root[data-theme] .hero-topline, :root[data-theme] .hero-kicker { color: var(--text-soft); }
+:root[data-theme] .hero-date { color: var(--muted); }
+:root[data-theme] .hero-caption { color: var(--muted); }
+:root[data-theme] .hero-detail { color: var(--text-soft); }
+:root[data-theme] .hero-number { color: var(--hero-text); }
+:root[data-theme] .hero-number.is-negative { color: var(--danger); }
+:root[data-theme] .hero-week-line { color: var(--text-soft); border-top-color: var(--line); }
+:root[data-theme] .hero-footnote { color: var(--faint); }
+:root[data-theme] .meter-track { background: rgba(var(--tint-rgb), .10); }
+:root[data-theme] .meter-track > span { background: linear-gradient(90deg, var(--accent-b), var(--accent-a)); }
+:root[data-theme] .meter-track.meter-dark { background: rgba(var(--tint-rgb), .13); }
+:root[data-theme] .meter-labels { color: var(--muted); }
+:root[data-theme] .meter-labels strong { color: var(--text); }
+:root[data-theme] .status-pill { border-color: var(--line); background: rgba(var(--tint-rgb), .04); color: var(--text-soft); }
+:root[data-theme] .status-success { border-color: var(--line); background: var(--mint-bg); color: var(--mint-strong); }
+:root[data-theme] .status-warning { border-color: var(--line); background: rgba(var(--tint-rgb), .05); color: var(--amber); }
+:root[data-theme] .status-danger { border-color: var(--line); background: rgba(var(--tint-rgb), .05); color: var(--danger); }
+:root[data-theme] .status-neutral { color: var(--text-soft); }
+:root[data-theme] .month-chip, :root[data-theme] .subtle-tag { background: var(--surface-muted); border-color: var(--line); color: var(--muted); }
+:root[data-theme] .plan-input-row input, :root[data-theme] .budget-input-wrap input,
+:root[data-theme] .form-label input, :root[data-theme] .form-label select, :root[data-theme] .form-label textarea,
+:root[data-theme] .input-action-row input, :root[data-theme] .weekly-limit-field input,
+:root[data-theme] .key-gate-field input, :root[data-theme] .date-picker-nav, :root[data-theme] .date-picker-day,
+:root[data-theme] .today-expect-facts div, :root[data-theme] .quick-type-switch,
+:root[data-theme] .search-field, :root[data-theme] .select-field {
+  background: var(--field-bg); border-color: var(--line-strong); color: var(--text);
+}
+:root[data-theme] .plan-input-row input:focus, :root[data-theme] .form-label input:focus { border-color: var(--mint); box-shadow: 0 0 0 3px var(--mint-bg); }
+:root[data-theme] .modal::backdrop { background: var(--backdrop); }
+:root[data-theme] .key-gate-card { background: var(--surface); border-color: var(--line); }
+:root[data-theme] .key-gate-mark { color: var(--mint); background: linear-gradient(145deg, var(--brand-a), var(--brand-b)); border-color: var(--line); }
+:root[data-theme] .wealth-card { background: var(--surface); border-color: var(--line); }
+:root[data-theme] .wealth-card.wealth-assets { background: linear-gradient(135deg, var(--surface-muted), var(--surface)); }
+:root[data-theme] .wealth-card.wealth-cash { border-color: var(--line-strong); background: linear-gradient(135deg, var(--surface-muted), var(--surface)); }
+:root[data-theme] .wealth-card.wealth-net { border-color: var(--line-strong); background: linear-gradient(135deg, var(--mint-bg), var(--surface)); }
+:root[data-theme] .wrapped-highlight { border-color: var(--line); background: radial-gradient(ellipse at 100% 0%, var(--hero-glow), transparent 60%), var(--surface); }
+:root[data-theme] .mobile-more-menu { background: var(--menu-bg); border-color: var(--line); box-shadow: var(--shadow); }
+:root[data-theme] .chart-tip { background: var(--surface); border-color: var(--line-strong); color: var(--text); box-shadow: var(--shadow); }
+:root[data-theme] .chart-bar { background: linear-gradient(180deg, var(--accent-a), var(--accent-b)); }
+:root[data-theme] .ch-grid { stroke: var(--chart-grid); }
+:root[data-theme] .ch-axis { stroke: var(--chart-axis); }
+:root[data-theme] .ch-zero { stroke: var(--chart-axis); }
+:root[data-theme] .ch-dot { stroke: var(--surface); }
+:root[data-theme] .text-link:hover { color: var(--mint-strong); }
+:root[data-theme] .mini-icon-btn:hover { background: rgba(var(--tint-rgb), .06); }
+:root[data-theme] .hero-total-row { border-top-color: var(--line); }
+:root[data-theme] .hero-total-row strong { color: var(--hero-text); font-size: 21px; font-weight: 800; }
+:root[data-theme] .hero-total-row small { color: var(--muted); font-size: 10px; }
+:root[data-theme] .quick-category-bar { background: var(--topbar-bg); border-bottom-color: var(--line); }
+:root[data-theme] .quick-category-label { color: var(--muted); font-size: 10px; }
+:root[data-theme] .quick-category-chip { background: var(--surface); border-color: var(--line); color: var(--text-soft); font-size: 10.5px; font-weight: 600; }
+:root[data-theme] .quick-category-chip:hover, :root[data-theme] .quick-category-chip:focus-visible { background: var(--mint-bg); border-color: var(--mint); color: var(--mint-strong); }
+:root[data-theme] .mobile-quick-fab { background: linear-gradient(145deg, var(--accent-a), var(--accent-b)); color: var(--on-accent); border-color: rgba(255,255,255,.5); box-shadow: 0 10px 24px rgba(var(--shadow-rgb), .28); }
+:root[data-theme] .mobile-quick-fab:hover { box-shadow: 0 14px 30px rgba(var(--shadow-rgb), .34); }
+:root[data-theme] .mobile-more-toggle { background: var(--surface); border-color: var(--line); color: var(--muted); }
+@media (max-width: 700px) {
+  :root[data-theme] .topbar-title-wrap h1 { font-size: 19px; }
+  :root[data-theme] .topbar-title-wrap .eyebrow { font-size: 10px; }
+  :root[data-theme] .hero-number { font-size: 38px; }
+}
+
+/* ============================================================
+   شخصية كل ثيم — الفروق اللي بتحس بيها غير اللون.
+   ============================================================ */
+
+/* كريمي وسماوي: هادي وورقي. حدود رقيقة، ظل دافي خفيف، زوايا معقولة. */
+:root[data-theme="cream"] .panel,
+:root[data-theme="cream"] .metric-card { border-color: rgba(58,48,36,.09); }
+:root[data-theme="cream"] .panel-heading h3 { font-weight: 600; }
+:root[data-theme="cream"] .hero-number { font-weight: 700; }
+:root[data-theme="cream"] .eyebrow { color: #8d7f6b; }
+:root[data-theme="cream"] .button { border-radius: 12px; }
+
+/* نعناعي ولبن: منعش ونضيف. كروت بيضا من غير حدود، ظل أخضر خفيف، زوايا أكبر. */
+:root[data-theme="mint"] .panel,
+:root[data-theme="mint"] .metric-card { border-color: rgba(14,159,110,.10); box-shadow: 0 1px 2px rgba(18,90,62,.04), 0 12px 30px rgba(18,90,62,.08); }
+:root[data-theme="mint"] .panel-heading h3 { font-weight: 700; }
+:root[data-theme="mint"] .eyebrow { color: #4f8f74; }
+:root[data-theme="mint"] .button { border-radius: 999px; }
+:root[data-theme="mint"] .metric-value { color: #0b3a2b; }
+
+/* خوخ وليلَك: دافي ومرِح. حدود خوخية، زوايا كبيرة، أزرار مدوّرة. */
+:root[data-theme="peach"] .panel,
+:root[data-theme="peach"] .metric-card { border-color: rgba(180,110,90,.13); box-shadow: 0 1px 2px rgba(120,70,90,.05), 0 14px 34px rgba(120,70,90,.09); }
+:root[data-theme="peach"] .panel-heading h3 { font-weight: 700; }
+:root[data-theme="peach"] .eyebrow { color: #a8778a; }
+:root[data-theme="peach"] .button { border-radius: 999px; }
+:root[data-theme="peach"] .hero-number { color: #7a2f3f; }
+:root[data-theme="peach"] .metric-value { color: #3a2430; }
+
+:root[data-theme] .ins-withdraw { background: var(--surface-muted); border-color: var(--line-strong); }
+
+/* شكل الشريحة النشطة في القائمة الجانبية — على الديسكتوب بس.
+   على الموبايل شريط التنقل السفلي له شكل تاني (شرطة فوق الأيقونة). */
+@media (min-width: 701px) {
+  :root[data-theme="cream"] .nav-link.is-active { border-radius: 13px; }
+  :root[data-theme="mint"] .nav-link.is-active { border-radius: 999px; }
+  :root[data-theme="peach"] .nav-link.is-active { border-radius: 999px; color: #6f45d6; background: rgba(138,92,240,.10); }
+}
+:root[data-theme] .ins-withdraw.has-amount { border-style: solid; border-color: rgba(var(--amber-rgb), .34); background: linear-gradient(120deg, rgba(var(--amber-rgb), .12), rgba(var(--amber-rgb), .03)); }
+:root[data-theme] .ins-withdraw-icon { background: rgba(var(--amber-rgb), .16); color: var(--amber); }
+:root[data-theme] .ins-withdraw-main strong { font-size: 13px; font-weight: 700; }
+:root[data-theme] .ins-withdraw-main small { font-size: 10px; }
+:root[data-theme] .date-picker-day.is-selected { border-color: var(--mint); background: var(--mint-bg); color: var(--mint-strong); }
+:root[data-theme] .cap-warning.is-near, :root[data-theme] .cap-chip.is-near { border-color: rgba(var(--amber-rgb), .34); background: rgba(var(--amber-rgb), .12); color: var(--amber); }
+:root[data-theme] .privacy-note { background: rgba(var(--amber-rgb), .07); }
+
+/* نبيتي للخطر: أغمق وأبرد من أحمر المصروف، عشان الاتنين ما يتلخبطوش. */
+:root[data-theme] .status-danger { border-color: rgba(var(--danger-rgb), .32); background: rgba(var(--danger-rgb), .10); color: var(--danger); }
+:root[data-theme] .cap-warning.is-over { border-color: rgba(var(--danger-rgb), .34); background: rgba(var(--danger-rgb), .11); color: var(--danger); }
+:root[data-theme] .cap-chip.is-over { border-color: rgba(var(--danger-rgb), .36); background: rgba(var(--danger-rgb), .12); color: var(--danger); }
+:root[data-theme] .goal-analytics-row.is-overdue { border-color: rgba(var(--danger-rgb), .28); background: rgba(var(--danger-rgb), .06); }
+:root[data-theme] .connection-dot.is-bad { background: var(--danger); box-shadow: 0 0 8px rgba(var(--danger-rgb), .35); }
+:root[data-theme] .toast.error::before { background: var(--danger); }
+:root[data-theme] .weekly-compare-item.is-over .weekly-bar-fill.is-spent { background: linear-gradient(90deg, var(--danger), rgba(var(--danger-rgb), .55)); }
+:root[data-theme] .tx-action.danger { color: rgba(var(--danger-rgb), .72); }
+:root[data-theme] .tx-action.danger:hover { color: var(--danger); background: rgba(var(--danger-rgb), .10); }
+:root[data-theme] .hero-number.is-negative, :root[data-theme] .metric-value.is-negative,
+:root[data-theme] .monthly-number.is-negative, :root[data-theme] .side-stat strong.is-negative,
+:root[data-theme] .daily-result-value.is-negative, :root[data-theme] .today-expect-facts strong.is-negative,
+:root[data-theme] .negative-value, :root[data-theme] .is-danger, :root[data-theme] .is-down { color: var(--danger); }
+:root[data-theme] .metric-card.is-negative { border-color: rgba(var(--danger-rgb), .22); background: linear-gradient(180deg, rgba(var(--danger-rgb), .05), var(--surface) 60%); }
+
+/* readable expense amounts on light surfaces (dark pastel was too faint on cream) */
+.tx-amount.is-expense { color: var(--expense, #ee9aa4); }

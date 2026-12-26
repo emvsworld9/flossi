@@ -37,12 +37,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226i';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226i';
-import { mountExtendedFeatures } from './extended.js?v=20261226i';
-import { mountDatePickers } from './datepicker.js?v=20261226i';
-import { goalAnalytics } from './goal-analytics.js?v=20261226i';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226i';
+} from './finance.js?v=20261226j';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226j';
+import { mountExtendedFeatures } from './extended.js?v=20261226j';
+import { mountDatePickers } from './datepicker.js?v=20261226j';
+import { goalAnalytics } from './goal-analytics.js?v=20261226j';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226j';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -489,7 +489,7 @@ function renderDashboard() {
   }
   const dailyBar = byId('dailyProgress');
   dailyBar.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
-  dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : rollover.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
+  dailyBar.style.background = dailyNegative ? 'linear-gradient(90deg,var(--danger),rgba(var(--danger-rgb),.55))' : rollover.todayProgress >= .8 ? 'linear-gradient(90deg,#dfb568,#efd39b)' : '';
   byId('dailyFormulaHint').textContent = !rollover.hasDailyBudget
     ? 'حدد مخصصات فئاتك الأساسية من صفحة الميزانية.'
     : `مخصصاتك الأساسية ${money(rollover.monthlyTotal)} ÷ ${rollover.monthDays} يوم، ومفيش ترحيل من يوم ليوم.`;
@@ -503,7 +503,7 @@ function renderDashboard() {
   const monthBar = byId('monthProgress');
   const monthRatio = metric.hasExpectedMonthly ? (metric.expectedMonthly > 0 ? metric.expenses / metric.expectedMonthly : metric.expenses > 0 ? 1 : 0) : 0;
   monthBar.style.width = `${Math.max(monthRatio > 0 ? 2 : 0, Math.min(100, monthRatio * 100))}%`;
-  monthBar.style.background = metric.monthlyRemaining < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
+  monthBar.style.background = metric.monthlyRemaining < 0 ? 'linear-gradient(90deg,var(--danger),rgba(var(--danger-rgb),.55))' : '';
   if (!metric.hasExpectedMonthly) {
     byId('monthForecast').textContent = 'حدد سقوف فئاتك من صفحة الميزانية عشان تتابع المتبقي والتوقع.';
   } else if (metric.projectedMonthExpenses > metric.expectedMonthly) {
@@ -551,7 +551,7 @@ function renderTodayExpectation() {
   byId('todayDiffLabel').textContent = over ? 'زيادة عن المتوقع' : 'الباقي من المتوقع';
   const bar = byId('todayExpectProgress');
   bar.style.width = summary.hasExpectation ? `${Math.max(summary.ratio > 0 ? 3 : 0, Math.min(100, summary.ratio * 100))}%` : '0%';
-  bar.style.background = summary.hasExpectation && summary.ratio > 1 ? 'linear-gradient(90deg,#ea7786,#f2a0a1)' : '';
+  bar.style.background = summary.hasExpectation && summary.ratio > 1 ? 'linear-gradient(90deg,var(--danger),rgba(var(--danger-rgb),.55))' : '';
   byId('todayExpectCopy').textContent = dailyExpectationCopy(summary, money);
 }
 
@@ -713,7 +713,7 @@ function renderBudget() {
   byId('budgetWeekLine').textContent = weeklyLineCopy(week, money);
   const todayRatio = byId('budgetTodayProgress');
   todayRatio.style.width = `${Math.max(rollover.todayProgress > 0 ? 3 : 0, Math.min(100, rollover.todayProgress * 100))}%`;
-  todayRatio.style.background = rollover.remainingToday < 0 ? 'linear-gradient(90deg,#e27a84,#f2a0a1)' : '';
+  todayRatio.style.background = rollover.remainingToday < 0 ? 'linear-gradient(90deg,var(--danger),rgba(var(--danger-rgb),.55))' : '';
   renderBudgetSpending(month, spent, values);
   renderTodayExpectation();
 }
@@ -725,7 +725,7 @@ function renderBudgetSpending(month, spent, limits) {
     const limit = Number(limits[category.key]) || 0;
     const amount = Number(spent[category.key]) || 0;
     const ratio = limit > 0 ? amount / limit : 0;
-    const color = ratio > 1 ? '#ee8992' : category.color;
+    const color = ratio > 1 ? 'var(--danger)' : category.color;
     const remain = limit - amount;
     return `<div class="budget-spent-row"><span class="budget-spent-name"><span class="category-emoji">${escapeHTML(category.icon || '🧾')}</span>${escapeHTML(category.name)}</span><span class="category-meter"><span style="width:${Math.max(amount > 0 ? 3 : 0, Math.min(100, ratio * 100))}%;--category-color:${escapeHTML(color)}"></span></span><span class="budget-spent-values"><strong>${escapeHTML(money(amount))}</strong> / ${limit > 0 ? escapeHTML(money(limit)) : 'بدون حد'}${limit > 0 ? ` · ${remain >= 0 ? 'باقي' : 'زيادة'} ${escapeHTML(money(Math.abs(remain)))}` : ''}</span></div>`;
   }).join('');
