@@ -155,3 +155,30 @@ test('tapping the screen on a phone never zooms the page in and leaves it there'
   assert.match(css, /html \{ touch-action: manipulation; \}/, 'الضغط المزدوج ما يعملش زوم، والإصبعين بيفضل شغال');
   assert.match(css, /body \{ touch-action: manipulation;/, 'ونفس الحاجة على الصفحة');
 });
+
+
+test('ترتيب التنقل: تحليلاتي بعد النظرة العامة على طول، والمعاملات قبل الإعدادات في الآخر', () => {
+  const navStart = html.indexOf('<nav class="primary-nav">');
+  const navEnd = html.indexOf('</nav>', navStart);
+  const nav = html.slice(navStart, navEnd);
+  const order = [...nav.matchAll(/data-page="([a-z]+)"/g)].map(match => match[1]);
+  assert.equal(order[0], 'dashboard');
+  assert.equal(order[1], 'insights', 'تحليلاتي لازقة في النظرة العامة');
+  assert.deepEqual(order.slice(-2), ['transactions', 'settings'], 'المعاملات قبل الإعدادات في الآخر');
+  const menuStart = html.indexOf('id="mobileMoreMenu"');
+  const menu = html.slice(menuStart, html.indexOf('</div>', menuStart));
+  const menuOrder = [...menu.matchAll(/data-page="([a-z]+)"/g)].map(match => match[1]);
+  assert.deepEqual(menuOrder.slice(-2), ['transactions', 'settings']);
+});
+
+test('كل رسم بياني بيرد على الوقوف واللمس برقم المكان', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const insights = readFileSync(new URL('../src/insights.js', import.meta.url), 'utf8');
+  assert.equal(app.includes('initChartTooltips();'), true, 'التلميح بيتركب مع التطبيق');
+  assert.match(app, /closest\('\[data-tip\]'\)/, 'الحدث بيتلقف من أي عنصر عليه رقم');
+  assert.match(app, /'pointerdown'/, 'الإصبع بيعرض الرقم كمان مش الماوس بس');
+  assert.match(insights, /class="ch-hit"/, 'مناطق التقاط على المنحنيات');
+  assert.match(insights, /class="ch-slice-hit"/, 'مناطق التقاط على قطاعات الدونات');
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.chart-tip \{/);
+});

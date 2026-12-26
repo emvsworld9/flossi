@@ -6,8 +6,10 @@ import {
   calculateWealth,
   currentMonthKey,
   daysInMonth,
+  goalLinkedSaved,
+  investmentLinkedCost,
   toEGP,
-} from './finance.js?v=20261226e';
+} from './finance.js?v=20261226f';
 
 export const SHORT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const WEEKDAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -121,6 +123,65 @@ export function monthlyFlows({ transactions = [], rates = {}, endMonth = current
     running += flow.net;
     return { ...flow, cumulative: round2(running) };
   });
+}
+
+/**
+ * كاش المحافظ دلوقتي: مجموع أرصدة المحافظ بالجنيه.
+ * ده الرقم اللي في إيده فعلاً، مش تراكم الحركات.
+ */
+export function walletCash({ wallets = [], rates = {} } = {}) {
+  const list = Array.isArray(wallets) ? wallets : [];
+  return round2(list.reduce((sum, wallet) => sum + toEGP(num(wallet?.balance), wallet?.currency, rates), 0));
+}
+
+/**
+ * صافي كل الحركات المسجلة، من أول شهر مسجل لآخر شهر، من غير حد ١٢ شهر.
+ * المطابقة لازم تشوف كل الشهور، وإلا التراكمي يبقى ناقص من أوله.
+ */
+export function ledgerTotals({ transactions = [], rates = {} } = {}) {
+  let income = 0;
+  let expense = 0;
+  let withdrawal = 0;
+  let count = 0;
+  transactions.forEach(transaction => {
+    const amount = amountEGP(transaction, rates);
+    count += 1;
+    if (transaction.type === 'income') income += amount;
+    else if (transaction.type === 'expense') expense += amount;
+    else if (transaction.type === 'withdrawal') withdrawal += amount;
+  });
+  const months = monthsWithData(transactions);
+  return {
+    income: round2(income),
+    expense: round2(expense),
+    withdrawal: round2(withdrawal),
+    net: round2(income - expense - withdrawal),
+    count,
+    firstMonth: months[0] || '',
+    lastMonth: months[months.length - 1] || '',
+    monthCount: months.length,
+  };
+}
+
+/** فلوس خرجت من المحافظ ومش مصروف: مدخر في الأهداف + تكلفة الاستثمارات المدفوعة. */
+export function parkedMoney({ goals = [], investments = [] } = {}) {
+  const goalsSaved = (Array.isArray(goals) ? goals : []).reduce((sum, goal) => sum + goalLinkedSaved(goal), 0);
+  const invested = (Array.isArray(investments) ? investments : []).reduce((sum, investment) => sum + investmentLinkedCost(investment), 0);
+  return { goalsSaved: round2(goalsSaved), invested: round2(invested), total: round2(goalsSaved + invested) };
+}
+
+/**
+ * مطابقة التراكمي مع الواقع: الحركات المسجلة بتقول المفروض يبقى في المحافظ كام،
+ * وأرصدة المحافظ بتقول الحقيقة كام. الفرق بينهم هو اللي الحركات مش شايفاه:
+ * رصيد بداية، شهور قبل أول شهر مسجل، أو كاش مش مسجل.
+ */
+export function cumulativeReconciliation({ transactions = [], wallets = [], goals = [], investments = [], rates = {} } = {}) {
+  const ledger = ledgerTotals({ transactions, rates });
+  const parked = parkedMoney({ goals, investments });
+  const cash = walletCash({ wallets, rates });
+  const expected = round2(ledger.net - parked.total);
+  const gap = round2(cash - expected);
+  return { ledger, parked, cash, expected, gap, reconciled: Math.abs(gap) < 1, hasWallets: (Array.isArray(wallets) ? wallets : []).length > 0 };
 }
 
 /** صرف كل يوم في الشهر + التراكمي لحد اليوم ده. */
@@ -373,6 +434,13 @@ export function buildInsights({
   const weekdays = weekdayProfile({ transactions, monthKey: month, rates });
   const allocation = allocationSplit({ wallets: state.wallets || [], investments: state.investments || [], goals: state.goals || [], debts: state.debts || {}, rates });
   const stats = headlineStats({ transactions, monthKey: month, rates, wallets: state.wallets || [] });
+  const reconciliation = cumulativeReconciliation({
+    transactions,
+    wallets: state.wallets || [],
+    goals: state.goals || [],
+    investments: state.investments || [],
+    rates,
+  });
   const top = topExpenses({ transactions, monthKey: month, rates, limit: 5, categoryName, categoryIcon });
   const hasData = flow.count > 0;
   return {
@@ -395,6 +463,7 @@ export function buildInsights({
     monthly,
     weekdays,
     allocation,
+    reconciliation,
     stats,
     topExpenses: top,
     previous: monthFlow({ transactions, monthKey: shiftMonth(month, -1), rates }),
@@ -469,7 +538,7 @@ function svgWrap({ width, height, label, body }) {
  * أعمدة مجمّعة بمحورين: أعمدة لكل شهر (دخل/مصروف) + خط الصافي فوقهم.
  * groups: [{ label, values: [دخل, مصروف], net }]
  */
-export function groupedBarsSVG({ groups = [], series = [], width = 340, height = 208, label = 'أعمدة' } = {}) {
+export function groupedBarsSVG({ groups = [], series = [], width = 340, height = 208, label = 'أعمدة', format = value => String(Math.round(Number(value) || 0)) } = {}) {
   const pad = { left: 40, right: 10, top: 16, bottom: 28 };
   const frame = frameOf({ width, height, pad });
   const allValues = groups.flatMap(group => group.values);
@@ -487,7 +556,8 @@ export function groupedBarsSVG({ groups = [], series = [], width = 340, height =
       const zero = yAt(0, scale, frame);
       const height_ = Math.max(value > 0 ? 1.5 : 0, Math.abs(zero - y));
       const color = series[valueIndex]?.color || '#79e2c0';
-      return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="2.4" fill="${color}"><title>${esc(`${group.label} · ${series[valueIndex]?.label || ''}: ${Math.round(value)}`)}</title></rect>`;
+      const tip = `${group.label} · ${series[valueIndex]?.label || ''}: ${format(value)}`;
+      return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="2.4" fill="${color}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
     }).join('');
   }).join('');
   const xLabels = groups.map((group, groupIndex) => {
@@ -502,7 +572,7 @@ export function groupedBarsSVG({ groups = [], series = [], width = 340, height =
  * منحنيات بمحاور: كل سلسلة نقاط في مساحة البيانات، مع إمكانية تعبئة تحت الخط
  * وخط متقطع للتوقع ونقطة معلّمة لليوم.
  */
-export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yMax = 1, width = 340, height = 200, label = 'منحنى' } = {}) {
+export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yMax = 1, width = 340, height = 200, label = 'منحنى', format = value => String(Math.round(Number(value) || 0)), xLabel = value => String(value) } = {}) {
   const pad = { left: 42, right: 12, top: 16, bottom: 26 };
   const frame = frameOf({ width, height, pad });
   const scale = niceTicks(yMin, yMax, 5);
@@ -519,7 +589,8 @@ export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yM
     const dots = (entry.dots || []).map(dot => {
       const x = xAt(dot.x, xMax, frame);
       const y = yAt(dot.y, scale, frame);
-      return `<circle class="ch-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${entry.color}"><title>${esc(dot.label || '')}</title></circle>`
+      const tip = dot.label ? `${dot.label}${dot.tip ? ` · ${dot.tip}` : ''}` : (dot.tip || '');
+      return `<circle class="ch-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${entry.color}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></circle>`
         + (dot.text ? `<text class="ch-flag" x="${Math.min(frame.left + frame.width - 4, Math.max(frame.left + 22, x)).toFixed(1)}" y="${(y - 8).toFixed(1)}" text-anchor="middle">${esc(dot.text)}</text>` : '');
     }).join('');
     return `${area}${stroke}${dots}`;
@@ -531,14 +602,34 @@ export function lineChartSVG({ series = [], xMax = 30, xTicks = [], yMin = 0, yM
   const zeroLine = scale.min < 0
     ? `<line class="ch-zero" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(0, scale, frame).toFixed(1)}" y2="${yAt(0, scale, frame).toFixed(1)}"/>`
     : '';
+  // مناطق التقاط لكل نقطة على المحور الأفقي: الوقوف أو اللمس في أي مكان فوق الخط
+  // بيعرض رقم النقطة دي، مش بس على النقطة نفسها.
+  const tickLabels = new Map(xTicks.map(tick => [tick.x, tick.label]));
+  const xValues = [...new Set(series.flatMap(entry => entry.points
+    .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y))
+    .map(point => point.x)))].sort((a, b) => a - b);
+  const hits = xValues.map((x, index) => {
+    const prev = xValues[index - 1];
+    const next = xValues[index + 1];
+    const leftEdge = prev === undefined ? x - ((next ?? x + 1) - x) / 2 : (prev + x) / 2;
+    const rightEdge = next === undefined ? x + (x - (prev ?? x - 1)) / 2 : (x + next) / 2;
+    const left = xAt(Math.max(0, leftEdge), xMax, frame);
+    const right = xAt(rightEdge, xMax, frame);
+    const readings = series.map(entry => {
+      const point = entry.points.find(item => item.x === x && Number.isFinite(item.y));
+      return point ? `${entry.label || 'قيمة'} ${format(point.y)}` : '';
+    }).filter(Boolean).join(' · ');
+    const tip = `${tickLabels.get(x) || xLabel(x)} — ${readings}`;
+    return `<rect class="ch-hit" x="${left.toFixed(1)}" y="${frame.top}" width="${Math.max(2, right - left).toFixed(1)}" height="${frame.height}" data-tip="${esc(tip)}"/>`;
+  }).join('');
   return svgWrap({
     width, height, label,
-    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(scale.min, scale, frame).toFixed(1)}" y2="${yAt(scale.min, scale, frame).toFixed(1)}"/>${zeroLine}${body}${xLabels}`,
+    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(scale.min, scale, frame).toFixed(1)}" y2="${yAt(scale.min, scale, frame).toFixed(1)}"/>${zeroLine}${body}${xLabels}${hits}`,
   });
 }
 
 /** أعمدة يومية + منحنى المتوسط المتحرك فوقها، بمحور Y مشترك. */
-export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = [], width = 340, height = 196, label = 'أعمدة ومنحنى' } = {}) {
+export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = [], width = 340, height = 196, label = 'أعمدة ومنحنى', format = value => String(Math.round(Number(value) || 0)) } = {}) {
   const pad = { left: 40, right: 10, top: 14, bottom: 26 };
   const frame = frameOf({ width, height, pad });
   const maxValue = Math.max(1, ...bars.map(bar => bar.value), ...curve.filter(value => Number.isFinite(value)));
@@ -550,7 +641,8 @@ export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = []
     const y = yAt(bar.value, scale, frame);
     const zero = yAt(0, scale, frame);
     const height_ = Math.max(bar.value > 0 ? 1.2 : 0, Math.abs(zero - y));
-    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8" fill="${bar.color || '#79e2c0'}"><title>${esc(bar.label || '')}</title></rect>`;
+    const tip = bar.label || `يوم ${bar.x}: ${format(bar.value)}`;
+    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${Math.min(y, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height_.toFixed(1)}" rx="1.8" fill="${bar.color || '#79e2c0'}" data-tip="${esc(tip)}"><title>${esc(tip)}</title></rect>`;
   }).join('');
   const points = curve.map((value, index) => (Number.isFinite(value) ? `${xAt(index + 1, xMax, frame).toFixed(1)},${yAt(value, scale, frame).toFixed(1)}` : null)).filter(Boolean);
   const curvePath = points.length > 1 ? `<polyline class="ch-line is-average" points="${points.join(' ')}" fill="none"/>` : '';
@@ -558,14 +650,21 @@ export function barsWithCurveSVG({ bars = [], curve = [], xMax = 30, xTicks = []
     const x = xAt(tick.x, xMax, frame);
     return `<text class="ch-tick" x="${x.toFixed(1)}" y="${(frame.top + frame.height + 15).toFixed(1)}" text-anchor="middle">${esc(tick.label)}</text>`;
   }).join('');
+  // منطقة التقاط لكل يوم: الرقم اللي بيظهر بيجمع صرف اليوم ومتوسط آخر ٧ أيام.
+  const hits = bars.map((bar, index) => {
+    const left = xAt(bar.x, xMax, frame) - slot / 2;
+    const average = Number.isFinite(curve[index]) ? ` · متوسط ٧ أيام ${format(curve[index])}` : '';
+    const tip = `${bar.label || `يوم ${bar.x}: ${format(bar.value)}`}${average}`;
+    return `<rect class="ch-hit" x="${left.toFixed(1)}" y="${frame.top}" width="${Math.max(2, slot).toFixed(1)}" height="${frame.height}" data-tip="${esc(tip)}"/>`;
+  }).join('');
   return svgWrap({
     width, height, label,
-    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(0, scale, frame).toFixed(1)}" y2="${yAt(0, scale, frame).toFixed(1)}"/>${rects}${curvePath}${xLabels}`,
+    body: `${yGrid(scale, frame)}<line class="ch-axis" x1="${frame.left}" x2="${frame.left + frame.width}" y1="${yAt(0, scale, frame).toFixed(1)}" y2="${yAt(0, scale, frame).toFixed(1)}"/>${rects}${curvePath}${xLabels}${hits}`,
   });
 }
 
 /** دونات الفئات: كل قطاع بنسبته، وفي النص إجمالي الشهر. */
-export function donutSVG({ slices = [], size = 176, thickness = 24, centerValue = '', centerLabel = '', label = 'توزيع' } = {}) {
+export function donutSVG({ slices = [], size = 176, thickness = 24, centerValue = '', centerLabel = '', label = 'توزيع', format = value => String(Math.round(Number(value) || 0)) } = {}) {
   const total = slices.reduce((sum, slice) => sum + Math.max(0, Number(slice.value) || 0), 0);
   const radius = (size - thickness) / 2;
   const center = size / 2;
@@ -577,7 +676,12 @@ export function donutSVG({ slices = [], size = 176, thickness = 24, centerValue 
   const rings = slices.map(slice => {
     const share = Math.max(0, Number(slice.value) || 0) / total;
     const length = Math.max(0, share * circumference - 2.4);
-    const ring = `<circle class="ch-ring" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="${slice.color || '#79e2c0'}" stroke-width="${thickness}" stroke-dasharray="${length.toFixed(2)} ${(circumference - length).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="round" transform="rotate(-90 ${center} ${center})"><title>${esc(`${slice.label}: ${Math.round(share * 100)}%`)}</title></circle>`;
+    const dash = `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`;
+    const shift = (-offset).toFixed(2);
+    const tip = `${slice.label}: ${format(slice.value)} · ${Math.round(share * 100)}%`;
+    // حلقة مرئية + حلقة التقاط أعرض منها، عشان الإصبع على الموبايل يلاقي القطاع بسهولة.
+    const ring = `<circle class="ch-ring" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="${slice.color || '#79e2c0'}" stroke-width="${thickness}" stroke-dasharray="${dash}" stroke-dashoffset="${shift}" stroke-linecap="round" transform="rotate(-90 ${center} ${center})" data-tip="${esc(tip)}"><title>${esc(tip)}</title></circle>`
+      + `<circle class="ch-slice-hit" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke="transparent" stroke-width="${thickness + 18}" stroke-dasharray="${dash}" stroke-dashoffset="${shift}" transform="rotate(-90 ${center} ${center})" data-tip="${esc(tip)}"/>`;
     offset += share * circumference;
     return ring;
   }).join('');
@@ -708,7 +812,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
     title: 'الدخل والمصروف شهر بشهر',
     tag: 'بالجنيه المصري',
     body: `${legend([{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }])}`
-      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر', width: chartWidth, height: chartHeight })}</div>`
+      + `<div class="ins-chart">${groupedBarsSVG({ groups: monthlyGroups, series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }], label: 'الدخل والمصروف شهر بشهر', format: money, width: chartWidth, height: chartHeight })}</div>`
       + `<div class="ins-table" role="table" aria-label="جدول الشهور">`
       + `<div class="ins-tr ins-th" role="row"><span>الشهر</span><span>دخل</span><span>مصروف</span><span>صافي</span></div>`
       + monthlyTable.map(row => `<div class="ins-tr" role="row"><span>${esc(shortMonthLabel(row.month))}</span><span>${esc(money(row.income))}</span><span>${esc(money(row.expense))}</span><span class="${row.net < 0 ? 'is-down' : 'is-up'}">${esc(money(row.net, { sign: true }))}</span></div>`).join('')
@@ -716,26 +820,50 @@ export function renderInsightsPage(analysis, fmt = {}) {
     note: 'كل شهر ليه عمودين: الدخل والمصروف. الصافي في الجدول تحت (الدخل ناقص المصروف والسحب)، والمنحنى اللي بعده بيوضّحه شهر ورا شهر.',
   }));
 
-  /* 3ب) اللي فضل معاك تراكمياً */
-  if (monthly.filter(row => row.count > 0).length > 1) {
+  /* 3ب) التراكمي: من الحركات المسجلة لكاش المحافظ */
+  const recon = analysis.reconciliation || cumulativeReconciliation({});
+  if (recon.ledger.count > 0) {
     const cumulativePoints = monthly.map((row, index) => ({ x: index + 1, y: row.cumulative }));
     const lastPoint = cumulativePoints[cumulativePoints.length - 1];
+    const signed = value => `${value < 0 ? '−' : value > 0 ? '+' : ''}${money(Math.abs(value))}`;
+    const bridgeRows = [
+      { label: `صافي حركاتك المسجلة${recon.ledger.firstMonth ? ` من ${monthLabel(recon.ledger.firstMonth)}` : ''}`, note: `${recon.ledger.monthCount} شهر فيه حركات`, value: recon.ledger.net },
+      { label: 'خرج من المحافظ لأهداف الادخار', note: 'مش مصروف، بس مش في المحفظة', value: -recon.parked.goalsSaved },
+      { label: 'خرج من المحافظ للاستثمارات', note: 'اتدفعت من محفظة', value: -recon.parked.invested },
+    ].map(row => `<div class="ins-bridge-row"><span class="ins-bridge-label">${esc(row.label)}<small>${esc(row.note)}</small></span><strong class="${row.value < 0 ? 'is-down' : ''}">${esc(signed(row.value))}</strong></div>`).join('');
+    const gapLine = !recon.hasWallets
+      ? 'مفيش محافظ مسجلة، فمفيش كاش أقارن بيه. سجّل أرصدة محافظك من صفحة المحافظ.'
+      : recon.reconciled
+        ? 'كاش محافظك مطابق للحركات المسجلة بالجنيه.'
+        : recon.gap > 0
+          ? `المحافظ فيها ${money(recon.gap)} أكتر من اللي الحركات بتقوله — غالباً رصيد بداية حطيته في المحافظ، أو شهور قبل أول شهر مسجل، أو كاش مسجلش.`
+          : `المحافظ أقل بـ ${money(Math.abs(recon.gap))} من اللي الحركات بتقوله — غالباً صرف مش مسجل، أو حركة ناقصة.`;
+    const chartCoversAll = !recon.ledger.firstMonth || !monthly.length || recon.ledger.firstMonth >= monthly[0].month;
     parts.push(panel({
       eyebrow: 'تراكمي',
-      title: 'اللي فضل معاك شهر ورا شهر',
-      tag: `${money(monthly[monthly.length - 1].cumulative, { sign: true })} من ${esc(shortMonthLabel(monthly[0].month))}`,
-      body: `${legend([{ label: 'تراكم اللي فضل', color: '#79e2c0' }])}`
+      title: 'التراكمي: من حركاتك لكاش محافظك',
+      tag: `كاش المحافظ ${money(recon.cash)}`,
+      body: `<div class="ins-bridge">${bridgeRows}`
+        + `<div class="ins-bridge-row is-total"><span class="ins-bridge-label">= المفروض يبقى في المحافظ</span><strong>${esc(money(recon.expected))}</strong></div>`
+        + `<div class="ins-bridge-row is-cash"><span class="ins-bridge-label">كاش المحافظ فعلاً<small>مجموع أرصدة محافظك دلوقتي</small></span><strong>${esc(money(recon.cash))}</strong></div>`
+        + `<div class="ins-bridge-row is-gap"><span class="ins-bridge-label">الفرق اللي الحركات مش شايفاه</span><strong class="${recon.gap < 0 ? 'is-down' : ''}">${esc(signed(recon.gap))}</strong></div>`
+        + `</div>`
+        + `<p class="ins-bridge-note">${esc(gapLine)}</p>`
+        + `<p class="ins-sub-title">صافي حركاتك شهر ورا شهر</p>`
+        + `${legend([{ label: 'صافي الحركات التراكمي', color: '#79e2c0' }])}`
         + `<div class="ins-chart">${lineChartSVG({
-          series: [{ points: cumulativePoints, color: '#79e2c0', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر شهر', text: money(lastPoint.y, { sign: true }) }] }],
+          series: [{ label: 'التراكمي', points: cumulativePoints, color: '#79e2c0', area: true, dots: [{ x: lastPoint.x, y: lastPoint.y, label: 'آخر شهر', tip: money(lastPoint.y, { sign: true }), text: money(lastPoint.y, { sign: true }) }] }],
           xMax: monthly.length,
           xTicks: monthly.map((row, index) => ({ x: index + 1, label: shortMonthLabel(row.month) })),
           yMin: Math.min(0, ...cumulativePoints.map(point => point.y)),
           yMax: Math.max(0, ...cumulativePoints.map(point => point.y)),
-          label: 'تراكم اللي فضل من الفلوس شهر ورا شهر',
+          label: 'صافي الحركات المسجلة تراكمياً شهر ورا شهر',
+          format: money,
           width: chartWidth,
           height: chartHeight,
         })}</div>`,
-      note: 'ده مجموع اللي فضل من دخلك بعد المصروف والسحب، من أول شهر مسجل لحد آخر شهر. لو الخط تحت الصفر يبقى على المدى ده صرفت أكتر ما دخل.',
+      note: 'الرسم ده تراكم صافي الحركات المسجلة (دخل ناقص مصروف وسحب)، مش كاش في إيدك. المدخر في الأهداف والاستثمارات خرج من المحافظ بس مش مصروف، فبيبان في الرسم ومش في المحفظة. والشهور اللي قبل أول شهر مسجل مش محسوبة في الرسم خالص.'
+        + (chartCoversAll ? '' : ' في حركات أقدم من الرسم (الرسم آخر ١٢ شهر)، والمطابقة اللي فوق شايفاها كلها.'),
     }));
   }
 
@@ -743,10 +871,10 @@ export function renderInsightsPage(analysis, fmt = {}) {
   if (analysis.hasData) {
     const elapsed = analysis.elapsedDays;
     const actual = daily.slice(0, elapsed).map(row => ({ x: row.day, y: row.cumulative }));
-    const series = [{ points: actual, color: '#79e2c0', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `تراكمي لحد اليوم ${elapsed}`, text: money(actual[actual.length - 1].y) }] }];
-    if (budget > 0) series.push({ points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: '#f0c273', dashed: true });
+    const series = [{ label: 'اللي صرفته فعلاً', points: actual, color: '#79e2c0', area: true, dots: [{ x: actual[actual.length - 1].x, y: actual[actual.length - 1].y, label: `تراكمي لحد اليوم ${elapsed}`, tip: money(actual[actual.length - 1].y), text: money(actual[actual.length - 1].y) }] }];
+    if (budget > 0) series.push({ label: 'خطة الشهر', points: [{ x: 1, y: budget / analysis.monthDays }, { x: analysis.monthDays, y: budget }], color: '#f0c273', dashed: true });
     if (analysis.isCurrentMonth && analysis.forecast > 0) {
-      series.push({ points: [{ x: elapsed, y: flow.expense }, { x: analysis.monthDays, y: analysis.forecast }], color: '#b19bf4', dashed: true });
+      series.push({ label: 'المتوقع', points: [{ x: elapsed, y: flow.expense }, { x: analysis.monthDays, y: analysis.forecast }], color: '#b19bf4', dashed: true });
     }
     const xTicks = [1, 5, 10, 15, 20, 25, analysis.monthDays].filter((day, index, list) => day <= analysis.monthDays && list.indexOf(day) === index).map(day => ({ x: day, label: String(day) }));
     const yMax = Math.max(budget, analysis.forecast, flow.expense, 1) * 1.08;
@@ -755,7 +883,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       title: `فلوسك بتخلص على إيقاع إيه في ${monthName}`,
       tag: `يوم ${elapsed} من ${analysis.monthDays}`,
       body: `${legend([{ label: 'اللي صرفته فعلاً', color: '#79e2c0' }, ...(budget > 0 ? [{ label: 'خطة الشهر', color: '#f0c273' }] : []), ...(analysis.isCurrentMonth && analysis.forecast > 0 ? [{ label: 'المتوقع', color: '#b19bf4' }] : [])])}`
-        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', width: chartWidth, height: chartHeight })}</div>`,
+        + `<div class="ins-chart">${lineChartSVG({ series, xMax: analysis.monthDays, xTicks, yMax, label: 'الصرف التراكمي مقابل الخطة', format: money, xLabel: day => `يوم ${day}`, width: chartWidth, height: chartHeight })}</div>`,
       note: budget > 0
         ? `الخط المتقطع الكهرماني هو خطة الشهر (${money(budget)}) موزعة على ${analysis.monthDays} يوم. طالما الخط الأخضر تحته، انت جوه الخطة.`
         : 'مفيش سقوف فئات محددة، فمفيش خط خطة. حدد سقوفك من صفحة الميزانية وهنا هيظهر خط الخطة.',
@@ -772,7 +900,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       title: 'الصرف اليومي ومتوسط آخر ٧ أيام',
       tag: `أعلى يوم ${money(Math.max(...daily.map(row => row.amount)))}`,
       body: `${legend([{ label: 'صرف اليوم', color: '#79e2c0' }, { label: 'متوسط ٧ أيام', color: '#f0c273' }])}`
-        + `<div class="ins-chart">${barsWithCurveSVG({ bars, curve, xMax: analysis.monthDays, xTicks, label: 'الصرف اليومي ومتوسط ٧ أيام', width: chartWidth, height: chartHeight })}</div>`,
+        + `<div class="ins-chart">${barsWithCurveSVG({ bars, curve, xMax: analysis.monthDays, xTicks, label: 'الصرف اليومي ومتوسط ٧ أيام', format: money, width: chartWidth, height: chartHeight })}</div>`,
       note: 'الأعمدة هي صرف كل يوم، والخط الكهرماني متوسط آخر ٧ أيام: لما يطلع فوق الأعمدة يبقى الصرف زاد، ولما ينزل يبقى الدنيا هديت.',
     }));
   }
@@ -782,7 +910,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
   const rest = categories.rows.slice(7);
   if (rest.length) donutSlices.push({ label: 'حاجات تانية', value: rest.reduce((sum, row) => sum + row.amount, 0), color: '#7a8b82' });
   const donutBody = categories.rows.length
-    ? `<div class="ins-split"><div class="ins-donut">${donutSVG({ slices: donutSlices, centerValue: money(categories.total), centerLabel: 'مصروف الشهر', label: 'توزيع المصروف على الفئات', size: wide ? 210 : 176 })}</div>`
+    ? `<div class="ins-split"><div class="ins-donut">${donutSVG({ slices: donutSlices, centerValue: money(categories.total), centerLabel: 'مصروف الشهر', label: 'توزيع المصروف على الفئات', format: money, size: wide ? 210 : 176 })}</div>`
       + `<div class="ins-donut-legend">${donutSlices.map(slice => `<div class="ins-dl-row"><i style="background:${slice.color}"></i><span class="ins-dl-name">${esc(slice.label)}</span><strong>${esc(money(slice.value))}</strong><span class="ins-dl-share">${esc(percent(categories.total > 0 ? (slice.value / categories.total) * 100 : 0))}</span></div>`).join('')}</div></div>`
     : emptyBlock('مفيش مصروف مسجل في الشهر ده، فمفيش توزيع.');
 
@@ -833,7 +961,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
       eyebrow: 'العادة',
       title: 'صرفك على أيام الأسبوع',
       tag: heaviest && heaviest.amount > 0 ? `أتقل يوم ${heaviest.label}` : 'مفيش صرف',
-      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', width: chartWidth, height: wide ? 230 : 190 })}</div>`,
+      body: `<div class="ins-chart">${groupedBarsSVG({ groups: weekdayGroups, series: [{ label: 'صرف', color: '#78c9ef' }], label: 'الصرف على أيام الأسبوع', format: money, width: chartWidth, height: wide ? 230 : 190 })}</div>`,
       note: heaviest && heaviest.amount > 0
         ? `${heaviest.label} هو أتقل يوم بـ ${money(heaviest.amount)} (${percent(heaviest.share)} من صرف الشهر). ${weekdays.days.filter(day => day.amount === 0).length} من أيام الأسبوع مفيش فيهم صرف خالص.`
         : 'مفيش صرف مسجل الشهر ده.',
@@ -843,7 +971,7 @@ export function renderInsightsPage(analysis, fmt = {}) {
   /* 9) فلوسك واقفة فين */
   const allocationRows = allocation.assets.map(row => `<div class="ins-alloc-row"><i style="background:${row.color}"></i><span>${esc(row.label)}</span><strong>${esc(money(row.amount))}</strong><span class="ins-dl-share">${esc(percent(row.share))}</span></div>`).join('');
   const allocationBar = allocation.totalAssets > 0
-    ? `<div class="ins-alloc-bar">${allocation.assets.map(row => `<span style="width:${row.share}%;background:${row.color}" title="${esc(row.label)}"></span>`).join('')}</div>`
+    ? `<div class="ins-alloc-bar">${allocation.assets.map(row => `<span style="width:${row.share}%;background:${row.color}" data-tip="${esc(`${row.label}: ${money(row.amount)} · ${percent(row.share)}`)}" title="${esc(row.label)}"></span>`).join('')}</div>`
     : emptyBlock('مفيش أصول مسجلة.');
   parts.push(panel({
     eyebrow: 'الصورة الكبيرة',

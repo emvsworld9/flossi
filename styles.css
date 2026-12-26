@@ -1094,6 +1094,24 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .ch-svg text.ch-flag { fill: var(--text-soft); font-size: 9px; font-weight: 700; }
 .ch-svg text.ch-center-value { fill: var(--text); font-size: 13px; font-weight: 800; }
 .ch-svg text.ch-center-label { fill: var(--muted); font-size: 8.5px; }
+/* التلميح: رقم المكان اللي انت واقف عليه في أي رسم، بالماوس أو بالإصبع. */
+.ch-svg [data-tip], .ins-alloc-bar span[data-tip] { cursor: pointer; }
+.ch-hit { fill: transparent; pointer-events: all; }
+.ch-slice-hit { pointer-events: stroke; }
+.chart-tip { position: fixed; z-index: 70; max-width: min(270px, calc(100vw - 22px)); padding: 7px 11px; border: 1px solid rgba(121,226,192,.3); border-radius: 10px; background: rgba(14,22,30,.97); color: var(--text); font-size: 11px; font-weight: 650; line-height: 1.6; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,.46); pointer-events: none; }
+.chart-tip[hidden] { display: none; }
+/* مطابقة التراكمي مع كاش المحافظ */
+.ins-bridge { display: grid; gap: 1px; margin: 2px 0 0; }
+.ins-bridge-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.022); font-size: 10.5px; }
+.ins-bridge-label { display: grid; gap: 2px; color: var(--text-soft); }
+.ins-bridge-label small { color: var(--faint); font-size: 8.5px; }
+.ins-bridge-row strong { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ins-bridge-row.is-total { border-color: rgba(121,226,192,.2); background: rgba(121,226,192,.06); }
+.ins-bridge-row.is-cash { border-color: rgba(121,226,192,.34); background: rgba(121,226,192,.11); }
+.ins-bridge-row.is-cash strong { color: var(--mint); }
+.ins-bridge-row.is-gap { border-style: dashed; background: transparent; }
+.ins-bridge-note { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.9; }
+.ins-sub-title { margin: 16px 0 4px; color: var(--text-soft); font-size: 10.5px; font-weight: 700; }
 .ch-empty { padding: 26px 10px; color: var(--faint); text-align: center; font-size: 11px; }
 .ins-table { display: grid; margin-top: 12px; border-top: 1px solid var(--line); }
 .ins-tr { display: grid; grid-template-columns: 1fr .95fr .95fr .95fr; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 10px; }

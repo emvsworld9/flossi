@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildInsights, compactNumber, dailySpending, donutSVG, groupedBarsSVG, lineChartSVG, monthFlow,
-  monthRange, monthlyFlows, movingAverage, niceTicks, renderInsightsPage, weekdayProfile,
+  barsWithCurveSVG, buildInsights, compactNumber, cumulativeReconciliation, dailySpending, donutSVG,
+  groupedBarsSVG, ledgerTotals, lineChartSVG, monthFlow, monthRange, monthlyFlows, movingAverage,
+  niceTicks, parkedMoney, renderInsightsPage, walletCash, weekdayProfile,
 } from '../src/insights.js';
 
 const transactions = [
@@ -110,4 +111,80 @@ test('شهر فاضي بيعرض رسالة بدل رسومات فاضية', () 
   const html = renderInsightsPage(analysis, { money: value => `${Math.round(Number(value) || 0)} ج.م`, percent: value => `${Math.round(Number(value) || 0)}%`, monthLabel: () => 'ديسمبر 2026' });
   assert.match(html, /مفيش حركات مسجلة/);
   assert.equal(html.includes('undefined'), false);
+});
+
+
+test('كل عنصر في الرسومات شايل رقمه في data-tip عشان التلميح باللمس أو بالماوس', () => {
+  const bars = groupedBarsSVG({ groups: [{ label: 'ديسمبر', values: [2000, 150] }], series: [{ label: 'دخل', color: '#79e2c0' }, { label: 'مصروف', color: '#f092a4' }] });
+  assert.equal((bars.match(/data-tip="/g) || []).length, 2);
+  assert.match(bars, /data-tip="ديسمبر · مصروف: 150"/);
+  const line = lineChartSVG({
+    series: [{ label: 'دخل', points: [{ x: 1, y: 100 }, { x: 2, y: 300 }], color: '#79e2c0' }],
+    xMax: 2,
+    xTicks: [{ x: 1, label: 'نوفمبر' }, { x: 2, label: 'ديسمبر' }],
+  });
+  assert.equal((line.match(/class="ch-hit"/g) || []).length, 2, 'لكل نقطة منطقة التقاط فوق الخط');
+  assert.match(line, /data-tip="ديسمبر — دخل 300"/);
+  const donut = donutSVG({ slices: [{ label: 'اكل', value: 60, color: '#79e2c0' }, { label: 'مواصلات', value: 40, color: '#78c9ef' }] });
+  assert.equal((donut.match(/class="ch-slice-hit"/g) || []).length, 2, 'لكل قطاع حلقة التقاط أعرض من الحلقة');
+  assert.match(donut, /اكل: 60 · 60%/);
+  const daily = barsWithCurveSVG({ bars: [{ x: 1, value: 50, label: 'يوم 1: 50 ج.م' }], curve: [50], xMax: 2, xTicks: [] });
+  assert.match(daily, /class="ch-hit"/);
+  assert.match(daily, /يوم 1: 50 ج.م · متوسط ٧ أيام 50/);
+});
+
+test('المطابقة بتربط التراكمي بكاش المحافظ وتفهم المدخر والاستثمار', () => {
+  const recon = cumulativeReconciliation({
+    transactions: [
+      { id: 1, date: '2026-11-01', type: 'income', amount: 3000, currency: 'EGP' },
+      { id: 2, date: '2026-11-10', type: 'expense', amount: 500, currency: 'EGP' },
+      { id: 3, date: '2026-12-01', type: 'withdrawal', amount: 200, currency: 'EGP' },
+    ],
+    wallets: [{ key: 'w1', name: 'كاش', balance: 1000, currency: 'EGP' }],
+    goals: [{ saved: 800, linkedSaved: 800 }],
+    investments: [{ linkedCost: 500, value: 700, currency: 'EGP' }],
+  });
+  assert.equal(recon.ledger.net, 2300);
+  assert.equal(recon.parked.total, 1300);
+  assert.equal(recon.expected, 1000);
+  assert.equal(recon.cash, 1000);
+  assert.equal(recon.gap, 0);
+  assert.equal(recon.reconciled, true);
+});
+
+test('الفرق بين التراكمي والمحافظ بيطلع بالجنيه ومش بيتخفي', () => {
+  const recon = cumulativeReconciliation({
+    transactions: [{ date: '2026-12-01', type: 'income', amount: 500, currency: 'EGP' }],
+    wallets: [{ balance: 700, currency: 'EGP' }],
+  });
+  assert.equal(recon.expected, 500);
+  assert.equal(recon.cash, 700);
+  assert.equal(recon.gap, 200);
+  assert.equal(recon.reconciled, false);
+  assert.equal(ledgerTotals({ transactions: [] }).monthCount, 0);
+  assert.equal(parkedMoney({ goals: [{ saved: 100 }], investments: [] }).total, 0);
+  assert.equal(walletCash({ wallets: [{ balance: 300, currency: 'USD' }], rates: { USD: 50 } }), 15000);
+});
+
+test('صفحة التحليلات بتعرض المطابقة مش رقم «اللي فضل معاك» على الهوا', () => {
+  const analysis = buildInsights({
+    state: {
+      transactions,
+      rates: {},
+      wallets: [{ key: 'w1', name: 'كاش', balance: 700, currency: 'EGP' }],
+      goals: [{ saved: 300, linkedSaved: 300 }],
+      investments: [],
+    },
+    monthKey: '2026-12',
+    today: '2026-12-10',
+  });
+  const html = renderInsightsPage(analysis, {
+    money: value => `${Math.round(Number(value) || 0)} ج.م`,
+    percent: value => `${Math.round(Number(value) || 0)}%`,
+    monthLabel: () => 'ديسمبر 2026',
+  });
+  assert.match(html, /التراكمي: من حركاتك لكاش محافظك/);
+  assert.match(html, /كاش المحافظ فعلاً/);
+  assert.match(html, /الفرق اللي الحركات مش شايفاه/);
+  assert.equal(html.includes('اللي فضل معاك شهر ورا شهر'), false, 'اللبس القديم اتشال');
 });

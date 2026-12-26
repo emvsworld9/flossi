@@ -37,12 +37,12 @@ import {
   migrateCartToGoals,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261226e';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226e';
-import { mountExtendedFeatures } from './extended.js?v=20261226e';
-import { mountDatePickers } from './datepicker.js?v=20261226e';
-import { goalAnalytics } from './goal-analytics.js?v=20261226e';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261226e';
+} from './finance.js?v=20261226f';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261226f';
+import { mountExtendedFeatures } from './extended.js?v=20261226f';
+import { mountDatePickers } from './datepicker.js?v=20261226f';
+import { goalAnalytics } from './goal-analytics.js?v=20261226f';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261226f';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -352,7 +352,7 @@ function showPage(page, { push = false } = {}) {
   document.querySelectorAll('.nav-link[data-page]').forEach(button => button.classList.toggle('is-active', button.dataset.page === page));
   setMoreMenuOpen(false);
   const moreToggle = byId('mobileMoreToggle');
-  if (moreToggle) moreToggle.classList.toggle('is-active', ['withdrawals', 'weekly', 'debts', 'investments', 'insights', 'categories', 'recurring', 'settings'].includes(page));
+  if (moreToggle) moreToggle.classList.toggle('is-active', ['withdrawals', 'weekly', 'debts', 'investments', 'categories', 'recurring', 'transactions', 'settings'].includes(page));
   byId('pageTitle').textContent = PAGE_META[page][0];
   byId('topbarEyebrow').textContent = PAGE_META[page][1];
   if (push) {
@@ -914,6 +914,68 @@ function renderAnalytics() {
     dateLabel: formatDate,
     wide: window.innerWidth >= 720,
   });
+}
+
+/**
+ * تلميح الأرقام على الرسومات: أي عنصر في الرسومات عليه data-tip بيظهر رقمه
+ * لما تقف عليه بالماوس أو تلمسه بالإصبع. الأرقام نفسها جاية من insights.js،
+ * وده بس الطبقة اللي بتعرضها في مكانها على الشاشة.
+ */
+function initChartTooltips() {
+  const host = byId('insightsBody');
+  if (!host || host.dataset.chartTipReady === '1') return;
+  host.dataset.chartTipReady = '1';
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip';
+  tip.setAttribute('role', 'status');
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  let hideTimer = 0;
+  const hide = () => {
+    clearTimeout(hideTimer);
+    tip.hidden = true;
+  };
+  const scheduleHide = (delay = 2800) => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(hide, delay);
+  };
+  const show = (target, x, y) => {
+    const text = target.getAttribute('data-tip');
+    if (!text) return;
+    clearTimeout(hideTimer);
+    if (tip.textContent !== text) tip.textContent = text;
+    tip.hidden = false;
+    const box = tip.getBoundingClientRect();
+    const pad = 10;
+    const left = Math.max(pad, Math.min(window.innerWidth - box.width - pad, x - box.width / 2));
+    let top = y - box.height - 14;
+    if (top < pad) top = y + 20;
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  };
+  host.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch') return;
+    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    if (target) show(target, event.clientX, event.clientY);
+  });
+  host.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch') return;
+    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    if (target) show(target, event.clientX, event.clientY);
+    else hide();
+  });
+  host.addEventListener('pointerdown', event => {
+    const target = event.target.closest ? event.target.closest('[data-tip]') : null;
+    if (!target) {
+      hide();
+      return;
+    }
+    show(target, event.clientX, event.clientY);
+    scheduleHide();
+  });
+  host.addEventListener('pointerleave', hide);
+  window.addEventListener('scroll', hide, { passive: true });
+  window.addEventListener('resize', hide);
 }
 
 function renderSettings() {
@@ -2085,6 +2147,7 @@ async function init() {
   initEvents();
   mountDatePickers({ today: getCairoDate });
   initPullToRefresh();
+  initChartTooltips();
   renderAll();
   showPage(getPageFromUrl());
   if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
