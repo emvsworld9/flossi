@@ -907,6 +907,52 @@ export function withdrawalSummary({ transactions = [], monthKey = currentMonthKe
 }
 
 /**
+ * مبلغ بعملة الدين بالعملة اللي المحفظة شغالة بيها (الدين ممكن يكون بالدولار والمحفظة بالجنيه).
+ */
+export function walletAmountIn(amount, currency = 'EGP', walletCurrency = 'EGP', rates = {}) {
+  const egp = toEGP(amount, currency, rates);
+  if (String(walletCurrency || 'EGP').toUpperCase() === 'USD') return egp / normalizeUsdRate(rates?.USD);
+  return egp;
+}
+
+/**
+ * سداد دين أو تحصيله على محفظة واحدة (طلب أيمن، ٢٧ ديسمبر ٢٠٢٦).
+ *
+ * • «ديون عليّ» (dir='owe'): المبلغ بيتخصم من المحفظة اللي اختارها، ومفيش حركة معاملات
+ *   خالص — فمايتحسبش في مصروف اليوم ولا الشهر ولا السحوبات ولا أي رقم تاني، لأنه دين مش مصروف.
+ * • «فلوس ليا عند ناس» (dir='lent'): المبلغ بيتزوّد في المحفظة، وبيتسجل حركة دخل عادية،
+ *   فبيتحسب دخل زي أي دخل تاني.
+ *
+ * بيرجّع رصيد المحفظة الجديد والحركة اللي تتسجل (أو null لو مفيش)، من غير ما يلمس أي حاجة بنفسه.
+ */
+export function planDebtSettlement({ dir = 'owe', debt = {}, paid = 0, wallet = null, rates = {}, date = '' } = {}) {
+  const amount = Number(paid) || 0;
+  const currency = debt?.currency || 'EGP';
+  const collecting = dir === 'lent';
+  const walletAmount = Math.round(walletAmountIn(amount, currency, wallet?.currency || 'EGP', rates) * 100) / 100;
+  const current = Number(wallet?.balance) || 0;
+  if (!collecting && wallet && current + 0.0001 < walletAmount) {
+    return { ok: false, error: 'insufficient', walletAmount, balance: null, transaction: null };
+  }
+  if (!wallet) return { ok: true, walletAmount, balance: null, transaction: null };
+  if (collecting) {
+    const name = String(debt?.name || '').trim();
+    return {
+      ok: true,
+      walletAmount,
+      balance: Math.round((current + walletAmount) * 100) / 100,
+      transaction: {
+        desc: name ? `تحصيل دين من «${name}»` : 'تحصيل دين',
+        amount, currency, type: 'income', cat: '', catKey: '',
+        wallet: wallet.key, toWallet: '', date,
+        note: String(debt?.reason || debt?.note || '').trim(),
+      },
+    };
+  }
+  return { ok: true, walletAmount, balance: Math.round((current - walletAmount) * 100) / 100, transaction: null };
+}
+
+/**
  * «الادخار»: المبلغ اللي بيتحوّل من محفظة لهدف ادخار.
  * linkedSaved هو الجزء اللي خرج من محفظة فعلاً — مش كل المدخر — عشان الأصول
  * تتحسب مرة واحدة بس: المحفظة نقصت والمدخر زاد بنفس المبلغ.
