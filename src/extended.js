@@ -25,11 +25,13 @@ import {
   recurringDayResolution,
   normalizeUsdRate,
   planDebtSettlement,
+  planDebtLending,
+  planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261227a';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261227a';
-import { mountScrollStrip } from './scroll-strip.js?v=20261227a';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261227a';
+} from './finance.js?v=20261227b';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261227b';
+import { mountScrollStrip } from './scroll-strip.js?v=20261227b';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261227b';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -426,13 +428,17 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const due = debt.dueDate ? `الاستحقاق ${escapeHTML(formatDate(debt.dueDate))}` : `بدأ ${escapeHTML(formatDate(debt.date))}`;
       const status = debt.status === 'late' ? 'متأخر' : debt.status === 'soon' ? 'قريب' : debt.status === 'paid' || amount <= 0 ? 'اتسدد' : 'منتظم';
       const statusClass = debt.status === 'late' ? 'is-danger' : debt.status === 'soon' ? 'is-warning' : debt.status === 'paid' || amount <= 0 ? 'is-good' : '';
+      // سلفة اتسجلت من محفظة: بيفتكر سلف منين بكام، والمبلغ ده اتخصم من الرصيد وقت التسجيل.
+      const lendLine = dir === 'lent' && debt.lendWalletName
+        ? `<small class="debt-payment-note">سلفت من «${escapeHTML(debt.lendWalletName)}»${Number(debt.lendWalletAmount) > 0 ? ` · ${escapeHTML(nativeMoney(debt.lendWalletAmount, debt.lendWalletCurrency || 'EGP'))} اتخصمت من الرصيد` : ''}</small>`
+        : '';
       // آخر سداد/تحصيل: المبلغ والمحفظة اللي اتحرك منها أو ليها، عشان يفتكر الحركة من غير ما يدوّر.
       const payments = list(debt.payments);
       const lastPayment = payments[payments.length - 1];
       const settlementLine = lastPayment
         ? `<small class="debt-payment-note">${dir === 'owe' ? 'آخر سداد' : 'آخر تحصيل'} ${escapeHTML(nativeMoney(lastPayment.amount, lastPayment.currency || debt.currency || 'EGP'))}${lastPayment.walletName ? ` · ${dir === 'owe' ? 'من' : 'في'} «${escapeHTML(lastPayment.walletName)}»` : ''}</small>`
         : '';
-      return `<article class="debt-item-new"><div class="debt-avatar-new">${escapeHTML((debt.name || '؟').trim().slice(0, 1))}</div><div class="debt-copy"><strong>${escapeHTML(debt.name || 'بدون اسم')}</strong><small>${escapeHTML(debt.reason || debt.note || 'بدون ملاحظة')} · ${due}</small>${settlementLine}<span class="debt-status ${statusClass}">${status}</span></div><div class="debt-amount-copy"><strong>${escapeHTML(nativeMoney(amount, debt.currency || 'EGP'))}</strong><div class="row-actions"><button type="button" class="tx-action" data-action="partial-debt" data-dir="${dir}" data-index="${index}" aria-label="تسجيل سداد">↙</button><button type="button" class="tx-action" data-action="edit-debt" data-dir="${dir}" data-index="${index}" aria-label="تعديل">✎</button><button type="button" class="tx-action danger" data-action="delete-debt" data-dir="${dir}" data-index="${index}" aria-label="حذف">×</button></div></div></article>`;
+      return `<article class="debt-item-new"><div class="debt-avatar-new">${escapeHTML((debt.name || '؟').trim().slice(0, 1))}</div><div class="debt-copy"><strong>${escapeHTML(debt.name || 'بدون اسم')}</strong><small>${escapeHTML(debt.reason || debt.note || 'بدون ملاحظة')} · ${due}</small>${lendLine}${settlementLine}<span class="debt-status ${statusClass}">${status}</span></div><div class="debt-amount-copy"><strong>${escapeHTML(nativeMoney(amount, debt.currency || 'EGP'))}</strong><div class="row-actions"><button type="button" class="tx-action" data-action="partial-debt" data-dir="${dir}" data-index="${index}" aria-label="تسجيل سداد">↙</button><button type="button" class="tx-action" data-action="edit-debt" data-dir="${dir}" data-index="${index}" aria-label="تعديل">✎</button><button type="button" class="tx-action danger" data-action="delete-debt" data-dir="${dir}" data-index="${index}" aria-label="حذف">×</button></div></div></article>`;
     }).join('');
   }
 
@@ -451,7 +457,38 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('debtName').value = old?.name || ''; $('debtAmount').value = old?.amount ?? '';
     $('debtCurrency').value = old?.currency || 'EGP'; $('debtDate').value = old?.date || today();
     $('debtDueDate').value = old?.dueDate || ''; $('debtStatus').value = old?.status || 'ok'; $('debtNote').value = old?.reason || old?.note || '';
+    syncDebtWalletPicker(dir, old);
     show('debtDialog');
+  }
+
+  /**
+   * اختيار المحفظة اللي سلفت منها، بيظهر بس وقت تسجيل «فلوس ليا عند الناس» جديد.
+   * «دين عليّ» فلوس داخلة مش خارجة، والدين القديم بيتعدل من غير ما يلمس أي رصيد.
+   */
+  function syncDebtWalletPicker(dir, old) {
+    const wrap = $('debtWalletWrap'), hint = $('debtWalletHint'), select = $('debtWallet');
+    if (!wrap || !hint || !select) return;
+    const wallets = list(state().wallets);
+    if (dir !== 'lent' || old) {
+      select.innerHTML = '';
+      wrap.classList.add('is-hidden');
+      const from = old?.lendWalletName ? `المبلغ ده اتخصم من «${old.lendWalletName}» وقت ما سجلته.` : '';
+      hint.textContent = from;
+      hint.classList.toggle('is-hidden', !from);
+      return;
+    }
+    if (!wallets.length) {
+      select.innerHTML = '';
+      wrap.classList.add('is-hidden');
+      hint.textContent = 'مفيش محافظ مسجلة — الدين هيتسجل من غير ما يتحرك أي رصيد. أضف محفظة عشان المبلغ يتخصم منها.';
+      hint.classList.remove('is-hidden');
+      return;
+    }
+    select.innerHTML = wallets.map(wallet => `<option value="${escapeHTML(wallet.key)}">${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(nativeMoney(wallet.balance, wallet.currency || 'EGP'))}</option>`).join('');
+    select.value = String(defaultCashWallet()?.key || wallets[0].key);
+    wrap.classList.remove('is-hidden');
+    hint.textContent = 'المبلغ هيتخصم من المحفظة دي وقت التسجيل، ومش هيتحسب في مصروف اليوم ولا الشهر ولا السحوبات — لأنه دين مش مصروف.';
+    hint.classList.remove('is-hidden');
   }
 
   function saveDebt(event) {
@@ -464,8 +501,29 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const note = $('debtNote').value.trim();
     const debt = { ...(old || {}), name: $('debtName').value.trim(), amount, originalAmount: old?.originalAmount ?? amount, currency: $('debtCurrency').value, dir, date: safeDate($('debtDate').value), dueDate: $('debtDueDate').value, reason: note, note, status: amount <= 0 ? 'paid' : $('debtStatus').value };
     if (!debt.name) { toast('اكتب اسم الشخص أو الجهة.', 'error'); return; }
+    // سلفة جديدة: المبلغ بيتخصم من المحفظة اللي اختارها من غير أي حركة معاملات.
+    let lentWallet = null;
+    if (!old && dir === 'lent') {
+      const wallets = list(state().wallets);
+      const wallet = wallets.length ? walletFor($('debtWallet').value) : null;
+      if (wallets.length && !wallet) { toast('اختار المحفظة اللي سلفت منها.', 'error'); return; }
+      if (wallet) {
+        const plan = planDebtLending({ debt, wallet, rates: state().rates });
+        if (!plan.ok) { toast(`رصيد «${wallet.name || 'المحفظة'}» مش كافي للمبلغ ده — راجع الرصيد أو قلّل المبلغ.`, 'error'); return; }
+        wallet.balance = plan.balance;
+        lentWallet = wallet;
+        debt.lendWallet = wallet.key; debt.lendWalletName = wallet.name || '';
+        debt.lendWalletAmount = plan.walletAmount; debt.lendWalletCurrency = wallet.currency || 'EGP';
+        debt.lendDate = debt.date;
+      }
+    }
     if (old) collection[index] = debt; else collection.unshift(debt);
-    close('debtDialog'); commitChanges(old ? 'تم تحديث الدين.' : 'تم تسجيل الدين.');
+    close('debtDialog');
+    commitChanges(old
+      ? 'تم تحديث الدين.'
+      : lentWallet
+        ? `اتسجل الدين — المبلغ اتخصم من «${lentWallet.name || 'المحفظة'}» ومش محسوب في مصروف ولا سحوبات.`
+        : 'تم تسجيل الدين.');
   }
 
   /**
@@ -533,9 +591,17 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function deleteDebt(dir, index) {
-    const debts = debtList(dir); if (!debts[index]) return;
-    if (!confirm(`حذف الدين المسجل باسم «${debts[index].name || 'بدون اسم'}»؟`)) return;
-    debts.splice(index, 1); commitChanges('تم حذف الدين.');
+    const debts = debtList(dir); const debt = debts[index]; if (!debt) return;
+    // الدين اللي اتسجل من محفظة: المتبقي منه بيرجع لرصيدها، عشان المسح مايسيبش فلوس ناقصة.
+    const wallet = debt.lendWallet ? walletFor(debt.lendWallet) : null;
+    const refund = wallet && Number(debt.amount) > 0 ? planDebtLendingRefund({ debt, wallet, rates: state().rates }) : null;
+    const refundLine = refund ? `\nالمتبقي (${nativeMoney(refund.walletAmount, wallet.currency || 'EGP')}) هيرجع لرصيد «${wallet.name || 'المحفظة'}».` : '';
+    if (!confirm(`حذف الدين المسجل باسم «${debt.name || 'بدون اسم'}»؟${refundLine}`)) return;
+    if (refund) wallet.balance = refund.balance;
+    debts.splice(index, 1);
+    commitChanges(refund
+      ? `اتحذف الدين ورجع ${nativeMoney(refund.walletAmount, wallet.currency || 'EGP')} لرصيد «${wallet.name || 'المحفظة'}».`
+      : 'تم حذف الدين.');
   }
 
   function renderInvestments() {

@@ -953,6 +953,34 @@ export function planDebtSettlement({ dir = 'owe', debt = {}, paid = 0, wallet = 
 }
 
 /**
+ * سلفة جديدة لحد (طلب أيمن، ٢٧ ديسمبر ٢٠٢٦): وقت ما بيسجّل «فلوس ليا عند الناس» بيقول
+ * سلف من أنهي محفظة. المبلغ بيتخصم من رصيدها وقت التسجيل نفسه، ومفيش حركة معاملات خالص —
+ * فمايتحسبش في مصروف اليوم ولا الشهر ولا السحوبات ولا أي فئة، لأنه دين مش مصروف.
+ * نفس حساب سداد الدين، بس في لحظة إنشاء الدين.
+ *
+ * بيرجّع رصيد المحفظة الجديد، من غير ما يلمس أي حاجة بنفسه.
+ */
+export function planDebtLending({ debt = {}, wallet = null, rates = {}, amount = null } = {}) {
+  const value = amount === null || amount === undefined ? Number(debt?.amount) || 0 : Number(amount) || 0;
+  const walletAmount = Math.round(walletAmountIn(value, debt?.currency || 'EGP', wallet?.currency || 'EGP', rates) * 100) / 100;
+  const current = Number(wallet?.balance) || 0;
+  if (!wallet) return { ok: true, walletAmount, balance: null };
+  if (current + 0.0001 < walletAmount) return { ok: false, error: 'insufficient', walletAmount, balance: null };
+  return { ok: true, walletAmount, balance: Math.round((current - walletAmount) * 100) / 100 };
+}
+
+/**
+ * حذف دين اتسجل من محفظة: المتبقي منه بيرجع لرصيد نفس المحفظة،
+ * عشان مسح الدين مايسيبش فلوس ناقصة من غير سبب.
+ */
+export function planDebtLendingRefund({ debt = {}, wallet = null, rates = {} } = {}) {
+  const remaining = Math.max(0, Number(debt?.amount) || 0);
+  const walletAmount = Math.round(walletAmountIn(remaining, debt?.currency || 'EGP', wallet?.currency || 'EGP', rates) * 100) / 100;
+  if (!wallet) return { walletAmount, balance: null };
+  return { walletAmount, balance: Math.round(((Number(wallet?.balance) || 0) + walletAmount) * 100) / 100 };
+}
+
+/**
  * «الادخار»: المبلغ اللي بيتحوّل من محفظة لهدف ادخار.
  * linkedSaved هو الجزء اللي خرج من محفظة فعلاً — مش كل المدخر — عشان الأصول
  * تتحسب مرة واحدة بس: المحفظة نقصت والمدخر زاد بنفس المبلغ.
