@@ -197,15 +197,16 @@ function _cleanRate(value) {
   return { USD: Math.round(USD * 100) / 100, at: String(value.at || "") };
 }
 
-/** السعر التلقائي ملك السكريبت: جهاز قديم مايمسحهوش. اليدوي ملك أيمن: آخر تغيير بيكسب. */
+/** السعر التلقائي بياخد الأحدث من الاتنين: السكريبت أو جهاز جاب سعر أحدث منه. */
 function _mergeRates(previous, incoming) {
   previous = previous || {};
   incoming = incoming || {};
-  var auto = null;
   var prevAuto = _cleanRate(previous.auto);
-  if (prevAuto) {
-    auto = { USD: prevAuto.USD, at: prevAuto.at, source: String(previous.auto.source || ""), sources: previous.auto.sources || [] };
-  }
+  var incAuto = _cleanRate(incoming.auto);
+  var auto = null;
+  var autoFromIncoming = !!(incAuto && (!prevAuto || Date.parse(incAuto.at || "") > Date.parse(prevAuto.at || "")));
+  if (autoFromIncoming) auto = { USD: incAuto.USD, at: incAuto.at, source: String(incoming.auto.source || ""), sources: incoming.auto.sources || [] };
+  else if (prevAuto) auto = { USD: prevAuto.USD, at: prevAuto.at, source: String(previous.auto.source || ""), sources: previous.auto.sources || [] };
   var manual;
   if (Object.prototype.hasOwnProperty.call(incoming, "manual")) manual = _cleanRate(incoming.manual);
   else manual = _cleanRate(previous.manual);
@@ -215,8 +216,10 @@ function _mergeRates(previous, incoming) {
   var USD = manual ? manual.USD : (auto ? auto.USD : Number(incoming.USD !== undefined ? incoming.USD : previous.USD));
   if (!isFinite(USD) || USD <= 0 || USD > 999) USD = 49.15;
   var out = { USD: Math.round(USD * 100) / 100, airtmSpread: spread, auto: auto, manual: manual };
-  if (previous.autoAttemptAt) out.autoAttemptAt = String(previous.autoAttemptAt);
-  if (previous.autoError) out.autoError = String(previous.autoError);
+  var attempt = autoFromIncoming ? incoming.autoAttemptAt : previous.autoAttemptAt;
+  if (attempt) out.autoAttemptAt = String(attempt);
+  var autoError = autoFromIncoming ? incoming.autoError : previous.autoError;
+  if (autoError) out.autoError = String(autoError);
   return out;
 }
 

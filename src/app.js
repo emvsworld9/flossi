@@ -32,6 +32,7 @@ import {
   normalizeUsdRate,
   normalizeAirtmSpread,
   normalizeRates,
+  rateAutoDue,
   rateAutoStale,
   walletUsdRate,
   walletEgpValue,
@@ -1629,6 +1630,8 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
   if (recurringAlign.changed) toast('الحركة اللي اتسجلت من القالب المتكرر اتبعتت نوعه الجديد.');
   if (data.exportedAt) byId('lastSyncLabel').textContent = formatSyncTime(data.exportedAt);
   if (normalizedCategories.changed || sheetStillListsDeleted || cartMerge.migrated || recurringAlign.changed) queueSync();
+  // بعد أي تحميل من الشيت: لو السعر التلقائي عدّى ٧ ساعات، بنجيبه من المتصفح فوراً.
+  void refreshUsdRateFromMarket();
   closeDailyPromptIfAnswered();
   return true;
 }
@@ -2270,6 +2273,72 @@ function clearUsdRateManual() {
     : 'اتمسح السعر اليدوي. اضغط «جيب السعر دلوقتي» عشان يجيب سعر جديد.');
 }
 
+/* السعر من المتصفح مباشرة: مصدرين مفتوحين بدون مفتاح، والوسيط بينهم لو اتفقوا.
+   الطريق ده بيكمّل التريجر: لو التريجر واقف، السعر لسه بيتحرّك أول ما يفتح التطبيق. */
+const FX_BROWSER_SOURCES = [
+  { name: 'open.er-api.com', url: 'https://open.er-api.com/v6/latest/USD', pick: data => data?.rates?.EGP },
+  { name: 'currency-api', url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json', pick: data => data?.usd?.egp },
+];
+let marketRateBusy = false;
+
+function saneEgpRate(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric < 20 || numeric > 120) return null;
+  return Math.round(numeric * 100) / 100;
+}
+
+async function fetchMarketRate() {
+  const got = await Promise.all(FX_BROWSER_SOURCES.map(async source => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      const response = await fetch(source.url, { cache: 'no-store', signal: controller.signal });
+      clearTimeout(timer);
+      if (!response.ok) return null;
+      const rate = saneEgpRate(source.pick(await response.json()));
+      return rate ? { name: source.name, rate } : null;
+    } catch { return null; }
+  }));
+  const found = got.filter(Boolean);
+  if (!found.length) return null;
+  const sorted = found.map(item => item.rate).sort((a, b) => a - b);
+  const mid = sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  const agreed = found.filter(item => Math.abs(item.rate - mid) / mid <= 0.03);
+  const used = agreed.length ? agreed : found;
+  return {
+    USD: Math.round(mid * 100) / 100,
+    at: new Date().toISOString(),
+    source: used.map(item => item.name).join(' + '),
+    sources: used.map(item => item.name),
+  };
+}
+
+/* بيتشغّل لوحده أول ما التطبيق يفتح: لو آخر تحديث عدّى ٧ ساعات ومفيش سعر يدوي شغال. */
+async function refreshUsdRateFromMarket() {
+  if (!navigator.onLine || marketRateBusy) return false;
+  if (state.rates?.manual) return false;
+  if (!rateAutoDue(state.rates)) return false;
+  marketRateBusy = true;
+  try {
+    const fresh = await fetchMarketRate();
+    if (!fresh) {
+      state.rates = normalizeRates({ ...(state.rates || {}), autoAttemptAt: new Date().toISOString(), autoError: 'مصادر السوق مش راجعة' });
+      saveLocalState();
+      renderSettings();
+      return false;
+    }
+    state.rates = normalizeRates({ ...(state.rates || {}), auto: fresh, autoAttemptAt: fresh.at, autoError: '' });
+    saveLocalState();
+    renderAll();
+    queueSync();
+    return true;
+  } finally {
+    marketRateBusy = false;
+  }
+}
+
 /* سحب السعر من السكريبت دلوقتي بدل ما نستنى التحديث الجاي. */
 async function refreshUsdRateNow() {
   if (!hasAccessKey()) {
@@ -2698,6 +2767,6 @@ async function init() {
   if (!hasLocalData() && !readOutbox() && navigator.onLine) void loadFromSheets({ silent: false, confirmReplace: false });
   if (!hasAccessKey()) setConnection('المزامنة محتاجة مفتاح الوصول — اكتبه من الإعدادات', 'idle');
   startRemoteWatch();
+  // نفس الحكاية لو مفيش تحميل من الشيت: السعر بيتجاب من المتصفح لو عدّى ٧ ساعات.
+  void refreshUsdRateFromMarket();
 }
-
-init();

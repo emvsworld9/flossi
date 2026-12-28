@@ -300,6 +300,13 @@ export function rateAutoStale(rates, now = Date.now()) {
   return now - at > 26 * 60 * 60 * 1000;
 }
 
+/** السعر التلقائي مستحق لو مفيش سعر محفوظ، أو آخر قيمة عدّت المهلة (٧ ساعات افتراضيًا). */
+export function rateAutoDue(rates, maxAgeMs = 7 * 60 * 60 * 1000) {
+  const at = Date.parse(rates?.auto?.at || '');
+  if (!Number.isFinite(at)) return true;
+  return Date.now() - at > maxAgeMs;
+}
+
 export function toEGP(amount, currency = 'EGP', rates = {}) {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return 0;

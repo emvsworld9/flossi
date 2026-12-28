@@ -7,6 +7,7 @@ import {
   normalizeAutoRate,
   normalizeManualRate,
   normalizeRates,
+  rateAutoDue,
   rateAutoStale,
   walletUsdRate,
 } from '../src/finance.js';
@@ -165,6 +166,12 @@ test('جهاز قديم مابيمسحش السعر التلقائي، والي�
   assert.equal(withManual.airtmSpread, 3);
   assert.equal(withManual.auto.USD, 53.88);
 
+  const fresher = context._mergeRates(previous, { USD: 54.2, airtmSpread: 2, auto: { USD: 54.2, at: '2026-12-28T14:00:00.000Z', source: 'currency-api' }, manual: null });
+  assert.equal(fresher.USD, 54.2, 'جهاز جاب سعر أحدث بيكسب');
+
+  const older = context._mergeRates(previous, { USD: 53.1, airtmSpread: 2, auto: { USD: 53.1, at: '2026-12-27T08:00:00.000Z', source: 'x' }, manual: null });
+  assert.equal(older.USD, 53.88, 'سعر أقدم مايرجعش بالسعر لورا');
+
   const cleared = context._mergeRates(withManual, { USD: 52, airtmSpread: 3, manual: null });
   assert.equal(cleared.manual, null);
   assert.equal(cleared.USD, 53.88, 'بعد مسح اليدوي السعر التلقائي بيرجع');
@@ -172,6 +179,16 @@ test('جهاز قديم مابيمسحش السعر التلقائي، والي�
   const empty = context._mergeRates({}, { USD: 0, airtmSpread: 'x' });
   assert.equal(empty.USD, DEFAULT_USD_RATE);
   assert.equal(empty.airtmSpread, 2);
+});
+
+test('السعر التلقائي بيتجاب من المتصفح لو عدّى ٧ ساعات', () => {
+  const fresh = { auto: { USD: 53.87, at: new Date(Date.now() - 60 * 60 * 1000).toISOString() } };
+  const due = { auto: { USD: 53.87, at: new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString() } };
+  assert.equal(rateAutoDue(fresh), false);
+  assert.equal(rateAutoDue(due), true);
+  assert.equal(rateAutoDue({}), true);
+  assert.match(app, /refreshUsdRateFromMarket/);
+  assert.match(app, /FX_BROWSER_SOURCES/);
 });
 
 test('الشاشة فيها زر السحب والرجوع وحالة السعر التلقائي، والبناء اتغيّر', () => {
