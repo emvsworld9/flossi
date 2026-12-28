@@ -3,6 +3,7 @@ import {
   LEGACY_CATEGORY_ALIASES,
   LEGACY_STORAGE_KEY,
   calculateDailyRollover,
+  calculateEgpPosition,
   calculateMonthMetrics,
   calculateWeeklyRollover,
   categoryCapOverview,
@@ -41,14 +42,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261227b';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261227b';
-import { mountExtendedFeatures } from './extended.js?v=20261227b';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261227b';
-import { mountDatePickers } from './datepicker.js?v=20261227b';
-import { mountDayPicker } from './daypicker.js?v=20261227b';
-import { goalAnalytics } from './goal-analytics.js?v=20261227b';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261227b';
+} from './finance.js?v=20261228a';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228a';
+import { mountExtendedFeatures } from './extended.js?v=20261228a';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228a';
+import { mountDatePickers } from './datepicker.js?v=20261228a';
+import { mountDayPicker } from './daypicker.js?v=20261228a';
+import { goalAnalytics } from './goal-analytics.js?v=20261228a';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228a';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -477,6 +478,36 @@ function renderDashboardCaps() {
     : '<span class="cap-strip-ok">مفيش فئة قربت من سقفها الشهر ده.</span>'}`;
 }
 
+/* «أنا معايا كام»: مجموع محافظ الجنيه ناقص الديون اللي عليه بالجنيه — نفس منطق
+   كارت الكاش، من غير أي تحويل للدولار. التفاصيل تحت الرقم عشان يشوف الرقم
+   اتحسب إزاي، مش بس النتيجة. فلوس الناس اللي عنده بتظهر في سطر لوحدها ومش
+   داخلة في الصافي لأنه سأل عن اللي معاه بعد ديونه. */
+function renderMyMoney() {
+  const net = byId('myMoneyNet');
+  if (!net) return;
+  const position = calculateEgpPosition({ wallets: state.wallets, debts: state.debts });
+  net.textContent = money(position.net);
+  net.classList.toggle('is-negative', position.net < 0);
+  const dollarText = value => `${preciseFormat.format(Number(value) || 0)} $`;
+  const parts = byId('myMoneyParts');
+  if (parts) {
+    const rows = [
+      [`محافظ الجنيه${position.egpWalletCount ? ` (${position.egpWalletCount})` : ''}`, position.walletsTotal, false],
+      [`ديون عليّ بالجنيه${position.debtCount ? ` (${position.debtCount})` : ''}`, -position.debtsTotal, true],
+    ];
+    parts.innerHTML = rows.map(([label, value, minus]) => `<li class="my-money-part${minus ? ' is-minus' : ''}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(money(value, { sign: minus }))}</strong></li>`).join('');
+  }
+  const notes = [];
+  if (position.owedToMe > 0) notes.push(`فلوس ليا عند الناس ${money(position.owedToMe)} — مش محسوبة في الرقم`);
+  if (position.foreignDebtCount > 0) notes.push(`ديون عليّ بالدولار (${dollarText(position.foreignDebtsTotal)}) مش محسوبة في الرقم`);
+  if (position.foreignWalletCount > 0) notes.push(`محافظ بالدولار (${dollarText(position.foreignWalletsTotal)}) مش داخلة في الرقم`);
+  const noteEl = byId('myMoneyNote');
+  if (noteEl) {
+    noteEl.innerHTML = notes.map(note => `<span>${escapeHTML(note)}</span>`).join('');
+    noteEl.hidden = notes.length === 0;
+  }
+}
+
 function renderDashboard() {
   const month = currentMonthKey();
   const today = getCairoDate();
@@ -549,6 +580,7 @@ function renderDashboard() {
   byId('metricSavingRate').textContent = metric.income > 0 ? `معدل الادخار ${percent(metric.savingRate)}` : 'من الدخل المسجل';
   const assets = state.wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state.rates), 0);
   byId('metricAssets').textContent = money(assets);
+  renderMyMoney();
   renderWeekChart(byId('weekChart'), month);
   renderCategoryBreakdown(byId('dashboardCategories'), month, 5);
   renderTransactionRows(byId('recentTransactions'), [...state.transactions].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id || 0) - Number(a.id || 0)).slice(0, 5));

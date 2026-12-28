@@ -1190,3 +1190,38 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
     investmentAssets, receivables, savedAssets, liabilities, totalAssets, netWorth: totalAssets - liabilities,
   };
 }
+
+/* «أنا معايا كام»: الجنيه اللي في إيده فعلاً بعد ما يشيل الديون اللي عليه.
+   زي كارت الكاش بالظبط: محافظ الجنيه بس، والديون المسجلة بالجنيه بس — من غير
+   أي تحويل للدولار. فلوس الناس اللي عنده بتتعدّ لوحدها ومش بتدخل في الصافي. */
+export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: [] } } = {}) {
+  const isEgp = value => String(value || 'EGP').toUpperCase() === 'EGP';
+  const walletList = Array.isArray(wallets) ? wallets : [];
+  const oweList = (Array.isArray(debts) ? debts.filter(debt => debt?.dir === 'owe') : (debts?.owe || []))
+    .filter(debt => (Number(debt?.amount) || 0) > 0.005);
+  const lentList = (Array.isArray(debts) ? debts.filter(debt => debt?.dir !== 'owe') : (debts?.lent || []))
+    .filter(debt => (Number(debt?.amount) || 0) > 0.005);
+
+  const egpWallets = walletList.filter(wallet => isEgp(wallet?.currency));
+  const foreignWallets = walletList.filter(wallet => !isEgp(wallet?.currency));
+  const egpOwe = oweList.filter(debt => isEgp(debt?.currency));
+  const foreignOwe = oweList.filter(debt => !isEgp(debt?.currency));
+  const egpLent = lentList.filter(debt => isEgp(debt?.currency));
+
+  const sum = values => values.reduce((total, value) => total + (Number(value) || 0), 0);
+  const walletsTotal = sum(egpWallets.map(wallet => wallet?.balance));
+  const debtsTotal = sum(egpOwe.map(debt => debt?.amount));
+  return {
+    walletsTotal,
+    egpWalletCount: egpWallets.length,
+    foreignWalletCount: foreignWallets.length,
+    foreignWalletsTotal: sum(foreignWallets.map(wallet => wallet?.balance)),
+    debtsTotal,
+    debtCount: egpOwe.length,
+    foreignDebtCount: foreignOwe.length,
+    foreignDebtsTotal: sum(foreignOwe.map(debt => debt?.amount)),
+    owedToMe: sum(egpLent.map(debt => debt?.amount)),
+    owedCount: egpLent.length,
+    net: walletsTotal - debtsTotal,
+  };
+}
