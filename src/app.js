@@ -30,6 +30,13 @@ import {
   normalizeCategoryIcons,
   categoryPickerChoices,
   normalizeUsdRate,
+  normalizeAirtmSpread,
+  walletUsdRate,
+  walletEgpValue,
+  isAirtmWallet,
+  convertAtRate,
+  transferConversion,
+  transferCredit,
   splitCategoriesForSheet,
   resolveCoreCategory,
   totalBudgetedCaps,
@@ -42,14 +49,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228d';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228d';
-import { mountExtendedFeatures } from './extended.js?v=20261228d';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228d';
-import { mountDatePickers } from './datepicker.js?v=20261228d';
-import { mountDayPicker } from './daypicker.js?v=20261228d';
-import { goalAnalytics } from './goal-analytics.js?v=20261228d';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228d';
+} from './finance.js?v=20261228e';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228e';
+import { mountExtendedFeatures } from './extended.js?v=20261228e';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228e';
+import { mountDatePickers } from './datepicker.js?v=20261228e';
+import { mountDayPicker } from './daypicker.js?v=20261228e';
+import { goalAnalytics } from './goal-analytics.js?v=20261228e';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228e';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -485,7 +492,7 @@ function renderDashboardCaps() {
 function renderMyMoney() {
   const net = byId('myMoneyNet');
   if (!net) return;
-  const position = calculateEgpPosition({ wallets: state.wallets, debts: state.debts });
+  const position = calculateEgpPosition({ wallets: state.wallets, debts: state.debts, rates: state.rates });
   net.textContent = money(position.net);
   net.classList.toggle('is-negative', position.net < 0);
   const dollarText = value => `${preciseFormat.format(Number(value) || 0)} $`;
@@ -501,6 +508,8 @@ function renderMyMoney() {
   if (position.owedToMe > 0) notes.push(`فلوس ليا عند الناس ${money(position.owedToMe)} — مش محسوبة في الرقم`);
   if (position.foreignDebtCount > 0) notes.push(`ديون عليّ بالدولار (${dollarText(position.foreignDebtsTotal)}) مش محسوبة في الرقم`);
   if (position.foreignWalletCount > 0) notes.push(`محافظ بالدولار (${dollarText(position.foreignWalletsTotal)}) مش داخلة في الرقم`);
+  // Airtm ليه سطره: مش مع محافظ الدولار، ومحسوب في أصولك بسعره هو مش بسعر التطبيق.
+  if (position.airtmCount > 0) notes.push(`Airtm ${dollarText(position.airtmUsd)} ≈ ${money(position.airtmEgp)} بسعر ${preciseFormat.format(position.airtmRate)} — مش في الرقم ده، ومحسوب في أصولك بسعره`);
   const noteEl = byId('myMoneyNote');
   if (noteEl) {
     noteEl.innerHTML = notes.map(note => `<span>${escapeHTML(note)}</span>`).join('');
@@ -578,7 +587,7 @@ function renderDashboard() {
   byId('metricSavings').textContent = money(metric.savings, { sign: true });
   byId('metricSavings').classList.toggle('is-negative', metric.savings < 0);
   byId('metricSavingRate').textContent = metric.income > 0 ? `معدل الادخار ${percent(metric.savingRate)}` : 'من الدخل المسجل';
-  const assets = state.wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state.rates), 0);
+  const assets = state.wallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, state.rates), 0);
   byId('metricAssets').textContent = money(assets);
   renderMyMoney();
   renderWeekChart(byId('weekChart'), month);
@@ -768,8 +777,9 @@ function renderTransactionRows(container, transactions) {
     const amount = toEGP(tx.amount, tx.currency, state.rates);
     const rawAmount = `${type === 'income' ? '+' : type === 'expense' || type === 'withdrawal' ? '−' : ''}${preciseFormat.format(Math.abs(Number(tx.amount) || 0))} ${escapeHTML(tx.currency || 'EGP')}`;
     const icon = type === 'income' ? '↙' : type === 'transfer' ? '⇄' : type === 'withdrawal' ? '↗' : getCategoryIcon(categoryKey);
+    const fxNote = transferFxRowNote(tx);
     const id = escapeHTML(tx.id ?? '');
-    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}${tx.auto ? ' · <span class="auto-tag">تلقائي</span>' : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : type === 'withdrawal' ? ' is-withdrawal' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
+    return `<div class="tx-row"><span class="tx-icon">${escapeHTML(icon)}</span><span class="tx-main"><strong class="tx-title">${escapeHTML(tx.desc || label || 'حركة مالية')}</strong><small class="tx-meta">${escapeHTML(label)} · ${escapeHTML(formatDate(tx.date))}${fxNote ? ` · ${escapeHTML(fxNote)}` : ''}${tx.note ? ` · ${escapeHTML(tx.note)}` : ''}${tx.auto ? ' · <span class="auto-tag">تلقائي</span>' : ''}</small></span><span class="tx-side"><strong class="tx-amount${type === 'income' ? ' is-income' : type === 'expense' ? ' is-expense' : type === 'withdrawal' ? ' is-withdrawal' : ''}" title="${escapeHTML(money(amount))}">${rawAmount}</strong><span class="tx-actions"><button class="tx-action" type="button" data-action="edit-transaction" data-id="${id}" aria-label="تعديل"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-transaction" data-id="${id}" aria-label="حذف"><span data-icon="trash"></span></button></span></span></div>`;
   }).join('');
   injectIcons(container);
 }
@@ -1164,6 +1174,10 @@ function renderSettings() {
   if (rateInput && document.activeElement !== rateInput) rateInput.value = String(normalizeUsdRate(state.rates?.USD));
   const rateStatus = byId('usdRateStatus');
   if (rateStatus) rateStatus.textContent = `الدولار = ${money(normalizeUsdRate(state.rates?.USD), { precise: true })} في كل التحويلات`;
+  const spreadInput = byId('airtmSpreadInput');
+  if (spreadInput && document.activeElement !== spreadInput) spreadInput.value = String(normalizeAirtmSpread(state.rates?.airtmSpread));
+  const spreadStatus = byId('airtmSpreadStatus');
+  if (spreadStatus) spreadStatus.textContent = `Airtm = ${money(walletUsdRate({ type: 'airtm' }, state.rates), { precise: true })} للدولار (الدولار ناقص ${preciseFormat.format(normalizeAirtmSpread(state.rates?.airtmSpread))})`;
   const last = localStorage.getItem(LAST_SYNC_KEY);
   byId('syncSettingsStatus').textContent = last ? formatSyncTime(last) : (readOutbox() ? 'في انتظار الإرسال' : 'لم تتم المزامنة بعد');
   const keyStatus = byId('accessKeyStatus');
@@ -1821,6 +1835,8 @@ function openTransactionDialog(transaction = null, preset = {}) {
   byId('txToWallet').innerHTML = walletOptions(transaction?.toWallet || '');
   byId('txWallet').value = selectedWallet;
   byId('txToWallet').value = transaction?.toWallet || '';
+  byId('txFxRate').value = transaction?.fxRate ? String(transaction.fxRate) : '';
+  byId('txFxReceived').value = transaction?.toAmount ? String(transaction.toAmount) : '';
   byId('txWalletRow').classList.toggle('is-hidden', state.wallets.length === 0);
   toggleTransactionFields();
   renderTxCapWarning();
@@ -1837,6 +1853,12 @@ function toggleTransactionFields() {
   byId('txCategoryLabel').classList.toggle('is-hidden', transfer);
   const labelType = byId('txType').value;
   byId('txCategoryLabel').firstChild.textContent = labelType === 'income' ? 'مصدر الدخل' : labelType === 'withdrawal' ? 'نوع السحب' : 'الفئة';
+  // تحويل جديد بيبدأ بعملة المحفظة اللي بيتحول منها، عشان المبلغ يبقى بالعملة اللي في إيده.
+  if (transfer && !byId('transactionEditId').value) {
+    const source = walletFor(byId('txWallet').value);
+    if (source) byId('txCurrency').value = source.currency || 'EGP';
+  }
+  syncTransferFx();
   syncTxSliderScale();
 }
 
@@ -1864,12 +1886,8 @@ function txSliderHint(scale) {
   return 'مدى مبدئي — أول ما تسجل حركات في الفئة دي هيتظبط على أرقامك';
 }
 
-function getWalletAmount(amount, transactionCurrency, walletCurrency) {
-  if (!walletCurrency || transactionCurrency === walletCurrency) return Number(amount) || 0;
-  const rate = normalizeUsdRate(state.rates?.USD);
-  if (transactionCurrency === 'USD' && walletCurrency === 'EGP') return (Number(amount) || 0) * rate;
-  if (transactionCurrency === 'EGP' && walletCurrency === 'USD') return (Number(amount) || 0) / rate;
-  return Number(amount) || 0;
+function getWalletAmount(amount, transactionCurrency, walletCurrency, egpPerUsd = state.rates?.USD) {
+  return convertAtRate(amount, transactionCurrency, walletCurrency, egpPerUsd);
 }
 
 function walletFor(key) { return state.wallets.find(wallet => String(wallet.key) === String(key)); }
@@ -1889,14 +1907,119 @@ function alterWallet(key, amount, currency, factor) {
   wallet.balance = Math.round((Number(wallet.balance || 0) + factor * value) * 100) / 100;
 }
 
+/** نفس alterWallet لكن بمبلغ محسوب خلاص بعملة المحفظة. */
+function alterWalletValue(key, value, factor) {
+  const wallet = walletFor(key);
+  if (!wallet) return;
+  wallet.balance = Math.round((Number(wallet.balance || 0) + factor * (Number(value) || 0)) * 100) / 100;
+}
+
 function applyWalletEffect(transaction, reverse = false) {
   const direction = reverse ? -1 : 1;
   if (transaction.type === 'expense' || transaction.type === 'withdrawal') alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
   if (transaction.type === 'income') alterWallet(transaction.wallet, transaction.amount, transaction.currency, direction);
   if (transaction.type === 'transfer') {
+    const source = walletFor(transaction.wallet);
     alterWallet(transaction.wallet, transaction.amount, transaction.currency, -direction);
-    if (transaction.toWallet) alterWallet(transaction.toWallet, transaction.amount, transaction.currency, direction);
+    // المحفظة اللي وصلها التحويل بتاخد المبلغ بسعره الفعلي لو اتسجل، وإلا بسعر المحفظة اللي خرجت منه.
+    const target = walletFor(transaction.toWallet);
+    if (target) alterWalletValue(target.key, transferCredit({ amount: transaction.amount, currency: transaction.currency, toCurrency: target.currency, toAmount: transaction.toAmount, rates: { USD: walletUsdRate(source, state.rates) } }), direction);
   }
+}
+
+/* ══ سعر التحويل الفعلي (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦) ══
+   تحويل بين محفظتين مختلفتين في العملة (زي Airtm بالدولار ← محفظة بالجنيه):
+   بيكتب السعر اللي حصّله هو، أو المبلغ اللي وصل فعلاً، والتطبيق بيمشي بالرقم ده
+   على التحويل ده بس. سعر التطبيق العام في الإعدادات ما بيتغيّرش. */
+function currencyWord(code) {
+  return String(code || 'EGP').toUpperCase() === 'USD' ? 'دولار' : 'ج.م';
+}
+
+function amountWithCurrency(value, currency) {
+  return `${preciseFormat.format(Number(value) || 0)} ${currencyWord(currency)}`;
+}
+
+function transferFxContext() {
+  if (byId('txType').value !== 'transfer') return null;
+  const source = walletFor(byId('txWallet').value);
+  const target = walletFor(byId('txToWallet').value);
+  if (!source || !target || String(source.key) === String(target.key)) return null;
+  const currency = String(byId('txCurrency').value || 'EGP').toUpperCase();
+  const toCurrency = String(target.currency || 'EGP').toUpperCase();
+  if (currency === toCurrency) return null;
+  return {
+    source, target, currency, toCurrency,
+    amount: Number(byId('txAmount').value) || 0,
+    fxRate: Number(byId('txFxRate').value) || null,
+    received: Number(byId('txFxReceived').value) || null,
+    // السعر اللي بيتحسب لو ما كتبش حاجة: سعر المحفظة اللي خرج منها (Airtm بسعره الأقل).
+    baseRate: walletUsdRate(source, state.rates),
+    rateLabel: isAirtmWallet(source) ? 'سعر Airtm' : 'سعر التطبيق',
+  };
+}
+
+/** السطر اللي تحت الخانتين: نفس الرقم اللي بيتحفظ، والفرق عن سعر التطبيق. */
+function transferFxHintText(ctx, conversion) {
+  if (!ctx) return '';
+  const sign = ctx.currency === 'USD' ? '×' : '÷';
+  const label = ctx.rateLabel || 'سعر التطبيق';
+  const line = ctx.amount > 0
+    ? `${amountWithCurrency(ctx.amount, ctx.currency)} ${sign} ${preciseFormat.format(conversion.rate)} = ${amountWithCurrency(conversion.received, ctx.toCurrency)}`
+    : '';
+  if (!conversion.actual) {
+    return `${line ? `${line} · ` : ''}بـ${label} (${preciseFormat.format(conversion.globalRate)}). لو حصّلت سعر مختلف اكتبه هنا، وهيتحفظ على التحويل ده بس.`;
+  }
+  const diff = conversion.difference;
+  const diffText = Math.abs(diff) < 0.01
+    ? `نفس ${label} (${preciseFormat.format(conversion.globalRate)})`
+    : `فرق ${diff > 0 ? '+' : '−'}${preciseFormat.format(Math.abs(diff))} ج.م عن ${label} (${preciseFormat.format(conversion.globalRate)})`;
+  return `${line} · ${diffText}`;
+}
+
+function syncTransferFx({ from = '' } = {}) {
+  const wrap = byId('txFxWrap');
+  if (!wrap) return;
+  const ctx = transferFxContext();
+  wrap.classList.toggle('is-hidden', !ctx);
+  if (!ctx) return;
+  const label = byId('txFxCurrencyLabel');
+  if (label) label.textContent = currencyWord(ctx.toCurrency);
+  // خانة السعر بتحسب خانة المبلغ، وخانة المبلغ بتحسب خانة السعر — والتاني دايماً بيبان عشان يتحقق منه.
+  if (from === 'rate') {
+    const conversion = transferConversion({ ...ctx, received: null, rates: { USD: ctx.baseRate } });
+    if (conversion.actual) byId('txFxReceived').value = String(conversion.received);
+  } else if (from === 'received') {
+    const conversion = transferConversion({ ...ctx, fxRate: null, rates: { USD: ctx.baseRate } });
+    if (conversion.actual) byId('txFxRate').value = String(conversion.rate);
+  }
+  const hint = byId('txFxHint');
+  if (hint) hint.textContent = transferFxHintText(ctx, transferConversion({ ...ctx, rates: { USD: ctx.baseRate } }));
+}
+
+/** التحويل بسعر مكتوب بالإيد، ولا null لو هيتحسب بسعر التطبيق. */
+function readTransferFx() {
+  const ctx = transferFxContext();
+  if (!ctx) return null;
+  const conversion = transferConversion({ ...ctx, rates: { USD: ctx.baseRate } });
+  return conversion.actual ? conversion : null;
+}
+
+/* سطر التحويل في سجل الحركات: السعر اللي اتحوّل بيه، والمبلغ اللي وصل، ومن مين لمين. */
+function transferFxRowNote(tx) {
+  if (tx?.type !== 'transfer') return '';
+  const source = walletFor(tx.wallet);
+  const target = walletFor(tx.toWallet);
+  if (!target) return '';
+  const from = String(tx.currency || 'EGP').toUpperCase();
+  const to = String(target.currency || 'EGP').toUpperCase();
+  if (from === to) return '';
+  const credit = transferCredit({ amount: tx.amount, currency: tx.currency, toCurrency: to, toAmount: tx.toAmount, rates: { USD: walletUsdRate(source, state.rates) } });
+  const actual = Number(tx.toAmount) > 0 && Number(tx.fxRate) > 0;
+  const rate = actual ? Number(tx.fxRate) : walletUsdRate(source, state.rates);
+  const sign = from === 'USD' ? '×' : '÷';
+  const route = source && target ? `من «${source.name || 'محفظة'}» إلى «${target.name || 'محفظة'}» · ` : '';
+  const rateLabel = actual ? 'بسعرك الفعلي' : (isAirtmWallet(source) ? 'بسعر Airtm' : 'بسعر التطبيق');
+  return `${route}${amountWithCurrency(tx.amount, from)} ${sign} ${preciseFormat.format(rate)} = ${amountWithCurrency(credit, to)} · ${rateLabel}`;
 }
 
 function saveTransaction(event) {
@@ -1926,6 +2049,15 @@ function saveTransaction(event) {
     date: byId('txDate').value || getCairoDate(),
     note: byId('txNote').value.trim(),
   };
+  // التحويل بسعر مكتوب بالإيد بيتحفظ على الحركة دي بس؛ لو مفيش سعر بنشيل أي أثر قديم ونرجع لسعر التطبيق.
+  const fx = type === 'transfer' ? readTransferFx() : null;
+  if (fx) {
+    record.fxRate = fx.rate;
+    record.toAmount = fx.received;
+  } else {
+    delete record.fxRate;
+    delete record.toAmount;
+  }
   if (old) applyWalletEffect(old, true);
   if (!canApplyWalletEffect(record)) {
     if (old) applyWalletEffect(old, false);
@@ -2112,6 +2244,24 @@ function saveUsdRate() {
   toast(`اتحفظ سعر الدولار: ${money(normalizeUsdRate(value), { precise: true })} للدولار.`);
 }
 
+/* فرق سعر Airtm: كام جنيه أقل من سعر الدولار اللي كتبه. Airtm بيتقيّم بسعره هو. */
+function saveAirtmSpread() {
+  const input = byId('airtmSpreadInput');
+  const typed = String(input?.value ?? '').trim();
+  const value = Number(typed);
+  if (!typed || !Number.isFinite(value) || value < 0 || value > 50) {
+    if (input) input.value = String(normalizeAirtmSpread(state.rates?.airtmSpread));
+    toast('اكتب فرق بين صفر و٥٠ جنيه. الفرق القديم لسه شغال.', 'error');
+    return;
+  }
+  state.rates = { ...(state.rates || {}), airtmSpread: normalizeAirtmSpread(value) };
+  if (!saveLocalState()) return;
+  renderAll();
+  queueSync();
+  const rate = normalizeUsdRate(state.rates?.USD) - normalizeAirtmSpread(value);
+  toast(`اتحفظ فرق Airtm: ${money(Math.max(0.01, rate), { precise: true })} للدولار في Airtm.`);
+}
+
 function saveSheetsUrl() {
   const value = byId('sheetsUrlInput').value.trim();
   if (value && !/^https:\/\/script\.google\.com\/macros\/s\//i.test(value)) {
@@ -2173,11 +2323,30 @@ function initEvents() {
   });
   byId('addTxHeader').addEventListener('click', () => extended?.openQuickAdd());
   byId('saveUsdRateBtn').addEventListener('click', saveUsdRate);
+  const saveSpreadBtn = byId('saveAirtmSpreadBtn');
+  if (saveSpreadBtn) saveSpreadBtn.addEventListener('click', saveAirtmSpread);
   setupMoreMenu();
   byId('transactionForm').addEventListener('submit', saveTransaction);
   byId('goalForm').addEventListener('submit', saveGoal);
   byId('goalSaveForm').addEventListener('submit', saveGoalDeposit);
   byId('txType').addEventListener('change', toggleTransactionFields);
+  // تغيير المحفظة أو العملة بيعيد حساب سطر التحويل؛ وتغيير محفظة المصدر بيظبط العملة على عملتها.
+  for (const id of ['txWallet', 'txToWallet', 'txCurrency']) {
+    const field = byId(id);
+    if (!field) continue;
+    field.addEventListener('change', event => {
+      if (event.target.id === 'txWallet' && byId('txType').value === 'transfer') {
+        const wallet = walletFor(byId('txWallet').value);
+        if (wallet) byId('txCurrency').value = wallet.currency || 'EGP';
+      }
+      syncTransferFx();
+    });
+  }
+  for (const id of ['txAmount', 'txFxRate', 'txFxReceived']) {
+    const field = byId(id);
+    if (!field) continue;
+    field.addEventListener('input', () => syncTransferFx({ from: id === 'txAmount' ? '' : (id === 'txFxRate' ? 'rate' : 'received') }));
+  }
   for (const id of ['txAmount', 'txCategory', 'txType', 'txCurrency', 'txDate']) {
     const field = byId(id);
     if (field) field.addEventListener(id === 'txAmount' ? 'input' : 'change', renderTxCapWarning);

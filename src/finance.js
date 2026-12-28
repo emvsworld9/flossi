@@ -3,6 +3,9 @@ export const LEGACY_STORAGE_KEY = 'floosi_v3';
 /** Editable in Settings; every USD→EGP conversion reads state.rates.USD. */
 export const DEFAULT_USD_RATE = 49.15;
 
+/** الفرق الافتراضي بين سعر الدولار اللي بيكتبه وسعر Airtm (بيتغير من الإعدادات). */
+export const DEFAULT_AIRTM_SPREAD = 2;
+
 /**
  * الحسابات القديمة كان عندها خمس فئات أساسية ثابتة قبل ما الفئات تبقى بتاعته هو.
  * الجدول ده بيترجم مفاتيح وأسماء قديمة بس (عشان حركاته القديمة تفضل مفهومة)،
@@ -106,7 +109,7 @@ export const DEFAULT_STATE = {
   profile: { name: '', currency: 'EGP', monthlyExpensePlans: {} },
   transactions: [], debts: { owe: [], lent: [] }, goals: [], investments: [], wallets: [],
   budget: [], coreBudget: {}, monthlyPlans: {}, categories: [], weeklyBudget: { limit: 0, startDate: '' },
-  weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: DEFAULT_USD_RATE },
+  weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: DEFAULT_USD_RATE, airtmSpread: DEFAULT_AIRTM_SPREAD },
   // متوقع الصرف لكل يوم: {'2026-12-25': 300}. رقم بيكتبه هو، ومش بيدخل في حساب الميزانية.
   dailyExpectations: {},
   sheets: { url: '' }, recurring: [], shoppingList: [],
@@ -915,6 +918,99 @@ export function walletAmountIn(amount, currency = 'EGP', walletCurrency = 'EGP',
   return egp;
 }
 
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/**
+ * تحويل مبلغ من عملة لعملة بسعر دولار معيّن — مش سعر التطبيق العام بالضرورة.
+ * السعر هنا دايماً «كام جنيه للدولار الواحد».
+ */
+export function convertAtRate(amount, fromCurrency = 'EGP', toCurrency = 'EGP', egpPerUsd) {
+  const value = Number(amount) || 0;
+  const from = String(fromCurrency || 'EGP').toUpperCase();
+  const to = String(toCurrency || 'EGP').toUpperCase();
+  if (from === to) return roundMoney(value);
+  const rate = normalizeUsdRate(egpPerUsd);
+  if (from === 'USD' && to === 'EGP') return roundMoney(value * rate);
+  if (from === 'EGP' && to === 'USD') return roundMoney(value / rate);
+  return roundMoney(value);
+}
+
+/**
+ * تحويل بين محفظتين بسعر أيمن الفعلي (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+ *
+ * أيمن بيسحب من محفظة بالدولار (زي Airtm) على محفظة بالجنيه بسعر بيحصله هو،
+ * ومش سعر التطبيق. فبقى لكل تحويل سعره هو: يقدر يكتب السعر، أو يكتب المبلغ
+ * اللي وصل فعلاً في المحفظة التانية والتطبيق يستنتج السعر منه.
+ *
+ * بيرجّع: السعر المستخدم، المبلغ اللي بيتحسب على المحفظة اللي وصلها التحويل،
+ * والمبلغ اللي سعر التطبيق كان هيدّيه والفرق — عشان يتحقق من الرقم قبل الحفظ.
+ * السعر الفعلي بيتخزن على التحويل ده بس؛ `rates.USD` العام ما بيتغيّرش خالص.
+ */
+export function transferConversion({ amount, currency = 'EGP', toCurrency = 'EGP', fxRate = null, received = null, rates = {} } = {}) {
+  const value = Number(amount) || 0;
+  const from = String(currency || 'EGP').toUpperCase();
+  const to = String(toCurrency || 'EGP').toUpperCase();
+  const globalRate = normalizeUsdRate(rates?.USD);
+  const globalReceived = convertAtRate(value, from, to, globalRate);
+  if (from === to) {
+    return { crossCurrency: false, actual: false, rate: 1, received: roundMoney(value), globalReceived: roundMoney(value), globalRate, difference: 0 };
+  }
+  const typedRate = Number(fxRate);
+  const typedReceived = Number(received);
+  if (Number.isFinite(typedRate) && typedRate > 0) {
+    const rate = normalizeUsdRate(typedRate);
+    const credited = convertAtRate(value, from, to, rate);
+    return { crossCurrency: true, actual: true, rate, received: credited, globalReceived, globalRate, difference: roundMoney(credited - globalReceived) };
+  }
+  if (Number.isFinite(typedReceived) && typedReceived > 0 && value > 0) {
+    const credited = roundMoney(typedReceived);
+    const rate = normalizeUsdRate(from === 'USD' ? credited / value : value / credited);
+    return { crossCurrency: true, actual: true, rate, received: credited, globalReceived, globalRate, difference: roundMoney(credited - globalReceived) };
+  }
+  return { crossCurrency: true, actual: false, rate: globalRate, received: globalReceived, globalReceived, globalRate, difference: 0 };
+}
+
+/**
+ * المبلغ اللي بيتحسب على المحفظة اللي التحويل وصلها. لو التحويل اتسجل بسعر فعلي
+ * (toAmount) بنستخدمه زي ما هو؛ غير كده بنحوّل بسعر التطبيق العام زي الأول.
+ */
+export function transferCredit({ amount, currency = 'EGP', toCurrency = 'EGP', toAmount = null, rates = {} } = {}) {
+  const stored = Number(toAmount);
+  if (Number.isFinite(stored) && stored > 0) return roundMoney(stored);
+  return convertAtRate(amount, currency, toCurrency, normalizeUsdRate(rates?.USD));
+}
+
+/**
+ * Airtm: فلوسه بالدولار بس بيتحوّل للجنيه بسعر أقل من سعر التطبيق (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+ * الفرق بيتظبط من الإعدادات (افتراضي ٢ جنيه)، فالرقم مايتحفرش في الكود.
+ * Airtm بيدخل في أرقام الأصول، بس مش مع محافظ الدولار التانية — ليه سطره لوحده.
+ */
+export function normalizeAirtmSpread(value, fallback = DEFAULT_AIRTM_SPREAD) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric < 0) return fallback;
+  return Math.round(numeric * 100) / 100;
+}
+
+/** محفظة Airtm: نوعها airtm، أو اسمها Airtm — عشان المحفظة القديمة لو اسمها كده تتحسب صح. */
+export function isAirtmWallet(wallet) {
+  return String(wallet?.type || '').toLowerCase() === 'airtm' || /airtm|أيرتم|ايرتم/i.test(String(wallet?.name || ''));
+}
+
+/** سعر الدولار اللي بيتحسب بيه رصيد المحفظة دي بالجنيه: Airtm بسعره، وأي محفظة تانية بسعر التطبيق. */
+export function walletUsdRate(wallet, rates = {}) {
+  const base = normalizeUsdRate(rates?.USD);
+  if (!isAirtmWallet(wallet)) return base;
+  const rate = base - normalizeAirtmSpread(rates?.airtmSpread);
+  return rate > 0.01 ? Math.round(rate * 10000) / 10000 : 0.01;
+}
+
+/** قيمة المحفظة بالجنيه بسعرها هي. */
+export function walletEgpValue(wallet, rates = {}) {
+  return convertAtRate(wallet?.balance, wallet?.currency || 'EGP', 'EGP', walletUsdRate(wallet, rates));
+}
+
 /**
  * سداد دين أو تحصيله على محفظة واحدة (طلب أيمن، ٢٧ ديسمبر ٢٠٢٦).
  *
@@ -1169,7 +1265,12 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   const owe = Array.isArray(debts) ? debts.filter(debt => debt.dir === 'owe') : (debts?.owe || []);
   const lent = Array.isArray(debts) ? debts.filter(debt => debt.dir !== 'owe') : (debts?.lent || []);
   const walletList = Array.isArray(wallets) ? wallets : [];
-  const walletAssets = walletList.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, rates), 0);
+  // كل محفظة بسعرها: Airtm بيتقيّم بسعره الأقل، والباقي بسعر التطبيق.
+  const walletAssets = walletList.reduce((sum, wallet) => sum + walletEgpValue(wallet, rates), 0);
+  const airtmWallets = walletList.filter(isAirtmWallet);
+  const airtmUsd = airtmWallets.reduce((sum, wallet) => sum + (Number(wallet?.balance) || 0), 0);
+  const airtmAssets = airtmWallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, rates), 0);
+  const airtmRate = walletUsdRate(airtmWallets[0] || {}, rates);
   // محافظ الجنيه بس: جمع مباشر من غير أي تحويل، عشان كارت الداشبورد يعرض فلوسه المصري بالظبط.
   const egpWallets = walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
   const egpWalletAssets = egpWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
@@ -1186,6 +1287,9 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   const totalAssets = walletAssets + investmentAssets + receivables + savedAssets;
   return {
     walletAssets, egpWalletAssets, egpWalletCount: egpWallets.length, otherWalletCount: walletList.length - egpWallets.length,
+    // محافظ الدولار اللي مش Airtm: هي اللي تتحسب في بلوك الدولار.
+    dollarWalletCount: walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() !== 'EGP' && !isAirtmWallet(wallet)).length,
+    airtmCount: airtmWallets.length, airtmUsd, airtmAssets, airtmRate,
     cashAssets, cashWalletCount: cashWallets.length, otherCashCount: cashWallets.length - egpCashWallets.length,
     investmentAssets, receivables, savedAssets, liabilities, totalAssets, netWorth: totalAssets - liabilities,
   };
@@ -1194,7 +1298,7 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
 /* «أنا معايا كام»: الجنيه اللي في إيده فعلاً بعد ما يشيل الديون اللي عليه.
    زي كارت الكاش بالظبط: محافظ الجنيه بس، والديون المسجلة بالجنيه بس — من غير
    أي تحويل للدولار. فلوس الناس اللي عنده بتتعدّ لوحدها ومش بتدخل في الصافي. */
-export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: [] } } = {}) {
+export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: [] }, rates = {} } = {}) {
   const isEgp = value => String(value || 'EGP').toUpperCase() === 'EGP';
   const walletList = Array.isArray(wallets) ? wallets : [];
   const oweList = (Array.isArray(debts) ? debts.filter(debt => debt?.dir === 'owe') : (debts?.owe || []))
@@ -1203,7 +1307,9 @@ export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: []
     .filter(debt => (Number(debt?.amount) || 0) > 0.005);
 
   const egpWallets = walletList.filter(wallet => isEgp(wallet?.currency));
-  const foreignWallets = walletList.filter(wallet => !isEgp(wallet?.currency));
+  // Airtm مش من محافظ الدولار: بيتعرض في سطره لوحده، ومحسوب في الأصول بسعره هو.
+  const airtmWallets = walletList.filter(wallet => isAirtmWallet(wallet) && !isEgp(wallet?.currency));
+  const foreignWallets = walletList.filter(wallet => !isEgp(wallet?.currency) && !isAirtmWallet(wallet));
   const egpOwe = oweList.filter(debt => isEgp(debt?.currency));
   const foreignOwe = oweList.filter(debt => !isEgp(debt?.currency));
   const egpLent = lentList.filter(debt => isEgp(debt?.currency));
@@ -1216,6 +1322,10 @@ export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: []
     egpWalletCount: egpWallets.length,
     foreignWalletCount: foreignWallets.length,
     foreignWalletsTotal: sum(foreignWallets.map(wallet => wallet?.balance)),
+    airtmCount: airtmWallets.length,
+    airtmUsd: sum(airtmWallets.map(wallet => wallet?.balance)),
+    airtmEgp: airtmWallets.reduce((total, wallet) => total + walletEgpValue(wallet, rates), 0),
+    airtmRate: walletUsdRate(airtmWallets[0] || {}, rates),
     debtsTotal,
     debtCount: egpOwe.length,
     foreignDebtCount: foreignOwe.length,

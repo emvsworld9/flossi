@@ -141,7 +141,7 @@ test('كل بار في الصفحة معاه سطر بيقول المدى جه �
 test('تغيير الفئة أو النوع في الفورمين بيغيّر المدى', () => {
   assert.match(extended, /event\.target\.id === 'quickCategory'\) \{ syncQuickSliderScale\(\)/, 'التسجيل السريع بيتابع الفئة');
   assert.match(extended, /function setQuickType\(type\)[\s\S]{0,900}syncQuickSliderScale\(\)/, 'ويتابع النوع');
-  assert.match(app, /function toggleTransactionFields\(\)[\s\S]{0,500}syncTxSliderScale\(\)/, 'فورم الحركة بيتابع النوع');
+  assert.match(app, /function toggleTransactionFields\(\)[\s\S]{0,900}syncTxSliderScale\(\)/, 'فورم الحركة بيتابع النوع');
   assert.match(app, /\['txCategory', 'txType'\]/, 'وفورم الحركة بيتابع الفئة');
 });
 

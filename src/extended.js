@@ -24,14 +24,20 @@ import {
   daysBetween,
   recurringDayResolution,
   normalizeUsdRate,
+  convertAtRate,
+  transferConversion,
+  transferCredit,
+  isAirtmWallet,
+  walletUsdRate,
+  walletEgpValue,
   planDebtSettlement,
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228d';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228d';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228d';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228d';
+} from './finance.js?v=20261228e';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228e';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228e';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228e';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -172,13 +178,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (selected) quickCategoryStrip?.scrollChipIntoView(selected);
   }
 
-  function converted(amount, fromCurrency, toCurrency) {
-    const value = Number(amount) || 0;
-    if (String(fromCurrency || 'EGP').toUpperCase() === String(toCurrency || 'EGP').toUpperCase()) return value;
-    const rate = normalizeUsdRate(state().rates?.USD);
-    if (String(fromCurrency).toUpperCase() === 'USD' && String(toCurrency).toUpperCase() === 'EGP') return value * rate;
-    if (String(fromCurrency).toUpperCase() === 'EGP' && String(toCurrency).toUpperCase() === 'USD') return value / rate;
-    return value;
+  function converted(amount, fromCurrency, toCurrency, egpPerUsd = state().rates?.USD) {
+    return convertAtRate(amount, fromCurrency, toCurrency, egpPerUsd);
   }
 
   function categoryOptions(selected = '') {
@@ -234,6 +235,52 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   /* سقف الفئة في الفورم السريع: بيتحدّث مع كل رقم بيكتبه، عشان يعرف الباقي قبل ما يحفظ. */
+  /* سعر التحويل الفعلي في الشيت السريع: يظهر بس لو التحويل بين محفظتين مختلفتين في العملة. */
+  function quickFxContext() {
+    if ($('quickType').value !== 'transfer') return null;
+    const source = walletFor($('quickFromWallet').value);
+    const target = walletFor($('quickToWallet').value);
+    if (!source || !target || String(source.key) === String(target.key)) return null;
+    const currency = String($('quickCurrency').value || 'EGP').toUpperCase();
+    const toCurrency = String(target.currency || 'EGP').toUpperCase();
+    if (currency === toCurrency) return null;
+    return {
+      source, target, currency, toCurrency,
+      amount: Number($('quickAmount').value) || 0,
+      fxRate: Number($('quickFxRate').value) || null,
+      received: Number($('quickFxReceived').value) || null,
+      baseRate: walletUsdRate(source, state().rates),
+      rateLabel: isAirtmWallet(source) ? 'سعر Airtm' : 'سعر التطبيق',
+    };
+  }
+
+  function quickFxWord(code) { return String(code || 'EGP').toUpperCase() === 'USD' ? 'دولار' : 'ج.م'; }
+
+  function syncQuickFx({ from = '' } = {}) {
+    const wrap = $('quickFxWrap');
+    if (!wrap) return;
+    const ctx = quickFxContext();
+    wrap.classList.toggle('is-hidden', !ctx);
+    if (!ctx) return;
+    $('quickFxCurrencyLabel').textContent = quickFxWord(ctx.toCurrency);
+    if (from === 'rate') {
+      const conversion = transferConversion({ ...ctx, received: null, rates: { USD: ctx.baseRate } });
+      if (conversion.actual) $('quickFxReceived').value = String(conversion.received);
+    } else if (from === 'received') {
+      const conversion = transferConversion({ ...ctx, fxRate: null, rates: { USD: ctx.baseRate } });
+      if (conversion.actual) $('quickFxRate').value = String(conversion.rate);
+    }
+    const conversion = transferConversion({ ...ctx, rates: { USD: ctx.baseRate } });
+    const sign = ctx.currency === 'USD' ? '×' : '÷';
+    const line = ctx.amount > 0
+      ? `${preciseFormat.format(ctx.amount)} ${quickFxWord(ctx.currency)} ${sign} ${preciseFormat.format(conversion.rate)} = ${preciseFormat.format(conversion.received)} ${quickFxWord(ctx.toCurrency)}`
+      : '';
+    const tail = conversion.actual
+      ? 'بسعرك ده على التحويل ده بس'
+      : `بـ${ctx.rateLabel} (${preciseFormat.format(conversion.globalRate)})`;
+    $('quickFxHint').textContent = line ? `${line} · ${tail}` : `اكتب السعر أو المبلغ اللي وصل. من غيرهم هيتحسب بـ${ctx.rateLabel} (${preciseFormat.format(conversion.globalRate)}).`;
+  }
+
   function quickCapNotice(categoryKey, amount, { excludeId = null, monthKey = '' } = {}) {
     const caps = getCoreBudgetMap({ coreBudget: state().coreBudget, budget: state().budget, categories: state().categories });
     const cap = Number(caps[categoryKey]) || 0;
@@ -273,6 +320,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const descField = $('quickDesc');
     if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : 'مثال: مواصلات الشغل';
     syncQuickSliderScale();
+    syncQuickFx();
     refreshQuickBalance();
   }
 
@@ -295,6 +343,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       if ($('quickToWallet').value === defaultWalletKey) $('quickToWallet').value = '';
     }
     $('quickCategory').value = preset.category || defaultQuickAddCategory(state().categories);
+    $('quickFxRate').value = '';
+    $('quickFxReceived').value = '';
     setQuickType(preset.type || 'expense');
     // السحب مالوش فئة شهرية طبيعية، فبيبدأ على «أخرى» بدل ما ياخد فئة المصروف الافتراضية بالغلط.
     if (preset.type === 'withdrawal' && !preset.category) $('quickCategory').value = 'other';
@@ -322,6 +372,10 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       amount, currency, type, cat: type === 'transfer' ? '' : $('quickCategory').value, catKey: type === 'transfer' ? '' : $('quickCategory').value,
       wallet: walletKey, toWallet, date: safeDate($('quickDate').value), note: $('quickNote').value.trim(),
     };
+    // التحويل بسعر مكتوب بالإيد: بيتحفظ على الحركة دي بس، ومايلمسش سعر التطبيق العام.
+    const fxCtx = quickFxContext();
+    const fx = fxCtx ? transferConversion({ ...fxCtx, rates: { USD: fxCtx.baseRate } }) : null;
+    if (fx?.actual) { record.fxRate = fx.rate; record.toAmount = fx.received; }
     if ((type === 'expense' || type === 'transfer' || type === 'withdrawal') && !hasEnough(walletFor(walletKey), amount, currency)) {
       refreshQuickBalance(); toast('رصيد المحفظة غير كافٍ — راجع الرصيد الظاهر قبل الحفظ.', 'error'); return;
     }
@@ -344,7 +398,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (transaction.type === 'income' && source) source.balance = round2(Number(source.balance || 0) + direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
     if (transaction.type === 'transfer') {
       if (source) source.balance = round2(Number(source.balance || 0) - direction * converted(transaction.amount, transaction.currency, source.currency || 'EGP'));
-      if (target) target.balance = round2(Number(target.balance || 0) + direction * converted(transaction.amount, transaction.currency, target.currency || 'EGP'));
+      // المحفظة اللي وصلها التحويل: بسعره الفعلي لو اتسجل، وإلا بسعر المحفظة اللي خرج منها (Airtm بسعره).
+      if (target) target.balance = round2(Number(target.balance || 0) + direction * transferCredit({ amount: transaction.amount, currency: transaction.currency, toCurrency: target.currency, toAmount: transaction.toAmount, rates: { USD: walletUsdRate(source, state().rates) } }));
     }
   }
 
@@ -358,14 +413,19 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     // باقي الكروت (الاستثمارات، المستحقات، الديون، صافي الثروة) زي ما هي.
     const showsLiquidity = Math.abs(wealth.totalAssets - wealth.walletAssets) >= 0.01;
     const assetsCard = egpWalletsOnly
-      ? ['مجموع المحافظ بالجنيه', wealth.egpWalletAssets, 'assets', wealth.otherWalletCount > 0 ? 'من غير محافظ الدولار' : '']
+      ? ['مجموع المحافظ بالجنيه', wealth.egpWalletAssets, 'assets', wealth.dollarWalletCount > 0 ? 'من غير محافظ الدولار' : '']
       : ['إجمالي الأصول', wealth.totalAssets, 'assets', showsLiquidity ? `السيولة في المحافظ ${money(wealth.walletAssets)}` : ''];
+    // Airtm: سطر لوحده بسعره، مش مدموج في محافظ الدولار.
+    const airtmCard = wealth.airtmCount > 0
+      ? ['Airtm بالجنيه', wealth.airtmAssets, 'airtm', `${preciseFormat.format(wealth.airtmUsd)} $ × ${preciseFormat.format(wealth.airtmRate)} — بسعره، لوحده`]
+      : null;
     // كارت الكاش: فلوسه السائلة اللي في إيده، محافظ الكاش بالجنيه بس من غير تحويل.
     const cashCard = wealth.cashWalletCount > 0
       ? ['كاش معايا', wealth.cashAssets, 'cash', wealth.otherCashCount > 0 ? 'من غير الكاش بالدولار' : '']
       : null;
     const cards = [
       assetsCard,
+      ...(airtmCard ? [airtmCard] : []),
       ...(cashCard ? [cashCard] : []),
       ...(wealth.savedAssets > 0 ? [['مدخرات الأهداف', wealth.savedAssets, 'saved', 'خرجت من المحافظ ولسه في أصولك']] : []),
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
@@ -378,14 +438,20 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function renderWallets() {
     const wallets = list(state().wallets);
-    const total = wallets.reduce((sum, wallet) => sum + toEGP(wallet.balance, wallet.currency, state().rates), 0);
+    const total = wallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, state().rates), 0);
     const summary = $('walletSummary');
-    if (summary) summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} / USD</strong></div>`;
+    if (summary) {
+      const airtm = wallets.filter(isAirtmWallet);
+      const airtmLine = airtm.length
+        ? `<div class="summary-stat"><span>Airtm (بسعره)</span><strong>${escapeHTML(money(airtm.reduce((sum, wallet) => sum + walletEgpValue(wallet, state().rates), 0)))}</strong></div>`
+        : '';
+      summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} / USD</strong></div>${airtmLine}`;
+    }
     const container = $('walletList');
     if (!container) return;
     if (!wallets.length) { container.innerHTML = '<div class="empty-state">لسه مفيش محافظ. أضف حساب البنك أو الكاش عشان تبدأ تسجيل الحركة.</div>'; return; }
-    const labels = { bank: 'بنك', cash: 'كاش', mobile: 'محفظة موبايل', digital: 'رقمية', crypto: 'كريبتو', other: 'أخرى' };
-    container.innerHTML = wallets.map(wallet => `<article class="wallet-card-new"><div class="wallet-card-head"><span class="wallet-emoji">${escapeHTML(wallet.icon || '🏦')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="تعديل المحفظة">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="حذف المحفظة">×</button></span></div><p class="wallet-type">${escapeHTML(labels[wallet.type] || 'محفظة')}</p><h3>${escapeHTML(wallet.name || 'محفظة')}</h3><strong class="wallet-balance">${escapeHTML(nativeMoney(wallet.balance, wallet.currency || 'EGP'))}</strong><p class="wallet-egp">≈ ${escapeHTML(fmtMoney(wallet.balance, wallet.currency || 'EGP'))}</p><small>${escapeHTML(list(state().transactions).filter(tx => String(tx.wallet) === String(wallet.key) || String(tx.toWallet) === String(wallet.key)).length)} حركة مرتبطة</small></article>`).join('');
+    const labels = { bank: 'بنك', cash: 'كاش', mobile: 'محفظة موبايل', digital: 'رقمية', airtm: 'Airtm', crypto: 'كريبتو', other: 'أخرى' };
+    container.innerHTML = wallets.map(wallet => `<article class="wallet-card-new"><div class="wallet-card-head"><span class="wallet-emoji">${escapeHTML(wallet.icon || '🏦')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="تعديل المحفظة">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="حذف المحفظة">×</button></span></div><p class="wallet-type">${escapeHTML(labels[wallet.type] || 'محفظة')}</p><h3>${escapeHTML(wallet.name || 'محفظة')}</h3><strong class="wallet-balance">${escapeHTML(nativeMoney(wallet.balance, wallet.currency || 'EGP'))}</strong><p class="wallet-egp">≈ ${escapeHTML(money(walletEgpValue(wallet, state().rates)))}${isAirtmWallet(wallet) ? escapeHTML(` · بسعر Airtm ${preciseFormat.format(walletUsdRate(wallet, state().rates))}`) : ''}</p><small>${escapeHTML(list(state().transactions).filter(tx => String(tx.wallet) === String(wallet.key) || String(tx.toWallet) === String(wallet.key)).length)} حركة مرتبطة</small></article>`).join('');
   }
 
   function openWallet(wallet = null) {
@@ -1424,7 +1490,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function openWealth() {
     const wealth = currentWealth();
-    $('wealthDialogContent').innerHTML = `${wealthMarkup()}<div class="wealth-caveat">القيم بالدولار اتحولت بسعر ${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} لكل دولار. غيّر السعر من صفحة الإعدادات عند الحاجة؛ ده تقدير مش سعر سوق لحظي.</div>`;
+    $('wealthDialogContent').innerHTML = `${wealthMarkup()}<div class="wealth-caveat">القيم بالدولار اتحولت بسعر ${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} لكل دولار، ومحفظة Airtm بسعر ${escapeHTML(money(walletUsdRate({ type: 'airtm' }, state().rates), { precise: true }))} لكل دولار. غيّر السعرين من صفحة الإعدادات عند الحاجة؛ ده تقدير مش سعر سوق لحظي.</div>`;
     show('wealthDialog');
   }
 
@@ -1511,6 +1577,13 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     });
     document.addEventListener('change', event => {
       if (event.target.id === 'quickWallet' || event.target.id === 'quickFromWallet' || event.target.id === 'quickCurrency' || event.target.id === 'quickType') refreshQuickBalance();
+      // التحويل بيبدأ بعملة المحفظة اللي بيتحول منها (Airtm بالدولار مثلاً).
+      if (event.target.id === 'quickFromWallet' && $('quickType').value === 'transfer') {
+        const source = walletFor(event.target.value);
+        if (source) $('quickCurrency').value = source.currency || 'EGP';
+        refreshQuickBalance();
+      }
+      if (['quickFromWallet', 'quickToWallet', 'quickCurrency', 'quickType', 'quickAmount'].includes(event.target.id)) syncQuickFx();
       if (event.target.id === 'quickCategory') { syncQuickSliderScale(); markQuickCategoryChip(event.target.value); }
       if (event.target.id === 'quickCategory' || event.target.id === 'quickDate') refreshQuickCap();
       if (event.target.id === 'summaryRange') renderSummary();
@@ -1519,7 +1592,21 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     });
     document.addEventListener('input', event => {
       if (event.target.id === 'quickAmount') refreshQuickBalance();
+      if (event.target.id === 'quickFxRate') syncQuickFx({ from: 'rate' });
+      if (event.target.id === 'quickFxReceived') syncQuickFx({ from: 'received' });
       if (event.target.id === 'summaryStart' || event.target.id === 'summaryEnd') renderSummary();
+    });
+    // زر Airtm في محفظة جديدة: بيملا الاسم والعملة والنوع في دوسة واحدة.
+    document.addEventListener('click', event => {
+      const preset = event.target.closest('[data-wallet-preset]');
+      if (!preset) return;
+      if (preset.dataset.walletPreset === 'airtm') {
+        $('walletName').value = 'Airtm';
+        $('walletCurrency').value = 'USD';
+        $('walletType').value = 'airtm';
+        $('walletIcon').value = '💵';
+        try { $('walletBalance').focus({ preventScroll: true }); } catch { /* مش مهم */ }
+      }
     });
     $('quickAddForm').addEventListener('submit', saveQuickAdd);
     // أول ما الشيت يقفل، مفيش فئة «مختارة» في الشريط.

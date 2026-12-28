@@ -84,5 +84,5 @@ test('الكارت موجود في الداشبورد والرسم مربوط ب
   assert.equal(html.includes('id="myMoneyNet"'), true);
   assert.equal(html.includes('id="myMoneyParts"'), true);
   assert.match(app, /renderMyMoney\(\)/, 'الداشبورد بينده على رسم الكارت');
-  assert.match(app, /calculateEgpPosition\(\{ wallets: state\.wallets, debts: state\.debts \}\)/);
+  assert.match(app, /calculateEgpPosition\(\{ wallets: state\.wallets, debts: state\.debts, rates: state\.rates \}\)/);
 });
