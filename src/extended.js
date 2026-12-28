@@ -34,10 +34,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228m';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228m';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228m';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228m';
+} from './finance.js?v=20261228n';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228n';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228n';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228n';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -1647,6 +1647,36 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       .filter(tx => tx.type === 'expense' && String(tx.date || '').startsWith(previousMonth))
       .reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
 
+    /* أرقام الاستنتاجات: كلها من حركاته هو. أي رقم مش موجود، لقطته بتتشال. */
+    const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const dayWeekday = day => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, Number(day))).getUTCDay();
+    const dayEntries = [...dailyTotals.entries()].map(([day, value]) => ({ day, value, weekday: dayWeekday(day) }));
+    const topDays = dayEntries.filter(item => item.value > 0).sort((a, b) => b.value - a.value).slice(0, 3);
+    const capsMap = getCoreBudgetMap({ coreBudget: state().coreBudget, budget: state().budget, categories: state().categories });
+    const monthPlan = Object.values(capsMap || {}).reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+    const dailyPlan = Number(state().dailyBudget?.limit) > 0 ? Number(state().dailyBudget.limit) : (monthPlan > 0 ? monthPlan / daysInMonth : 0);
+    const nearestCap = monthPlan > 0
+      ? Object.entries(capsMap || {})
+        .filter(([, cap]) => Number(cap) > 0)
+        .map(([key, cap]) => {
+          const meta = getCategory(key, state().categories);
+          const spent = categoryMonthSpent({ transactions, monthKey: month, key, categories: state().categories, rates: state().rates });
+          return { key, name: meta?.name || key, icon: meta?.icon || '', cap: Number(cap), spent, remaining: Number(cap) - spent, ratio: spent / Number(cap) };
+        })
+        .sort((a, b) => b.ratio - a.ratio)[0]
+      : null;
+    const nextMonthDays = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) + 1, 0)).getUTCDate();
+    const projection = dailyAverage > 0 ? Math.round(dailyAverage * nextMonthDays) : 0;
+    const previousDays = new Date(Date.UTC(Number(previousMonth.slice(0, 4)), Number(previousMonth.slice(5, 7)), 0)).getUTCDate();
+    const previousDailyAverage = previousExpenses > 0 ? Math.round(previousExpenses / previousDays) : 0;
+    const weekendSpent = dayEntries.filter(item => item.weekday === 5 || item.weekday === 6).reduce((sum, item) => sum + item.value, 0);
+    const weekdaySpent = Math.max(0, expenses - weekendSpent);
+    let weekendDayCount = 0;
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      if (dayWeekday(day) === 5 || dayWeekday(day) === 6) weekendDayCount += 1;
+    }
+    const weekdayDayCount = Math.max(0, daysInMonth - weekendDayCount);
+
     /* ١) الغلاف: الشهر والمبلغ الكبير */
     const coverValue = expenses > 0 ? expenses : income;
     const coverLabel = expenses > 0 ? 'صرفت الشهر ده' : 'دخل الشهر ده';
@@ -1762,7 +1792,109 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       `));
     }
 
-    /* ٨) مقارنة بالشهر اللي فات — بس لو فيه أرقام للشهر اللي فات */
+    /* ٨) الويكند مقابل أيام الشغل — استنتاج مش رقم خام */
+    if (expenses > 0 && weekendDayCount > 0 && weekdayDayCount > 0) {
+      const weekendAverage = Math.round(weekendSpent / weekendDayCount);
+      const weekdayAverage = Math.round(weekdaySpent / weekdayDayCount);
+      const weekendShare = Math.round((weekendSpent / expenses) * 100);
+      const weekendSaving = Math.max(0, Math.round(weekendSpent - weekdayAverage * weekendDayCount));
+      slides.push(wrappedSlide(slides.length, '', `
+        <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>🌤️</span></div>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>الويكند مقابل أيام الشغل</p>
+        <div ${beatEl(210, 'pop', 'wrapped-duo')}>
+          <div class="wrapped-duo-cell"><small>يوم ويكند</small><b>${escapeHTML(money(weekendAverage))}</b><span>${wrappedDigits.format(weekendDayCount)} يوم في الشهر</span></div>
+          <div class="wrapped-duo-cell is-soft"><small>يوم عادي</small><b>${escapeHTML(money(weekdayAverage))}</b><span>${wrappedDigits.format(weekdayDayCount)} يوم في الشهر</span></div>
+        </div>
+        <div ${beatEl(500, 'up', 'wrapped-card')}>
+          <p class="wrapped-card-line">الويكند (الجمعة والسبت) خد <b>${wrappedPct(weekendShare)}</b> من مصروف الشهر في ${wrappedDigits.format(weekendDayCount)} يوم بس.</p>
+          ${weekendSaving > 0 ? `<p class="wrapped-card-note">لو خليت يوم الويكند زي أي يوم عادي، كان ممكن يفضل معاك حوالي ${escapeHTML(money(weekendSaving))} — اقتراح، مش لازم.</p>` : ''}
+        </div>
+      `));
+    }
+
+    /* ٩) أعلى ٣ أيام — وهل هما على نفس اليوم من الأسبوع */
+    if (topDays.length >= 2) {
+      const sameWeekday = topDays.every(item => item.weekday === topDays[0].weekday);
+      const rows = topDays.map((item, index) => `<div ${beatEl(520 + index * 130, '', 'wrapped-list-row')}><span class="wrapped-list-rank">${wrappedDigits.format(index + 1)}</span><div class="wrapped-list-copy"><b>${escapeHTML(formatDate(`${month}-${item.day}`))}</b><small>${escapeHTML(weekdayNames[item.weekday])}</small></div><strong>${escapeHTML(money(item.value))}</strong></div>`).join('');
+      slides.push(wrappedSlide(slides.length, '', `
+        <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>📈</span></div>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>أعلى ٣ أيام صرف</p>
+        <div class="wrapped-list">${rows}</div>
+        <div ${beatEl(920, 'up', 'wrapped-card')}>
+          <p class="wrapped-card-line">${sameWeekday
+            ? `التلاتة كلهم ${escapeHTML(weekdayNames[topDays[0].weekday])} — اليوم ده بياخد منك أكتر من غيره.`
+            : 'أيام مختلفة، مش مرتبطين بيوم واحد في الأسبوع.'}</p>
+          <p class="wrapped-card-note">${sameWeekday ? 'لو عايز تصرف أقل الشهر الجاي، اليوم ده هو أول حاجة تستاهل نظرة.' : 'يعني الصرف الكبير عندك مناسبة مش عادة أسبوعية.'}</p>
+        </div>
+      `));
+    }
+
+    /* ١٠) أقرب فئة لسقفها — بس لو حاطط سقوف للفئات */
+    if (nearestCap && nearestCap.cap > 0) {
+      const used = Math.round(nearestCap.ratio * 100);
+      const over = nearestCap.remaining < 0;
+      slides.push(wrappedSlide(slides.length, '', `
+        <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>⚖️</span></div>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>أقرب فئة لسقفها</p>
+        <h3 ${beatEl(200, 'left', 'wrapped-month')}>${escapeHTML(nearestCap.name)}</h3>
+        <div ${beatEl(280, 'up', 'wrapped-donut')} aria-hidden="true"><svg viewBox="0 0 80 80"><circle class="ring-track" cx="40" cy="40" r="32"></circle><circle class="ring-fill" cx="40" cy="40" r="32" style="--p:${wrappedScale(Math.min(100, used))}"></circle></svg><span class="wrapped-donut-num"><b data-count-plain="${used}" data-suffix="%">${used}%</b><small>من السقف</small></span></div>
+        <div ${beatEl(470, 'up', 'wrapped-badge')}><b>${escapeHTML(money(Math.abs(nearestCap.remaining)))}</b><span>${over ? 'زيادة عن السقف' : 'فاضل قبل السقف'}</span></div>
+        <div ${beatEl(600, 'up', 'wrapped-card')}><p class="wrapped-card-line">سقف ${escapeHTML(nearestCap.name)} ${escapeHTML(money(nearestCap.cap))}، وصرفت ${escapeHTML(money(nearestCap.spent))}.</p><p class="wrapped-card-note">${over ? 'الشهر ده عدّيت السقف، فلو تحب تظبطه الشهر الجاي، دي أول فئة تبدأ بيها.' : 'دي أقرب فئة لسقفها الشهر ده، فلو رفعت السقف أو قللت شوية منها، هتبقى مرتاح أكتر.'}</p></div>
+      `));
+    }
+
+    /* ١١) لو قللت أكبر فئة ٢٠٪ */
+    if (topCategory && topCategory.amount > 0 && expenses > 0) {
+      const saving = Math.round(topCategory.amount * 0.2);
+      if (saving > 0) {
+        const savingShare = Math.round((saving / expenses) * 100);
+        slides.push(wrappedSlide(slides.length, '', `
+          <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>✂️</span></div>
+          <p ${beatEl(120, '', 'wrapped-kicker')}>لو قللت ${escapeHTML(topCategory.name)} ٢٠٪</p>
+          <b ${beatEl(200, 'pop', 'wrapped-figure')} data-count="${saving}">${wrappedAmount(saving)}</b>
+          <p ${beatEl(360, 'up', 'wrapped-label')}>توفرها في الشهر</p>
+          <div ${beatEl(470, 'up', 'wrapped-card')}>
+            <p class="wrapped-card-line">${escapeHTML(topCategory.name)} لوحدها ${escapeHTML(money(topCategory.amount))}. ٢٠٪ منها = <b>${escapeHTML(money(saving))}</b>، يعني ${wrappedPct(savingShare)} من مصروف الشهر.</p>
+            <p class="wrapped-card-note">رقم للتجربة، مش خطة. جربها شهر واحد وشوف.</p>
+          </div>
+          <div ${beatEl(620, 'up', 'wrapped-meter')} aria-hidden="true"><i style="--w:${wrappedScale((saving / expenses) * 100)}"></i></div>
+        `));
+      }
+    }
+
+    /* ١٢) الخطة اليومية: ماشي أسرع ولا أبطأ */
+    if (dailyPlan > 0 || monthPlan > 0) {
+      const planShare = monthPlan > 0 ? Math.round((expenses / monthPlan) * 100) : 0;
+      const faster = dailyPlan > 0 && dailyAverage > dailyPlan;
+      const dailyGap = dailyPlan > 0 ? Math.round(Math.abs((dailyAverage - dailyPlan) / dailyPlan) * 100) : 0;
+      const planLeft = monthPlan - expenses;
+      slides.push(wrappedSlide(slides.length, '', `
+        <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>📊</span></div>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>ماشي أسرع من خطتك ولا أبطأ؟</p>
+        ${monthPlan > 0 ? `<b ${beatEl(200, 'pop', 'wrapped-figure')}><span data-count-plain="${planShare}" data-suffix="%">${wrappedDigits.format(planShare)}%</span></b><p ${beatEl(360, 'up', 'wrapped-label')}>من خطة الشهر</p>` : `<b ${beatEl(200, 'pop', 'wrapped-figure')} data-count="${Math.round(dailyAverage)}">${wrappedAmount(dailyAverage)}</b><p ${beatEl(360, 'up', 'wrapped-label')}>متوسط يومك</p>`}
+        <div ${beatEl(460, 'up', 'wrapped-card')}>
+          ${dailyPlan > 0 ? `<p class="wrapped-card-line">متوسط يومك ${escapeHTML(money(dailyAverage))} مقابل خطة ${escapeHTML(money(Math.round(dailyPlan)))} في اليوم — يعني ${faster ? 'أسرع' : 'أبطأ'} بحوالي <b>${wrappedPct(dailyGap)}</b>.</p>` : ''}
+          ${monthPlan > 0 ? `<p class="wrapped-card-note">خطتك ${escapeHTML(money(monthPlan))}، وصرفت ${escapeHTML(money(expenses))}، ${planLeft >= 0 ? `فاضل ${escapeHTML(money(planLeft))}` : `زيادة ${escapeHTML(money(-planLeft))}`}.</p>` : ''}
+        </div>
+        ${monthPlan > 0 ? `<div ${beatEl(640, 'up', 'wrapped-ratio')}><div class="wrapped-ratio-row"><div class="wrapped-ratio-head"><span>خطة الشهر</span><b>${escapeHTML(money(monthPlan))}</b></div><span class="wrapped-ratio-track"><i class="wrapped-ratio-fill" style="--w:${wrappedScale(Math.min(100, planShare))};--d:700;--cat:var(${planLeft >= 0 ? '--chart-2' : '--chart-4'})"></i></span></div></div>` : ''}
+      `));
+    }
+
+    /* ١٣) إسقاط الشهر الجاي على نفس المعدل */
+    if (projection > 0 && dailyAverage > 0) {
+      slides.push(wrappedSlide(slides.length, '', `
+        <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>💰</span></div>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>لو كملت على نفس المعدل</p>
+        <b ${beatEl(200, 'pop', 'wrapped-figure')} data-count="${projection}">${wrappedAmount(projection)}</b>
+        <p ${beatEl(360, 'up', 'wrapped-label')}>الشهر الجاي · ${wrappedDigits.format(nextMonthDays)} يوم</p>
+        <div ${beatEl(470, 'up', 'wrapped-card')}>
+          <p class="wrapped-card-line">متوسط يومك ${escapeHTML(money(dailyAverage))}، ولو مشي عليه الشهر الجاي يطلع حوالي ${escapeHTML(money(projection))}.</p>
+          <p class="wrapped-card-note">تقدير على أرقام الشهر ده، مش وعد. أي شهر فيه حاجة كبيرة بيغيّره.</p>
+        </div>
+      `));
+    }
+
+    /* ١٤) مقارنة بالشهر اللي فات — بس لو فيه أرقام للشهر اللي فات */
     if (previousExpenses > 0 && expenses > 0) {
       const difference = expenses - previousExpenses;
       const differenceRate = Math.round((Math.abs(difference) / previousExpenses) * 100);
@@ -1774,10 +1906,11 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
         <b ${beatEl(200, 'pop', 'wrapped-figure')} data-count="${Math.round(difference)}" data-sign="1">${wrappedAmount(difference, { sign: true })}</b>
         <div ${beatEl(430, 'up', 'wrapped-badge')}><b data-count-plain="${differenceRate}" data-suffix="%">${differenceRate}%</b><span>${difference > 0 ? 'زيادة عن اللي قبله' : difference < 0 ? 'أقل من اللي قبله' : 'نفس الشهر اللي قبله'}</span></div>
         <div ${beatEl(560, 'up', 'wrapped-ratio')}>${compareRows}</div>
+        ${previousDailyAverage > 0 ? `<p ${beatEl(760, 'up', 'wrapped-caption')}>متوسط اليوم: ${escapeHTML(money(dailyAverage))} الشهر ده مقابل ${escapeHTML(money(previousDailyAverage))} الشهر اللي فات.</p>` : ''}
       `));
     }
 
-    /* ٩) السطر اللي يختم الحكاية + الأرقام الصغيرة + الاحتفال */
+    /* ١٥) السطر اللي يختم الحكاية + الأرقام الصغيرة + الاحتفال */
     let landingLine = '';
     if (expenses <= 0) landingLine = 'الشهر ده دخل من غير مصروفات مسجّلة، فاللقطة دي نص الحكاية.';
     else if (income <= 0) landingLine = 'الشهر ده كان كله صرف، والأرقام دي بتخلي اللي جاي أهدى.';
@@ -1790,6 +1923,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       statRow('عدد الحركات', countLabel(transactions.length), '', 420),
       biggest ? statRow('أكبر مصروف', biggest.desc || 'حركة من غير وصف', money(toEGP(biggest.amount, biggest.currency, state().rates)), 540) : '',
       topCategory ? statRow('أكبر فئة', topCategory.name, money(topCategory.amount), 660) : '',
+      topCategory ? statRow('لو قللت أكبر فئة ٢٠٪', money(Math.round(topCategory.amount * 0.2)), 'توفير في الشهر', 780) : '',
+      nearestCap && nearestCap.cap > 0 ? statRow('أقرب فئة لسقفها', nearestCap.name, nearestCap.remaining >= 0 ? `فاضل ${money(nearestCap.remaining)}` : `زيادة ${money(-nearestCap.remaining)}`, 900) : '',
+      projection > 0 ? statRow('تقدير الشهر الجاي', money(projection), `على متوسط ${money(dailyAverage)} في اليوم`, 1020) : '',
     ].join('');
     const confettiColors = ['--chart-1', '--chart-3', '--chart-4', '--chart-5', '--chart-2'];
     const confetti = [[-96, 118, -140], [88, 132, 120], [-58, 156, 200], [122, 96, -90], [-132, 78, 60], [46, 168, -170], [-18, 190, 130], [148, 150, 210], [-108, 172, -60], [70, 196, 90], [-146, 140, 150], [16, 130, -210]]
