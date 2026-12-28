@@ -599,7 +599,7 @@ body {
 /* «أنا معايا كام» — فلوسه بالجنيه بعد الديون، والتفاصيل تحت الرقم نفسه. */
 .my-money { display: grid; gap: 13px; margin: 0 0 16px; background: radial-gradient(ellipse at 0% 0%, rgba(124,224,179,.10), transparent 58%), var(--surface); }
 .my-money .panel-heading { margin-bottom: 0; }
-.my-money-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); align-items: center; gap: 16px 26px; }
+.my-money-body { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: center; gap: 16px 26px; }
 .my-money-side { display: grid; gap: 8px; min-width: 0; }
 .my-money-main { display: grid; gap: 5px; min-width: 0; }
 .my-money-caption { color: var(--muted); font-size: 10px; }
