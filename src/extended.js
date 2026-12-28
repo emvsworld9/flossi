@@ -34,10 +34,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228i';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228i';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228i';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228i';
+} from './finance.js?v=20261228j';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228j';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228j';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228j';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -1498,13 +1498,20 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     show('wealthDialog');
   }
 
-  /* ---------- Wrapped الشهر: عرض بس. الأرقام نفسها زي ما هي، بنعيد تقديمها في لقطات ---------- */
+  /* ---------- Wrapped الشهر: حكاية في لقطات.
+     الأرقام كلها زي ما هي؛ اللي اتغيّر هو العرض: لقطة واحدة على الشاشة،
+     عناصر بتدخل من الجناب، أرقام بتعدّ، وخلفية بتتبدّل مع كل لقطة. ---------- */
   const WRAPPED_ACCENTS = ['--chart-5', '--chart-4', '--chart-3', '--chart-2', '--chart-1'];
   const WRAPPED_CAT_COLORS = ['--chart-1', '--chart-3', '--chart-4'];
+  const wrappedDigits = new Intl.NumberFormat('ar-EG');
   let wrappedFrames = [];
-  let wrappedObserver = null;
-  let wrappedRevealTimer = 0;
-  let wrappedScrollHandler = null;
+  let wrappedTimers = [];
+  let wrappedSlides = [];
+  let wrappedIndex = 0;
+  let wrappedBindings = null;
+  let wrappedSwipeStart = null;
+  let wrappedJustSwiped = false;
+  let wrappedGlowSide = 0;
 
   const splitMoney = text => {
     const parts = String(text ?? '').trim().split(/\s+/);
@@ -1530,17 +1537,37 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       .map(([left, top], index) => `<i style="inset-inline-start:${left}%;top:${top}%;animation-delay:${index * .45}s"></i>`).join('')
   }</div>`;
 
+  /* لقطة واحدة = سكشن بيملا الشاشة لوحده. جواه العناصر بتدخل ورا بعضها. */
+  const wrappedSlide = (index, extra, body, sparks = false) => `<section class="wrapped-beat${extra ? ` ${extra}` : ''}" data-beat ${wrappedAccent(index)} aria-hidden="true">${sparks ? wrappedSparks() : ''}<div class="wrapped-body">${body}</div></section>`;
+
+  /* --d هو ميعاد دخول العنصر بالملي ثانية بعد ما اللقطة تظهر،
+     والناحية اللي بييجي منها بتتحدد بنوعه: من اليمين، من الشمال، أو من تحت. */
+  const beatEl = (delay, from = '', extra = '') => `class="story-el${from ? ` story-el--${from}` : ''}${extra ? ` ${extra}` : ''}" style="--d:${delay}"`;
+
+  /* نسب المخططات بتتكتب كأرقام (مش نسب مئوية) عشان تتحرك بـ scale. */
+  const wrappedScale = value => (Math.max(0, Math.min(100, Math.round(Number(value) || 0))) / 100).toFixed(3);
+
   function stopWrappedMotion() {
     for (const frame of wrappedFrames) cancelAnimationFrame(frame);
     wrappedFrames = [];
-    wrappedObserver?.disconnect();
-    wrappedObserver = null;
-    if (wrappedScrollHandler) { $('wrappedContent')?.removeEventListener('scroll', wrappedScrollHandler); wrappedScrollHandler = null; }
-    if (wrappedRevealTimer) { clearTimeout(wrappedRevealTimer); wrappedRevealTimer = 0; }
+    for (const timer of wrappedTimers) clearTimeout(timer);
+    wrappedTimers = [];
   }
 
+  /* القفل والقفل: الحركة بتتوقف لوحدها مع كل لقطة، واللمس بيتشال بس لما الحكاية تقفل. */
+  function stopWrappedStory() {
+    stopWrappedMotion();
+    unbindWrappedStory();
+  }
+
+  const wrappedLater = (callback, delay) => {
+    const timer = setTimeout(() => { wrappedTimers = wrappedTimers.filter(item => item !== timer); callback(); }, delay);
+    wrappedTimers.push(timer);
+    return timer;
+  };
+
   /* العدّاد بيطلع من صفر للرقم مرة واحدة، ومنسّق بنفس دالة الفلوس. */
-  function wrappedCount(node, value, { sign = false, duration = 950 } = {}) {
+  function wrappedCount(node, value, { sign = false, duration = 900 } = {}) {
     if (!node) return;
     const target = Number(value) || 0;
     const render = raw => { node.innerHTML = wrappedAmount(raw, { sign }); };
@@ -1561,9 +1588,16 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const income = transactions.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
     const expenses = transactions.filter(tx => tx.type === 'expense').reduce((sum, tx) => sum + toEGP(tx.amount, tx.currency, state().rates), 0);
     if (!transactions.length) {
-      return [`<section class="wrapped-beat wrapped-cover wrapped-solo" data-beat ${wrappedAccent(0)}>${wrappedSparks()}<p class="wrapped-kicker">فلوسي Wrapped</p><h3 class="wrapped-month">${escapeHTML(monthName)}</h3><div class="wrapped-empty-mark" aria-hidden="true"><span></span><span></span><span></span></div><p class="wrapped-empty-title">الشهر ده لسه من غير حركات</p><p class="wrapped-empty-copy">مفيش أرقام محفوظة للشهر ده، ومش هنخمن. أول حركة تسجّلها، اللقطة دي تبدأ تتكوّن لوحدها.</p><div class="wrapped-ghosts" aria-hidden="true"><span>المبلغ اللي صرفته</span><span>أكتر حاجة صرفت فيها</span><span>أكبر يوم في الشهر</span><span>اللي فضل معاك</span></div></section>`];
+      return [wrappedSlide(0, 'wrapped-cover wrapped-solo', `
+        <p ${beatEl(40, '', 'wrapped-kicker')}>حكاية الشهر</p>
+        <h3 ${beatEl(120, 'left', 'wrapped-month')}>${escapeHTML(monthName)}</h3>
+        <div ${beatEl(240, 'up', 'wrapped-empty-mark')} aria-hidden="true"><span></span><span></span><span></span></div>
+        <p ${beatEl(320, '', 'wrapped-empty-title')}>الشهر ده لسه من غير حركات</p>
+        <p ${beatEl(420, 'up', 'wrapped-empty-copy')}>مفيش أرقام محفوظة للشهر ده، ومش هنخمن. أول حركة تسجّلها، اللقطة دي تبدأ تتكوّن لوحدها.</p>
+        <div ${beatEl(540, 'up', 'wrapped-ghosts')} aria-hidden="true"><span>المبلغ اللي صرفته</span><span>أكتر حاجة صرفت فيها</span><span>أكبر يوم في الشهر</span><span>اللي فضل معاك</span></div>
+      `, true)];
     }
-    const beats = [];
+    const slides = [];
     const daysInMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
     const categoryTotals = new Map();
     for (const tx of transactions.filter(item => item.type === 'expense')) {
@@ -1591,39 +1625,63 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const coverNote = expenses > 0
       ? `${countLabel(transactions.length)} · متوسط ${money(dailyAverage)} في اليوم`
       : `${countLabel(transactions.length)} مسجّلة`;
-    beats.push(`<section class="wrapped-beat wrapped-cover" data-beat ${wrappedAccent(0)}>${wrappedSparks()}<h3 class="wrapped-month">${escapeHTML(monthName)}</h3><p class="wrapped-label">${coverLabel}</p><b class="wrapped-figure" data-count="${Math.round(coverValue)}">${wrappedAmount(coverValue)}</b><p class="wrapped-sub">${escapeHTML(coverNote)}</p></section>`);
+    slides.push(wrappedSlide(0, 'wrapped-cover', `
+      <p ${beatEl(40, '', 'wrapped-kicker')}>حكاية الشهر</p>
+      <h3 ${beatEl(120, 'left', 'wrapped-month')}>${escapeHTML(monthName)}</h3>
+      <p ${beatEl(220, '', 'wrapped-label')}>${coverLabel}</p>
+      <b ${beatEl(290, 'left', 'wrapped-figure')} data-count="${Math.round(coverValue)}">${wrappedAmount(coverValue)}</b>
+      <p ${beatEl(420, 'up', 'wrapped-sub')}>${escapeHTML(coverNote)}</p>
+    `, true));
 
-    /* ٢) أكبر فئة */
+    /* ٢) أكبر فئة — الاسم بيدخل من الشمال، المبلغ من اليمين، والشرايط بتكبر وراه */
     if (topCategory) {
       const share = expenses > 0 ? Math.round((topCategory.amount / expenses) * 100) : 0;
-      const rows = ranked.slice(0, 3).map((item, index) => `<div class="wrapped-cat"><span class="wrapped-cat-name">${escapeHTML(item.name)}</span><span class="wrapped-cat-value">${escapeHTML(money(item.amount))}</span><span class="wrapped-cat-track"><i class="wrapped-cat-fill" style="--w:${Math.max(6, Math.round((item.amount / topCategory.amount) * 100))}%;--cat:var(${WRAPPED_CAT_COLORS[index % WRAPPED_CAT_COLORS.length]})"></i></span></div>`).join('');
-      beats.push(`<section class="wrapped-beat" data-beat ${wrappedAccent(1)}><p class="wrapped-kicker">أكتر حاجة صرفت فيها</p><h3 class="wrapped-month">${escapeHTML(topCategory.name)}</h3><b class="wrapped-figure" data-count="${Math.round(topCategory.amount)}">${wrappedAmount(topCategory.amount)}</b><p class="wrapped-sub">${wrappedPct(share)} من مصروف الشهر</p><div class="wrapped-cats">${rows}</div></section>`);
+      const rows = ranked.slice(0, 3).map((item, index) => `<div ${beatEl(480 + index * 120, '', 'wrapped-cat')}><span class="wrapped-cat-name">${escapeHTML(item.name)}</span><span class="wrapped-cat-value">${escapeHTML(money(item.amount))}</span><span class="wrapped-cat-track"><i class="wrapped-cat-fill" style="--w:${wrappedScale(Math.max(6, (item.amount / topCategory.amount) * 100))};--d:${660 + index * 120};--cat:var(${WRAPPED_CAT_COLORS[index % WRAPPED_CAT_COLORS.length]})"></i></span></div>`).join('');
+      slides.push(wrappedSlide(1, '', `
+        <p ${beatEl(40, '', 'wrapped-kicker')}>أكتر حاجة صرفت فيها</p>
+        <h3 ${beatEl(120, 'left', 'wrapped-month')}>${escapeHTML(topCategory.name)}</h3>
+        <b ${beatEl(220, '', 'wrapped-figure')} data-count="${Math.round(topCategory.amount)}">${wrappedAmount(topCategory.amount)}</b>
+        <p ${beatEl(340, 'up', 'wrapped-sub')}>${wrappedPct(share)} من مصروف الشهر</p>
+        <div class="wrapped-cats">${rows}</div>
+      `));
     }
 
-    /* ٣) أكبر يوم — بمخطط كل أيام الشهر */
+    /* ٣) أكبر يوم — مخطط الشهر كله بيكبر عمود عمود */
     if (peakAmount > 0) {
       const bars = Array.from({ length: daysInMonth }, (_, index) => {
         const day = String(index + 1).padStart(2, '0');
         const value = dailyTotals.get(day) || 0;
         const height = value > 0 ? Math.max(6, Math.round((value / peakAmount) * 100)) : 3;
         const classes = ['', value > 0 ? '' : 'is-zero', day === peakDay ? 'is-peak' : ''].filter(Boolean).join(' ');
-        return `<i class="${classes}" style="--h:${height}%"></i>`;
+        return `<i class="${classes}" style="--h:${wrappedScale(height)};--d:${400 + index * 10}"></i>`;
       }).join('');
       const timesAverage = dailyAverage > 0 ? Math.round(peakAmount / dailyAverage) : 0;
       const peakNote = timesAverage > 1 ? `أكبر من متوسط يومك ${wrappedTimes(timesAverage)}` : 'أكبر يوم في الشهر';
-      beats.push(`<section class="wrapped-beat" data-beat ${wrappedAccent(2)}><p class="wrapped-kicker">أكبر يوم صرف</p><h3 class="wrapped-month">${escapeHTML(formatDate(`${month}-${peakDay}`))}</h3><b class="wrapped-figure" data-count="${Math.round(peakAmount)}">${wrappedAmount(peakAmount)}</b><p class="wrapped-sub">${escapeHTML(peakNote)}</p><div class="wrapped-bars" aria-hidden="true">${bars}</div><p class="wrapped-caption">مصروف كل يوم في الشهر</p></section>`);
+      slides.push(wrappedSlide(2, '', `
+        <p ${beatEl(40, '', 'wrapped-kicker')}>أكبر يوم صرف</p>
+        <h3 ${beatEl(120, 'left', 'wrapped-month')}>${escapeHTML(formatDate(`${month}-${peakDay}`))}</h3>
+        <b ${beatEl(220, '', 'wrapped-figure')} data-count="${Math.round(peakAmount)}">${wrappedAmount(peakAmount)}</b>
+        <p ${beatEl(330, 'up', 'wrapped-sub')}>${escapeHTML(peakNote)}</p>
+        <div class="wrapped-bars" aria-hidden="true">${bars}</div>
+        <p ${beatEl(780, 'up', 'wrapped-caption')}>مصروف كل يوم في الشهر</p>
+      `));
     }
 
-    /* ٤) اللي فضل معاك */
+    /* ٤) اللي فضل معاك — دخل ومصروف على مقياس واحد */
     const ratioTop = Math.max(income, expenses, 1);
-    const ratioRows = `${income > 0 ? `<div class="wrapped-ratio-row"><div class="wrapped-ratio-head"><span>دخل</span><b>${escapeHTML(money(income))}</b></div><span class="wrapped-ratio-track"><i class="wrapped-ratio-fill" style="--w:${Math.max(4, Math.round((income / ratioTop) * 100))}%;--cat:var(--chart-2)"></i></span></div>` : ''}${expenses > 0 ? `<div class="wrapped-ratio-row"><div class="wrapped-ratio-head"><span>مصروف</span><b>${escapeHTML(money(expenses))}</b></div><span class="wrapped-ratio-track"><i class="wrapped-ratio-fill" style="--w:${Math.max(4, Math.round((expenses / ratioTop) * 100))}%;--cat:var(--chart-4)"></i></span></div>` : ''}`;
+    const ratioRows = `${income > 0 ? `<div class="wrapped-ratio-row"><div class="wrapped-ratio-head"><span>دخل</span><b>${escapeHTML(money(income))}</b></div><span class="wrapped-ratio-track"><i class="wrapped-ratio-fill" style="--w:${wrappedScale(Math.max(4, (income / ratioTop) * 100))};--d:560;--cat:var(--chart-2)"></i></span></div>` : ''}${expenses > 0 ? `<div class="wrapped-ratio-row"><div class="wrapped-ratio-head"><span>مصروف</span><b>${escapeHTML(money(expenses))}</b></div><span class="wrapped-ratio-track"><i class="wrapped-ratio-fill" style="--w:${wrappedScale(Math.max(4, (expenses / ratioTop) * 100))};--d:700;--cat:var(--chart-4)"></i></span></div>` : ''}`;
     const keptNote = income <= 0
       ? 'مفيش دخل مسجّل الشهر ده'
       : expenses <= 0 ? 'مفيش مصروفات مسجّلة الشهر ده'
       : savedRate > 0 ? `سيبت ${wrappedPct(savedRate)} من دخلك` : net === 0 ? 'قفلت الشهر على القد بالظبط' : 'المصروف زاد عن الدخل';
-    beats.push(`<section class="wrapped-beat" data-beat ${wrappedAccent(3)}><p class="wrapped-kicker">${income > 0 ? 'اللي فضل معاك' : 'صافي الشهر'}</p><b class="wrapped-figure" data-count="${Math.round(net)}" data-sign="1">${wrappedAmount(net, { sign: true })}</b><p class="wrapped-sub">${keptNote}</p><div class="wrapped-ratio">${ratioRows}</div></section>`);
+    slides.push(wrappedSlide(3, '', `
+      <p ${beatEl(40, '', 'wrapped-kicker')}>${income > 0 ? 'اللي فضل معاك' : 'صافي الشهر'}</p>
+      <b ${beatEl(130, 'left', 'wrapped-figure')} data-count="${Math.round(net)}" data-sign="1">${wrappedAmount(net, { sign: true })}</b>
+      <p ${beatEl(300, 'up', 'wrapped-sub')}>${keptNote}</p>
+      <div ${beatEl(460, 'up', 'wrapped-ratio')}>${ratioRows}</div>
+    `));
 
-    /* ٥) السطر اللي يقع في القلب + الأرقام الصغيرة */
+    /* ٥) السطر اللي يختم الحكاية + الأرقام الصغيرة */
     let landingLine = '';
     if (expenses <= 0) landingLine = 'الشهر ده دخل من غير مصروفات مسجّلة، فاللقطة دي نص الحكاية.';
     else if (income <= 0) landingLine = 'الشهر ده كان كله صرف، والأرقام دي بتخلي اللي جاي أهدى.';
@@ -1631,65 +1689,156 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (net > 0) landingLine = `قفلت الشهر وفضل في إيدك ${money(net)}، مش بطال خالص.`;
     else if (net === 0) landingLine = 'الشهر طلع على القد بالظبط، ولا جنيه زيادة ولا ناقص.';
     else landingLine = 'الشهر كان تقيل شوية، بس بقيت عارف فلوسك راحت فين، وده نص الطريق.';
-    const statRow = (label, value, note = '') => `<div class="wrapped-stat"><span>${escapeHTML(label)}</span><div class="wrapped-stat-copy"><strong>${escapeHTML(value)}</strong>${note ? `<small>${escapeHTML(note)}</small>` : ''}</div></div>`;
+    const statRow = (label, value, note = '', delay = 0) => `<div ${beatEl(delay, '', 'wrapped-stat')}><span>${escapeHTML(label)}</span><div class="wrapped-stat-copy"><strong>${escapeHTML(value)}</strong>${note ? `<small>${escapeHTML(note)}</small>` : ''}</div></div>`;
     const stats = [
-      statRow('عدد الحركات', countLabel(transactions.length)),
-      biggest ? statRow('أكبر حركة', biggest.desc || 'حركة من غير وصف', money(toEGP(biggest.amount, biggest.currency, state().rates))) : '',
-      topCategory ? statRow('أكبر فئة', topCategory.name, money(topCategory.amount)) : '',
+      statRow('عدد الحركات', countLabel(transactions.length), '', 420),
+      biggest ? statRow('أكبر حركة', biggest.desc || 'حركة من غير وصف', money(toEGP(biggest.amount, biggest.currency, state().rates)), 540) : '',
+      topCategory ? statRow('أكبر فئة', topCategory.name, money(topCategory.amount), 660) : '',
     ].join('');
-    beats.push(`<section class="wrapped-beat wrapped-final" data-beat ${wrappedAccent(4)}><p class="wrapped-line">${landingLine}</p><div class="wrapped-stats">${stats}</div><p class="wrapped-sign">فلوسي · كل جنيه له خطة</p></section>`);
+    slides.push(wrappedSlide(4, 'wrapped-final', `
+      <p ${beatEl(80, 'up', 'wrapped-line')}>${landingLine}</p>
+      <div class="wrapped-stats">${stats}</div>
+      <p ${beatEl(800, 'up', 'wrapped-sign')}>فلوسي · كل جنيه له خطة</p>
+    `));
 
-    return beats;
+    return slides;
+  }
+
+  /* الخلفية بتتبدّل مع كل لقطة: طبقتين بنبادل بينهم، فاللون بيدخل بهدوء ورا الكلام. */
+  function wrappedGlow(index) {
+    const layers = [$('wrappedGlowA'), $('wrappedGlowB')];
+    if (!layers[0] || !layers[1]) return;
+    const incoming = layers[wrappedGlowSide];
+    const outgoing = layers[1 - wrappedGlowSide];
+    incoming.style.setProperty('--beat', `var(${WRAPPED_ACCENTS[index % WRAPPED_ACCENTS.length]})`);
+    incoming.classList.add('is-on');
+    outgoing.classList.remove('is-on');
+    wrappedGlowSide = 1 - wrappedGlowSide;
+  }
+
+  /* لقطة واحدة بس هي الظاهرة؛ اللي فاتت بتقف على اليمين واللي جاية على الشمال،
+     فالحركة بينهم بتبان كأنها سحبة واحدة مش قطع. */
+  function wrappedShow(target, { instant = false } = {}) {
+    if (!wrappedSlides.length) return;
+    const next = Math.max(0, Math.min(wrappedSlides.length - 1, Number(target) || 0));
+    if (!instant && next === wrappedIndex) return;
+    wrappedIndex = next;
+    stopWrappedMotion();
+    wrappedSlides.forEach((slide, index) => {
+      const current = index === next;
+      slide.classList.toggle('is-current', current);
+      slide.classList.toggle('is-before', index < next);
+      slide.classList.toggle('is-after', index > next);
+      slide.setAttribute('aria-hidden', current ? 'false' : 'true');
+      if (!current) slide.scrollTop = 0;
+    });
+    wrappedGlow(next);
+    const active = wrappedSlides[next];
+    active.scrollTop = 0;
+    /* العدّاد بيبدأ مع دخول الرقم نفسه مش قبلها، فالرقم بيتحرك قدام عينه. */
+    for (const counter of active.querySelectorAll('[data-count]')) {
+      const delay = Math.max(0, (Number(getComputedStyle(counter).getPropertyValue('--d')) || 0) - 140);
+      const value = Number(counter.dataset.count) || 0;
+      const sign = counter.dataset.sign === '1';
+      if (delay > 0) wrappedLater(() => wrappedCount(counter, value, { sign }), delay);
+      else wrappedCount(counter, value, { sign });
+    }
+    [...($('wrappedProgress')?.children || [])].forEach((segment, index) => {
+      segment.classList.toggle('is-done', index < next);
+      segment.classList.toggle('is-current', index === next);
+    });
+    const last = next === wrappedSlides.length - 1;
+    const prevButton = $('wrappedPrev');
+    const nextButton = $('wrappedNext');
+    const shareButton = $('wrappedShare');
+    if (prevButton) prevButton.disabled = next === 0;
+    if (nextButton) nextButton.classList.toggle('is-off', last);
+    if (shareButton) {
+      shareButton.classList.remove('is-on');
+      // الزر بيستنى اللقطة تخلص دخولها، وبعدها يبان.
+      if (last) wrappedLater(() => shareButton.classList.add('is-on'), 560);
+    }
+    const status = $('wrappedStatus');
+    if (status) status.textContent = `اللقطة ${wrappedDigits.format(next + 1)} من ${wrappedDigits.format(wrappedSlides.length)}`;
+  }
+
+  function wrappedStep(delta) {
+    if (!wrappedSlides.length) return;
+    const target = wrappedIndex + delta;
+    if (target < 0 || target >= wrappedSlides.length) return;
+    wrappedShow(target);
+  }
+
+  /* لمسة = اللقطة اللي بعدها، وسحبة أفقي = اللي قبلها أو بعدها.
+     في العربي الحركة لليمين هي اللي بتروح لقدام، زي ما اللقطات نفسها بتتحرك. */
+  function bindWrappedStory() {
+    const stage = $('wrappedContent');
+    if (!stage || wrappedBindings) return;
+    const down = event => {
+      wrappedJustSwiped = false;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      wrappedSwipeStart = { x: event.clientX, y: event.clientY };
+    };
+    const up = event => {
+      const start = wrappedSwipeStart; wrappedSwipeStart = null;
+      if (!start) return;
+      const dx = event.clientX - start.x; const dy = event.clientY - start.y;
+      if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+      wrappedJustSwiped = true;
+      wrappedStep(dx > 0 ? 1 : -1);
+    };
+    const cancel = () => { wrappedSwipeStart = null; };
+    const tap = event => {
+      if (wrappedJustSwiped) { wrappedJustSwiped = false; return; }
+      if (event.target.closest('button, a, input, select, textarea')) return;
+      wrappedStep(1);
+    };
+    const keys = event => {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); wrappedStep(1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); wrappedStep(-1); }
+    };
+    stage.addEventListener('pointerdown', down);
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', cancel);
+    stage.addEventListener('click', tap);
+    document.addEventListener('keydown', keys);
+    wrappedBindings = { down, up, cancel, tap, keys };
+  }
+
+  function unbindWrappedStory() {
+    if (!wrappedBindings) return;
+    const stage = $('wrappedContent');
+    stage?.removeEventListener('pointerdown', wrappedBindings.down);
+    stage?.removeEventListener('pointerup', wrappedBindings.up);
+    stage?.removeEventListener('pointercancel', wrappedBindings.cancel);
+    stage?.removeEventListener('click', wrappedBindings.tap);
+    document.removeEventListener('keydown', wrappedBindings.keys);
+    wrappedBindings = null;
+    wrappedSwipeStart = null;
+  }
+
+  function wrappedShareText() {
+    const text = $('wrappedContent')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+    return text ? `فلوسي Wrapped — ${text}` : 'فلوسي Wrapped';
   }
 
   function openWrapped() {
-    stopWrappedMotion();
     const stage = $('wrappedContent');
-    const dots = $('wrappedDots');
-    const beats = wrappedBeats();
-    stage.innerHTML = beats.join('');
-    if (dots) {
-      dots.innerHTML = beats.map((_, index) => `<i${index === 0 ? ' class="is-active"' : ''}></i>`).join('');
-      dots.classList.toggle('is-hidden', beats.length < 2);
+    if (!stage) return;
+    stopWrappedStory();
+    stage.innerHTML = wrappedBeats().join('');
+    wrappedSlides = [...stage.querySelectorAll('[data-beat]')];
+    wrappedIndex = 0;
+    const progress = $('wrappedProgress');
+    if (progress) {
+      progress.innerHTML = wrappedSlides.map(() => '<i><b></b></i>').join('');
+      progress.classList.toggle('is-single', wrappedSlides.length < 2);
     }
-    stage.scrollTop = 0;
+    const prevButton = $('wrappedPrev');
+    if (prevButton) prevButton.disabled = true;
     show('wrappedDialog');
-    const cards = [...stage.querySelectorAll('[data-beat]')];
-    const reveal = card => {
-      if (!card || card.classList.contains('is-in')) return;
-      card.classList.add('is-in');
-      const counter = card.querySelector('[data-count]');
-      if (counter) wrappedCount(counter, Number(counter.dataset.count), { sign: counter.dataset.sign === '1' });
-    };
-    // اللي ظاهر قدامه بادئ العدّاد فوراً، قبل ما المتصفح يرسم الرقم النهائي مرة واحدة.
-    const stageBox = stage.getBoundingClientRect();
-    cards.forEach(card => { if (card.getBoundingClientRect().top < stageBox.bottom) reveal(card); });
-    if ('IntersectionObserver' in window) {
-      wrappedObserver = new IntersectionObserver(entries => {
-        for (const entry of entries) if (entry.isIntersecting) reveal(entry.target);
-      }, { root: stage, threshold: 0.34 });
-      cards.forEach(card => wrappedObserver.observe(card));
-      // لو الملاحظ ما اشتغلش لأي سبب، الكروت تبان على كل حال (والعدّاد بيفضل زي ما هو).
-      wrappedRevealTimer = setTimeout(() => cards.forEach(card => card.classList.add('is-in')), 1400);
-    } else {
-      cards.forEach(reveal);
-    }
-    /* النقطة اللي في النص بتتبع الكارت اللي هو واقف عنده، مش آخر كارت ظهر. */
-    if (dots && cards.length > 1) {
-      let dotFrame = 0;
-      wrappedScrollHandler = () => {
-        if (dotFrame) return;
-        dotFrame = requestAnimationFrame(() => {
-          dotFrame = 0;
-          const top = stage.getBoundingClientRect().top;
-          let active = 0;
-          cards.forEach((card, index) => { if (card.getBoundingClientRect().top - top <= 14) active = index; });
-          if (stage.scrollTop >= stage.scrollHeight - stage.clientHeight - 3) active = cards.length - 1;
-          [...dots.children].forEach((dot, position) => dot.classList.toggle('is-active', position === active));
-        });
-      };
-      stage.addEventListener('scroll', wrappedScrollHandler, { passive: true });
-    }
+    wrappedShow(0, { instant: true });
+    bindWrappedStory();
   }
 
   function renderDashboardWealth() {
@@ -1742,12 +1891,15 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'enable-recurring-notifications') void enableRecurringNotifications();
     else if (action === 'undo-recurring-post') undoRecurringPost(button.dataset.id);
     else if (action === 'share-summary') void shareText(summaryText());
-    else if (action === 'share-wrapped') void shareText($('wrappedContent').innerText.replace(/\s+/g, ' ').trim());
+    else if (action === 'share-wrapped') void shareText(wrappedShareText());
   }
 
   function bind() {
-    $('wrappedDialog')?.addEventListener('close', stopWrappedMotion);
+    $('wrappedDialog')?.addEventListener('close', stopWrappedStory);
     document.addEventListener('click', event => {
+      // أزرار الحكاية: اللي فات واللي جاي.
+      const wrappedNav = event.target.closest('[data-wrapped-nav]');
+      if (wrappedNav) { wrappedStep(wrappedNav.dataset.wrappedNav === 'prev' ? -1 : 1); return; }
       const typeButton = event.target.closest('[data-quick-type]');
       if (typeButton) { setQuickType(typeButton.dataset.quickType); return; }
       if (event.target.closest('#toggleSummaryDetails')) {
