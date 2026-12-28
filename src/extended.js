@@ -34,10 +34,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228l';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228l';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228l';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228l';
+} from './finance.js?v=20261228m';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228m';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228m';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228m';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -1626,7 +1626,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const ranked = [...categoryTotals.values()].sort((a, b) => b.amount - a.amount);
     const topCategory = ranked[0];
     const mostRepeated = [...categoryCounts.values()].sort((a, b) => b.count - a.count)[0];
-    const biggest = transactions.filter(tx => tx.type !== 'transfer' && tx.type !== 'withdrawal').sort((a, b) => toEGP(b.amount, b.currency, state().rates) - toEGP(a.amount, a.currency, state().rates))[0];
+    /* أكبر حركة = أكبر مصروف بس. الدخل مش مصروف، ومينفعش يتحسب في النسبة من مصروف الشهر. */
+    const biggest = transactions.filter(tx => tx.type === 'expense').sort((a, b) => toEGP(b.amount, b.currency, state().rates) - toEGP(a.amount, a.currency, state().rates))[0];
     const biggestCategory = biggest ? (getCategory(getTransactionCategoryKey(biggest, 'other'), state().categories)?.name || '') : '';
     const dailyTotals = new Map();
     for (const tx of transactions.filter(item => item.type === 'expense')) {
@@ -1728,7 +1729,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const biggestNote = [formatDate(biggest.date), biggestCategory].filter(Boolean).join(' · ');
       slides.push(wrappedSlide(slides.length, '', `
         <div ${beatEl(40, '', 'wrapped-orb')} aria-hidden="true"><span>💳</span></div>
-        <p ${beatEl(120, '', 'wrapped-kicker')}>أكبر حركة في الشهر</p>
+        <p ${beatEl(120, '', 'wrapped-kicker')}>أكبر مصروف في الشهر</p>
         <h3 ${beatEl(200, 'left', 'wrapped-month')}>${escapeHTML(biggest.desc || 'حركة من غير وصف')}</h3>
         <b ${beatEl(280, 'pop', 'wrapped-figure')} data-count="${Math.round(biggestValue)}">${wrappedAmount(biggestValue)}</b>
         ${biggestNote ? `<div ${beatEl(470, 'up', 'wrapped-badge')}><b>${escapeHTML(biggestNote)}</b></div>` : ''}
@@ -1787,7 +1788,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const statRow = (label, value, note = '', delay = 0) => `<div ${beatEl(delay, '', 'wrapped-stat')}><span>${escapeHTML(label)}</span><div class="wrapped-stat-copy"><strong>${escapeHTML(value)}</strong>${note ? `<small>${escapeHTML(note)}</small>` : ''}</div></div>`;
     const stats = [
       statRow('عدد الحركات', countLabel(transactions.length), '', 420),
-      biggest ? statRow('أكبر حركة', biggest.desc || 'حركة من غير وصف', money(toEGP(biggest.amount, biggest.currency, state().rates)), 540) : '',
+      biggest ? statRow('أكبر مصروف', biggest.desc || 'حركة من غير وصف', money(toEGP(biggest.amount, biggest.currency, state().rates)), 540) : '',
       topCategory ? statRow('أكبر فئة', topCategory.name, money(topCategory.amount), 660) : '',
     ].join('');
     const confettiColors = ['--chart-1', '--chart-3', '--chart-4', '--chart-5', '--chart-2'];
