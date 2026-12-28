@@ -1,8 +1,10 @@
 // ╔══════════════════════════════════════════════════════════════════╗
-// ║          فلوسي — Google Apps Script  (Code.gs)  v12             ║
+// ║          فلوسي — Google Apps Script  (Code.gs)  v13             ║
 // ║                                                                  ║
 // ║  💵 v12: سعر الدولار بيتجاب لوحده ٣ مرات في اليوم من مصادر     ║
 // ║     سوق مفتوحة، والتريجر هو اللي بيشغّله (setupRateTriggers).   ║
+// ║  🛡️ v13: حماية المزامنة — جهاز بحالة قديمة أو فاضية مش قادر يمسح  ║
+// ║     حالة أحدث، وكل مزامنة بتحفظ اللي قبلها في ورقة «نسخ احتياطية». ║
 // ║                                                                  ║
 // ║  🔒 v11: كل طلب (قراءة أو كتابة) لازم ييجي معاه مفتاح الوصول.  ║
 // ║     المفتاح في Script Properties باسم WEB_APP_KEY، مش في الكود. ║
@@ -226,6 +228,93 @@ function _mergeRates(previous, incoming) {
 // ══════════════════════════════════════════════════════════════════
 //  doPost — استقبال البيانات من التطبيق
 // ══════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════════
+//  حماية المزامنة (v13)
+// ══════════════════════════════════════════════════════════════════
+// كل جهاز بيبعت حالته كاملة. جهاز قديم أو فاضي كان بيستبدل المعاملات
+// والمحافظ على السيرفر ويمسح بيانات أحدث. هنا بنرفض أي نقص من غير:
+//  • allowShrink=true: التطبيق بيبعتها لما المستخدم يحذف حركة بنفسه.
+//  • basedOn = آخر savedAt شافه الجهاز: لو مطابق للحالي يبقى الجهاز محدّث،
+//    فالحذف حقيقي مش مزامنة قديمة.
+var BACKUP_TAB = "نسخ احتياطية";
+var BACKUP_COUNT = 5;
+var BACKUP_CHUNK = 4500;
+var LAST_REJECT_PROPERTY = "LAST_REJECT";
+
+function _syncGuard(previous, incoming, savedAt) {
+  if (!previous || typeof previous !== "object") return { ok: true };
+  var meta = (incoming && incoming.sync) || {};
+  var allow = meta.allowShrink === true;
+  var basedOn = String(meta.basedOn || "");
+  var fresh = !!(basedOn && savedAt && basedOn === savedAt);
+  var pTx = Array.isArray(previous.transactions) ? previous.transactions : null;
+  var iTx = Array.isArray(incoming.transactions) ? incoming.transactions : null;
+  if (pTx && iTx && !allow) {
+    var lost = pTx.length - iTx.length;
+    if (lost > 0 && !fresh) {
+      return { block: true, reason: "الطلب فيه " + iTx.length + " حركة، والمحفوظ " + pTx.length + ". الجهاز مش محدّث، فالمزامنة دي كانت هتمسح " + lost + " حركة — اترفضت." };
+    }
+    if (lost > 0 && pTx.length >= 5 && iTx.length === 0) {
+      return { block: true, reason: "طلب فاضي فوق " + pTx.length + " حركة محفوظة — اترفض." };
+    }
+  }
+  var pW = Array.isArray(previous.wallets) ? previous.wallets : null;
+  var iW = Array.isArray(incoming.wallets) ? incoming.wallets : null;
+  if (pW && iW && !allow && !fresh && iW.length < pW.length) {
+    return { block: true, reason: "الطلب بيشيل محفظة (" + pW.length + " → " + iW.length + ") والجهاز مش محدّث — اترفض." };
+  }
+  return { ok: true };
+}
+
+function _readLastReject(props) {
+  try { var raw = props.getProperty(LAST_REJECT_PROPERTY); return raw ? JSON.parse(raw) : null; } catch (err) { return null; }
+}
+
+/** بتحفظ نسخة من الحالة اللي قبل المزامنة في ورقة «نسخ احتياطية»، آخر ٥ نسخ. */
+function _pushBackup(ss, json) {
+  try {
+    if (!json || json.length < 20) return;
+    var sh = ss.getSheetByName(BACKUP_TAB);
+    if (!sh) {
+      sh = ss.insertSheet(BACKUP_TAB);
+      sh.getRange(1, 1, 1, 2).setValues([["الوقت", "نسخة من الحالة قبل المزامنة"]]);
+    }
+    var chunks = _chunkString(json, BACKUP_CHUNK);
+    var width = chunks.length + 2;
+    var rows = [[new Date().toISOString(), chunks.length].concat(chunks)];
+    var last = sh.getLastRow();
+    if (last >= 2) {
+      var take = Math.min(BACKUP_COUNT - 1, last - 1);
+      var prevRows = sh.getRange(2, 1, take, Math.max(width, sh.getLastColumn())).getValues();
+      for (var i = 0; i < prevRows.length; i++) rows.push(prevRows[i]);
+    }
+    var grid = rows.map(function (row) {
+      var out = [];
+      for (var c = 0; c < width; c++) out.push(row[c] === undefined ? "" : row[c]);
+      return out;
+    });
+    sh.clearContents();
+    sh.getRange(1, 1, 1, 2).setValues([["الوقت", "نسخة من الحالة قبل المزامنة"]]);
+    sh.getRange(2, 1, grid.length, width).setValues(grid);
+  } catch (err) { /* النسخة الاحتياطية ما توقفش المزامنة */ }
+}
+
+/** من محرر Apps Script: استرجاع نسخة احتياطية. row = 2 لأحدث نسخة. */
+function restoreFromBackup(row) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(BACKUP_TAB);
+  if (!sh) throw new Error("مفيش ورقة «" + BACKUP_TAB + "»");
+  var r = Number(row) || 2;
+  var values = sh.getRange(r, 1, 1, sh.getLastColumn()).getValues()[0];
+  var count = Number(values[1]) || 0;
+  var json = "";
+  for (var i = 0; i < count; i++) json += String(values[i + 2] || "");
+  var data = JSON.parse(json);
+  _processData(ss, data);
+  _saveToProperties(data, new Date().toISOString());
+  return "تم استرجاع نسخة " + values[0];
+}
+
 function doPost(e) {
   if (!_authorized(e)) return _unauthorized("");
   var lock = LockService.getScriptLock();
@@ -248,6 +337,11 @@ function doPost(e) {
       if (old && revision === Number(old.revision) && String(old.requestId || "") !== String(meta.requestId || "")) return _resp({status:"conflict", conflict:true, message:"نفس revision مع requestId مختلف — لم تتم الكتابة", syncRevisions:revisions, metadata:meta});
     }
     var previous = _loadFromProperties() || {};
+    var guard = _syncGuard(previous, incoming, props.getProperty("DATA_SAVED_AT") || "");
+    if (guard.block) {
+      try { props.setProperty(LAST_REJECT_PROPERTY, JSON.stringify({ clientId: clientId, revision: revision, requestId: meta.requestId || "", at: new Date().toISOString(), reason: guard.reason })); } catch (ignoreReject) {}
+      return _resp({ status: "blocked", conflict: true, message: guard.reason, syncRevisions: revisions, metadata: meta });
+    }
     var merged = _deepMerge(previous, incoming);
     // ميزانيات الأسابيع بتتبعت كاملة من كل جهاز، والدمج العادي بيستبدل المصفوفة كلها —
     // فجهاز ناقصه صف كان بيمسح صف جهاز تاني. هنا بنضم صفوف الطرفين بمفتاح (البداية والنهاية)،
@@ -263,6 +357,7 @@ function doPost(e) {
     _pruneCategoryData(merged);
     merged.rates = _mergeRates(previous.rates, incoming.rates);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
+    _pushBackup(ss, JSON.stringify(previous));
     _processData(ss, merged);
     var savedAt = new Date().toISOString();
     _saveToProperties(merged, savedAt);
@@ -390,7 +485,7 @@ function doGet(e) {
   if (action === "getdata") {
     try {
       var saved=_loadFromProperties(), props=PropertiesService.getScriptProperties(), revisions=_loadRevisionMap(props);
-      if (saved) return _respJsonp({status:"ok",data:saved,savedAt:props.getProperty("DATA_SAVED_AT")||"",syncRevisions:revisions,metadata:{clientId:props.getProperty("LAST_CLIENT_ID")||"",revision:props.getProperty("LAST_REVISION")||null,requestId:props.getProperty("LAST_REQUEST_ID")||""}},callback);
+      if (saved) return _respJsonp({status:"ok",data:saved,savedAt:props.getProperty("DATA_SAVED_AT")||"",syncRevisions:revisions,lastReject:_readLastReject(props),metadata:{clientId:props.getProperty("LAST_CLIENT_ID")||"",revision:props.getProperty("LAST_REVISION")||null,requestId:props.getProperty("LAST_REQUEST_ID")||""}},callback);
       return _respJsonp({status:"empty",message:"لا توجد بيانات محفوظة — ابعت مزامنة أولاً من التطبيق",syncRevisions:revisions},callback);
     } catch(err) { return _respJsonp({status:"error",message:err.message},callback); }
   }
@@ -402,7 +497,7 @@ function doGet(e) {
     var rateNow = _loadFromProperties() || {};
     return _respJsonp({status: rateOut.status, auto: rateOut.auto || null, applied: !!rateOut.applied, message: rateOut.message || "", rates: (rateNow.rates || rateOut.rates || {})}, callback);
   }
-  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } _pruneCategoryData(merged); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
+  if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}; var _g=_syncGuard(prev,incoming,PropertiesService.getScriptProperties().getProperty("DATA_SAVED_AT")||""); if (_g.block) return _resp({status:"blocked",message:_g.reason}); var merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } _pruneCategoryData(merged); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
   return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v12)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore<br>• ?action=refreshrate<br>• ?action=sync (POST)<br><br>كل المسارات دي محتاجة مفتاح الوصول (?key=…).</p>");
 }
 

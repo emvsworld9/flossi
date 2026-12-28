@@ -52,14 +52,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228n';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228n';
-import { mountExtendedFeatures } from './extended.js?v=20261228n';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228n';
-import { mountDatePickers } from './datepicker.js?v=20261228n';
-import { mountDayPicker } from './daypicker.js?v=20261228n';
-import { goalAnalytics } from './goal-analytics.js?v=20261228n';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228n';
+} from './finance.js?v=20261228p';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228p';
+import { mountExtendedFeatures } from './extended.js?v=20261228p';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228p';
+import { mountDatePickers } from './datepicker.js?v=20261228p';
+import { mountDayPicker } from './daypicker.js?v=20261228p';
+import { goalAnalytics } from './goal-analytics.js?v=20261228p';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228p';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -68,6 +68,7 @@ const CLIENT_ID_KEY = 'floosi_sync_client_id_v1';
 const ACCESS_KEY_STORAGE = 'floosi_access_key_v1';
 const LAST_SYNC_KEY = 'floosi_lastSync';
 const REMOTE_REV_KEY = 'floosi_remote_saved_at';
+const REMOTE_TX_KEY = 'floosi_remote_tx_count';
 const REMOTE_POLL_MS = 25000;
 const REMOTE_POLL_MAX_MS = 300000;
 const PAGE_META = {
@@ -1234,6 +1235,23 @@ function clientId() {
   return value;
 }
 
+/* حماية من مزامنة قديمة بتمسح حركات: بنفتكر عدد حركات آخر نسخة شوفناها على
+   الشيت، ونسأل قبل أي إرسال بيقلل الرقم ده. والسيرفر كمان بيرفض النقص ده. */
+let shrinkAllowed = false;
+
+function knownRemoteTxCount() {
+  try {
+    const value = localStorage.getItem(REMOTE_TX_KEY);
+    return value === null || value === '' ? null : Number(value);
+  } catch { return null; }
+}
+
+function rememberRemoteTxCount(count) {
+  const value = Number(count);
+  if (!Number.isFinite(value) || value < 0) return;
+  try { localStorage.setItem(REMOTE_TX_KEY, String(value)); } catch { /* مش مهم */ }
+}
+
 /* صفوف الميزانية اللي بتتكتب في الشيت: نفس فئات صفحة الميزانية بمخصصاتها الحقيقية،
    عشان تبويب «الميزانية الشهرية» يفضل مطابق للتطبيق بعد كل مزامنة، ومفيش صفوف
    للفئات القديمة اللي اتمسحت. */
@@ -1277,7 +1295,8 @@ function buildPayload(revision = null) {
     coreBudget: { ...(state.coreBudget || {}) },
     exportedAt: new Date().toISOString(),
   };
-  if (revision) payload.sync = { clientId: revision.clientId, revision: revision.revision, requestId: revision.requestId, changedAt: revision.changedAt };
+  if (revision) payload.sync = { clientId: revision.clientId, revision: revision.revision, requestId: revision.requestId, changedAt: revision.changedAt, basedOn: remoteBaseline(), allowShrink: shrinkAllowed === true };
+  shrinkAllowed = false;
   return payload;
 }
 
@@ -1287,6 +1306,17 @@ function readOutbox() {
 
 function queueSync() {
   if (!syncQueue) return;
+  const remoteCount = knownRemoteTxCount();
+  const localCount = Array.isArray(state.transactions) ? state.transactions.length : 0;
+  if (remoteCount !== null && localCount < remoteCount && !shrinkAllowed) {
+    const lost = remoteCount - localCount;
+    const ok = window.confirm(`على الشيت ${remoteCount} حركة، والجهاز ده فيه ${localCount}. لو بعت من هنا هيمسح ${lost} حركة من الشيت.\n\nتحب تبعت برضه؟`);
+    if (!ok) {
+      toast('ما بعتتش — بيانات الشيت زي ما هي.', 'warning');
+      return;
+    }
+    shrinkAllowed = true;
+  }
   try { syncQueue.enqueue(); }
   catch { setConnection('تعذر حفظ قائمة المزامنة — بياناتك المحلية لم تتغير', 'bad'); }
 }
@@ -1506,6 +1536,14 @@ async function verifyRevision(item) {
     try {
       const result = await jsonp(appendAction(url, 'getdata', { callback: '__floosi_cb__', _: Date.now() }), 7000);
       if (result?.status === 'unauthorized') { handleUnauthorized(); return false; }
+      if (result?.status === 'ok' && Array.isArray(result?.data?.transactions)) rememberRemoteTxCount(result.data.transactions.length);
+      const rejected = result?.lastReject;
+      if (rejected && item.requestId && rejected.requestId === item.requestId) {
+        syncQueue?.clearPending();
+        setConnection('المزامنة اترفضت — بيانات الشيت ما اتغيرتش', 'bad');
+        toast(`السيرفر رفض المزامنة: ${rejected.reason || 'النسخة أقدم من اللي على الشيت.'}`, 'error');
+        return true;
+      }
       const perClient = result?.syncRevisions?.[item.clientId];
       if (perClient && Number(perClient.revision) >= Number(item.revision) &&
           (Number(perClient.revision) > Number(item.revision) || !item.requestId || perClient.requestId === item.requestId)) return true;
@@ -1621,6 +1659,7 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
     throw new Error('تعذر حفظ البيانات المستوردة على الجهاز؛ بياناتك الحالية وقائمة المزامنة لم تتغير.');
   }
   if (fromRemote) {
+    rememberRemoteTxCount(state.transactions.length);
     if (savedAt) localStorage.setItem(REMOTE_REV_KEY, String(savedAt));
     if (data.exportedAt) localStorage.setItem(LAST_SYNC_KEY, data.exportedAt);
     syncQueue?.clearPending();
@@ -2090,6 +2129,7 @@ function deleteTransaction(id) {
   if (!window.confirm(`حذف «${transaction.desc || 'الحركة'}»؟`)) return;
   applyWalletEffect(transaction, true);
   state.transactions.splice(index, 1);
+  shrinkAllowed = true;
   commitChanges('تم حذف الحركة.');
 }
 
@@ -2450,6 +2490,7 @@ async function importData(file) {
     const data = JSON.parse(text);
     if (!window.confirm('استيراد النسخة هيستبدل بيانات الجهاز. هل تريد المتابعة؟')) return;
     if (!applyLoadedData(data)) return;
+    shrinkAllowed = true;
     syncQueue?.clearPending();
     queueSync();
     toast('تم استيراد النسخة، وهتتبعت للشيت بعد لحظات.');
