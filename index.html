@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="polish.css">
   <!-- تحميل موديولات التطبيق بالتوازي مع الصفحة بدل ما تستنى بعضها بالدور. -->
-  <link rel="modulepreload" href="src/app.js?v=20261228g">
+  <link rel="modulepreload" href="src/app.js?v=20261228h">
   <link rel="modulepreload" href="src/finance.js?v=20261228g">
   <link rel="modulepreload" href="src/extended.js?v=20261228g">
   <link rel="modulepreload" href="src/amount-slider.js?v=20261228g">
@@ -489,7 +489,7 @@
     // Compare the running build with version.json (fetched fresh every load) and reload once
     // when they differ, so a stale copy can never stay on screen. Bump BUILD on every deploy.
     (function () {
-      var BUILD = '20261228g';
+      var BUILD = '20261228h';
       if (!('fetch' in window)) return;
       fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
         .then(function (response) { return response.ok ? response.json() : null; })
@@ -503,7 +503,7 @@
         .catch(function () {});
     })();
   </script>
-  <script type="module" src="src/app.js?v=20261228g"></script>
+  <script type="module" src="src/app.js?v=20261228h"></script>
   <script type="module" src="src/polish.js?v=20261228g"></script>
 </body>
 </html>
