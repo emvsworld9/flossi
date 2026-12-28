@@ -252,6 +252,54 @@ export function normalizeUsdRate(value, fallback = DEFAULT_USD_RATE) {
   return Math.round(numeric * 10000) / 10000;
 }
 
+/** سعر تلقائي جاي من السكريبت: {USD, at, source}. أي رقم أو وقت مش منطقي بيترفض. */
+export function normalizeAutoRate(value) {
+  if (!value || typeof value !== 'object') return null;
+  const USD = Number(value.USD);
+  if (!Number.isFinite(USD) || USD <= 0 || USD > 999) return null;
+  const at = String(value.at || '');
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(at)) return null;
+  return {
+    USD: Math.round(USD * 100) / 100,
+    at,
+    source: String(value.source || ''),
+    sources: Array.isArray(value.sources) ? value.sources.map(String) : [],
+  };
+}
+
+/** السعر اللي هو كتبه بإيده في الإعدادات. */
+export function normalizeManualRate(value) {
+  if (!value || typeof value !== 'object') return null;
+  const USD = Number(value.USD);
+  if (!Number.isFinite(USD) || USD <= 0 || USD > 999) return null;
+  return { USD: Math.round(USD * 100) / 100, at: String(value.at || '') };
+}
+
+/**
+ * كل أسعار التطبيق بتتقري من هنا: السعر اليدوي بيكسب، وبعده التلقائي، وبعده آخر سعر محفوظ.
+ * التحديث التلقائي مايغيّرش السعر اليدوي — هو اللي بيمسحه بنفسه من الإعدادات.
+ */
+export function normalizeRates(rates = {}) {
+  const auto = normalizeAutoRate(rates?.auto);
+  const manual = normalizeManualRate(rates?.manual);
+  const out = {
+    USD: manual ? manual.USD : auto ? auto.USD : normalizeUsdRate(rates?.USD),
+    airtmSpread: normalizeAirtmSpread(rates?.airtmSpread),
+    auto,
+    manual,
+  };
+  if (rates?.autoAttemptAt) out.autoAttemptAt = String(rates.autoAttemptAt);
+  if (rates?.autoError) out.autoError = String(rates.autoError);
+  return out;
+}
+
+/** التحديث التلقائي بيتحسب واقف لو آخر قيمة صحية عدّت ٢٦ ساعة (٣ تحديثات + هامش). */
+export function rateAutoStale(rates, now = Date.now()) {
+  const at = Date.parse(rates?.auto?.at || '');
+  if (!Number.isFinite(at)) return true;
+  return now - at > 26 * 60 * 60 * 1000;
+}
+
 export function toEGP(amount, currency = 'EGP', rates = {}) {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return 0;

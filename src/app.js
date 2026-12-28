@@ -31,6 +31,8 @@ import {
   categoryPickerChoices,
   normalizeUsdRate,
   normalizeAirtmSpread,
+  normalizeRates,
+  rateAutoStale,
   walletUsdRate,
   walletEgpValue,
   isAirtmWallet,
@@ -49,14 +51,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228f';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228f';
-import { mountExtendedFeatures } from './extended.js?v=20261228f';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228f';
-import { mountDatePickers } from './datepicker.js?v=20261228f';
-import { mountDayPicker } from './daypicker.js?v=20261228f';
-import { goalAnalytics } from './goal-analytics.js?v=20261228f';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228f';
+} from './finance.js?v=20261228g';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228g';
+import { mountExtendedFeatures } from './extended.js?v=20261228g';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228g';
+import { mountDatePickers } from './datepicker.js?v=20261228g';
+import { mountDayPicker } from './daypicker.js?v=20261228g';
+import { goalAnalytics } from './goal-analytics.js?v=20261228g';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228g';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -182,7 +184,7 @@ function loadState() {
     debts: Array.isArray(saved.debts)
       ? { owe: saved.debts.filter(debt => debt.dir === 'owe').map(({ dir, ...rest }) => rest), lent: saved.debts.filter(debt => debt.dir !== 'owe').map(({ dir, ...rest }) => rest) }
       : saved.debts || { owe: [], lent: [] },
-    rates: { ...DEFAULT_STATE.rates, USD: normalizeUsdRate(saved.rates?.USD) },
+    rates: normalizeRates(saved.rates),
     sheets: { ...DEFAULT_STATE.sheets, ...(saved.sheets || {}) },
     monthlyPlans: plans,
     dailyExpectations: saved.dailyExpectations && typeof saved.dailyExpectations === 'object' && !Array.isArray(saved.dailyExpectations) ? saved.dailyExpectations : {},
@@ -1174,6 +1176,12 @@ function renderSettings() {
   if (rateInput && document.activeElement !== rateInput) rateInput.value = String(normalizeUsdRate(state.rates?.USD));
   const rateStatus = byId('usdRateStatus');
   if (rateStatus) rateStatus.textContent = `الدولار = ${money(normalizeUsdRate(state.rates?.USD), { precise: true })} في كل التحويلات`;
+  const autoStatus = byId('usdRateAutoStatus');
+  if (autoStatus) autoStatus.textContent = usdRateAutoCopy();
+  const clearManualBtn = byId('clearUsdRateManualBtn');
+  if (clearManualBtn) clearManualBtn.hidden = !state.rates?.manual;
+  const refreshRateBtn = byId('refreshUsdRateBtn');
+  if (refreshRateBtn) refreshRateBtn.disabled = !hasAccessKey();
   const spreadInput = byId('airtmSpreadInput');
   if (spreadInput && document.activeElement !== spreadInput) spreadInput.value = String(normalizeAirtmSpread(state.rates?.airtmSpread));
   const spreadStatus = byId('airtmSpreadStatus');
@@ -1592,7 +1600,7 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
         lent: Array.isArray(data.debts.lent) ? data.debts.lent : [] };
     }
   }
-  next.rates = { ...DEFAULT_STATE.rates, ...(data.rates || {}), USD: normalizeUsdRate(data.rates?.USD) };
+  next.rates = normalizeRates(data.rates || {});
   next.sheets = { ...DEFAULT_STATE.sheets, ...(state.sheets || {}), ...(data.sheets || {}) };
   const hasPlans = Object.prototype.hasOwnProperty.call(data, 'monthlyPlans') || Object.prototype.hasOwnProperty.call(data.profile || {}, 'monthlyExpensePlans');
   next.monthlyPlans = hasPlans ? { ...(data.monthlyPlans || {}), ...(data.profile?.monthlyExpensePlans || {}) } : clone(DEFAULT_STATE.monthlyPlans);
@@ -2228,6 +2236,8 @@ function saveProfile() {
   toast('تم حفظ اسمك.');
 }
 
+/* كتابة السعر بإيده = تحكّم يدوي. بيكسب على التحديث التلقائي لحد ما يرجّعه بنفسه،
+   عشان رقمه مايتغيّرش تحته من غير ما يعرف. */
 function saveUsdRate() {
   const input = byId('usdRateInput');
   const typed = String(input?.value ?? '').trim();
@@ -2237,11 +2247,88 @@ function saveUsdRate() {
     toast('اكتب سعر للدولار أكبر من صفر. السعر القديم لسه شغال.', 'error');
     return;
   }
-  state.rates = { ...(state.rates || {}), USD: normalizeUsdRate(value) };
+  state.rates = normalizeRates({ ...(state.rates || {}), manual: { USD: normalizeUsdRate(value), at: new Date().toISOString() } });
   if (!saveLocalState()) return;
   renderAll();
   queueSync();
-  toast(`اتحفظ سعر الدولار: ${money(normalizeUsdRate(value), { precise: true })} للدولار.`);
+  toast(`اتحفظ سعر الدولار يدوي: ${money(normalizeUsdRate(value), { precise: true })} للدولار. التحديث التلقائي مش هيغيّره لحد ما ترجّعه.`);
+}
+
+/* رجوع للسعر التلقائي: بيمسح التحكم اليدوي، والسعر اللي بيشتغل يبقى آخر سعر جاي من السوق. */
+function clearUsdRateManual() {
+  if (!state.rates?.manual) {
+    toast('مفيش سعر يدوي شغال.');
+    return;
+  }
+  const auto = state.rates?.auto;
+  state.rates = normalizeRates({ ...(state.rates || {}), manual: null });
+  if (!saveLocalState()) return;
+  renderAll();
+  queueSync();
+  toast(auto
+    ? `رجّعنا التحديث التلقائي: ${money(auto.USD, { precise: true })} للدولار.`
+    : 'اتمسح السعر اليدوي. اضغط «جيب السعر دلوقتي» عشان يجيب سعر جديد.');
+}
+
+/* سحب السعر من السكريبت دلوقتي بدل ما نستنى التحديث الجاي. */
+async function refreshUsdRateNow() {
+  if (!hasAccessKey()) {
+    toast('محتاج مفتاح الوصول عشان السعر التلقائي يشتغل على الجهاز ده.', 'error');
+    return;
+  }
+  const button = byId('refreshUsdRateBtn');
+  const status = byId('usdRateAutoStatus');
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'بنجيب السعر دلوقتي…';
+  try {
+    const url = state.sheets?.url || SHEETS_HARDCODED_URL;
+    const result = await jsonp(appendAction(url, 'refreshrate', { callback: '__floosi_cb__', _: Date.now() }), 15000);
+    if (result?.status === 'unauthorized') { handleUnauthorized(); return; }
+    if (result?.status !== 'ok' || !result.auto) throw new Error(result?.message || 'السكريبت مارجّعش سعر');
+    state.rates = normalizeRates({ ...(state.rates || {}), auto: result.auto, autoAttemptAt: result.auto.at, autoError: '' });
+    if (!saveLocalState()) return;
+    renderAll();
+    queueSync();
+    toast(`السعر اتجاب: ${money(state.rates.USD, { precise: true })} للدولار${state.rates.manual ? ' (والسعر اليدوي لسه شغال)' : ''}.`);
+  } catch {
+    if (status) status.textContent = usdRateAutoCopy();
+    toast('مش قادر أجيب السعر دلوقتي — السعر اللي شغال زي ما هو.', 'error');
+  } finally {
+    if (button) button.disabled = !hasAccessKey();
+  }
+}
+
+/* حالة السعر التلقائي بلغة واضحة: إمتى اتحدث، منين، وهل اليدوي شغال. */
+function usdRateAutoCopy() {
+  const rates = state.rates || {};
+  const auto = rates.auto;
+  const manual = rates.manual;
+  const rate = value => money(value, { precise: true });
+  if (!hasAccessKey()) return 'مفتاح الوصول مش على الجهاز ده، فالسعر التلقائي مش بيوصل. اكتب المفتاح من فوق وهو هيشتغل.';
+  if (!auto) return 'مفيش سعر تلقائي محفوظ لسه. اضغط «جيب السعر دلوقتي» وهو هيمشي لوحده بعد كده ٣ مرات في اليوم.';
+  const when = formatRateTime(auto.at);
+  const from = auto.source || 'مصادر السوق';
+  const failed = rates.autoError && rates.autoAttemptAt && Date.parse(rates.autoAttemptAt) > Date.parse(auto.at)
+    ? `آخر محاولة فشلت ${formatRateTime(rates.autoAttemptAt)} — `
+    : '';
+  if (manual) {
+    return `${failed}السعر اليدوي شغال: ${rate(manual.USD)}. التحديث التلقائي بيجيب ${rate(auto.USD)} (${when} من ${from}) — اضغط «رجّع التحديث التلقائي» عشان يمشي لوحده.`;
+  }
+  if (rateAutoStale(rates)) {
+    return `${failed}التحديث التلقائي واقف: آخر قيمة صحية ${rate(auto.USD)} من ${when}، والسعر اللي شغال هو ده.`;
+  }
+  return `${failed}التحديث التلقائي شغال: ${rate(auto.USD)} للدولار — آخر تحديث ${when} من ${from}.`;
+}
+
+/* وقت التحديث زي ما هو بيفهمه: النهاردة، امبارح، أو بالتاريخ. */
+function formatRateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'وقت غير معروف';
+  const clock = new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }).format(date);
+  const day = getCairoDate(date);
+  if (day === getCairoDate()) return `النهاردة ${clock}`;
+  if (day === getCairoDate(new Date(Date.now() - 86400000))) return `امبارح ${clock}`;
+  return `${formatDate(day)} ${clock}`;
 }
 
 /* فرق سعر Airtm: كام جنيه أقل من سعر الدولار اللي كتبه. Airtm بيتقيّم بسعره هو. */
@@ -2323,6 +2410,10 @@ function initEvents() {
   });
   byId('addTxHeader').addEventListener('click', () => extended?.openQuickAdd());
   byId('saveUsdRateBtn').addEventListener('click', saveUsdRate);
+  const clearRateBtn = byId('clearUsdRateManualBtn');
+  if (clearRateBtn) clearRateBtn.addEventListener('click', clearUsdRateManual);
+  const refreshRateBtn = byId('refreshUsdRateBtn');
+  if (refreshRateBtn) refreshRateBtn.addEventListener('click', () => { void refreshUsdRateNow(); });
   const saveSpreadBtn = byId('saveAirtmSpreadBtn');
   if (saveSpreadBtn) saveSpreadBtn.addEventListener('click', saveAirtmSpread);
   setupMoreMenu();

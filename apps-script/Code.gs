@@ -1,5 +1,8 @@
 // ╔══════════════════════════════════════════════════════════════════╗
-// ║          فلوسي — Google Apps Script  (Code.gs)  v11             ║
+// ║          فلوسي — Google Apps Script  (Code.gs)  v12             ║
+// ║                                                                  ║
+// ║  💵 v12: سعر الدولار بيتجاب لوحده ٣ مرات في اليوم من مصادر     ║
+// ║     سوق مفتوحة، والتريجر هو اللي بيشغّله (setupRateTriggers).   ║
 // ║                                                                  ║
 // ║  🔒 v11: كل طلب (قراءة أو كتابة) لازم ييجي معاه مفتاح الوصول.  ║
 // ║     المفتاح في Script Properties باسم WEB_APP_KEY، مش في الكود. ║
@@ -81,6 +84,143 @@ function _unauthorized(callback) {
 }
 
 // ══════════════════════════════════════════════════════════════════
+//  سعر الدولار التلقائي (v12)
+// ══════════════════════════════════════════════════════════════════
+// السعر بيتجاب من مصادر سوق مفتوحة (مش سعر شراء ولا بيع، ومفيش مفتاح API)،
+// وبيتاخد وسيط المصادر اللي اتفقت في حدود ٣٪ عشان مصدر بايظ لوحده مايغيّرش الرقم.
+// لو كل المصادر وقعت، السعر القديم بيفضل زي ما هو: مفيش صفر ولا قيمة وهمية بتتحفظ.
+var FX_TRIGGER_HOURS = [0, 8, 16]; // بتوقيت القاهرة: نص الليل، ٨ الصبح، ٤ العصر
+var FX_SOURCES = [
+  { name: "open.er-api.com", url: "https://open.er-api.com/v6/latest/USD", path: ["rates", "EGP"] },
+  { name: "currency-api",    url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", path: ["usd", "egp"] },
+  { name: "coinbase",        url: "https://api.coinbase.com/v2/exchange-rates?currency=USD", path: ["data", "rates", "EGP"] }
+];
+
+function _fxRead(obj, path) {
+  var cur = obj;
+  for (var i = 0; i < path.length; i++) {
+    if (!cur || typeof cur !== "object") return null;
+    cur = cur[path[i]];
+  }
+  return cur;
+}
+
+/** سعر معقول للدولار بالجنيه: بين ٢٠ و١٢٠. أي حاجة برة المدى ده بترفض. */
+function _saneEgpRate(value) {
+  var n = Number(value);
+  if (!isFinite(n) || n < 20 || n > 120) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function _fxFetchRate(source) {
+  var res = UrlFetchApp.fetch(source.url, { muteHttpExceptions: true, followRedirects: true });
+  if (res.getResponseCode() !== 200) throw new Error("HTTP " + res.getResponseCode());
+  return _saneEgpRate(_fxRead(JSON.parse(res.getContentText()), source.path));
+}
+
+/** سعر السوق دلوقتي، أو null لو كل المصادر وقعت. */
+function fetchUsdEgp() {
+  var got = [];
+  for (var i = 0; i < FX_SOURCES.length; i++) {
+    try {
+      var rate = _fxFetchRate(FX_SOURCES[i]);
+      if (rate) got.push({ name: FX_SOURCES[i].name, rate: rate });
+    } catch (err) { /* مصدر وقع — الباقي بيكمّل */ }
+  }
+  if (!got.length) return null;
+  var sorted = got.slice().sort(function(a, b) { return a.rate - b.rate; });
+  var mid = sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2].rate
+    : (sorted[sorted.length / 2 - 1].rate + sorted[sorted.length / 2].rate) / 2;
+  var agreed = got.filter(function(item) { return Math.abs(item.rate - mid) / mid <= 0.03; });
+  var used = agreed.length ? agreed : got;
+  return {
+    USD: Math.round(mid * 100) / 100,
+    at: new Date().toISOString(),
+    source: used.map(function(item) { return item.name; }).join(" + "),
+    sources: used.map(function(item) { return item.name; })
+  };
+}
+
+/** تحديث واحد للسعر: بيتشغّل من التريجر ٣ مرات في اليوم، ومن زر «جيب السعر دلوقتي». */
+function refreshUsdRate() {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(30000); } catch (e) { return { status: "busy", message: "في طلب شغال دلوقتي، جرب بعد شوية" }; }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var data = _loadFromProperties();
+    if (!data) return { status: "empty", message: "مفيش بيانات محفوظة في الشيت لسه" };
+    var now = new Date().toISOString();
+    var rates = data.rates || {};
+    var fresh = fetchUsdEgp();
+    if (!fresh) {
+      rates.autoAttemptAt = now;
+      rates.autoError = "كل المصادر وقعت";
+      data.rates = rates;
+      _saveToProperties(data, props.getProperty("DATA_SAVED_AT") || now);
+      return { status: "failed", auto: rates.auto || null, rates: rates, message: "مفيش مصدر رجّع سعر — السعر القديم زي ما هو" };
+    }
+    rates.auto = { USD: fresh.USD, at: fresh.at, source: fresh.source, sources: fresh.sources };
+    rates.autoAttemptAt = fresh.at;
+    rates.autoError = "";
+    var manual = _cleanRate(rates.manual);
+    if (!manual) rates.USD = fresh.USD;
+    data.rates = rates;
+    try { _processData(SpreadsheetApp.getActiveSpreadsheet(), data); } catch (mirrorErr) { /* الشيت بيتحدّث في المزامنة الجاية */ }
+    _saveToProperties(data, now);
+    return { status: "ok", auto: rates.auto, applied: !manual, rates: rates };
+  } catch (err) {
+    return { status: "error", message: err.message };
+  } finally { try { lock.releaseLock(); } catch (ignore) {} }
+}
+
+/** تثبيت ٣ مواعيد يومية (بتوقيت القاهرة) للتحديث. تتشغّل مرة واحدة من المحرر. */
+function setupRateTriggers() {
+  var existing = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].getHandlerFunction() === "refreshUsdRate") ScriptApp.deleteTrigger(existing[i]);
+  }
+  var tz = Session.getScriptTimeZone() || "Africa/Cairo";
+  var now = new Date();
+  var shift = Number(Utilities.formatDate(now, "Africa/Cairo", "H")) - Number(Utilities.formatDate(now, tz, "H"));
+  for (var h = 0; h < FX_TRIGGER_HOURS.length; h++) {
+    var hour = (FX_TRIGGER_HOURS[h] + shift + 24) % 24;
+    ScriptApp.newTrigger("refreshUsdRate").timeBased().atHour(hour).nearMinute(5).everyDays(1).create();
+  }
+  return FX_TRIGGER_HOURS.length;
+}
+
+function _cleanRate(value) {
+  if (!value || typeof value !== "object") return null;
+  var USD = Number(value.USD);
+  if (!isFinite(USD) || USD <= 0 || USD > 999) return null;
+  return { USD: Math.round(USD * 100) / 100, at: String(value.at || "") };
+}
+
+/** السعر التلقائي ملك السكريبت: جهاز قديم مايمسحهوش. اليدوي ملك أيمن: آخر تغيير بيكسب. */
+function _mergeRates(previous, incoming) {
+  previous = previous || {};
+  incoming = incoming || {};
+  var auto = null;
+  var prevAuto = _cleanRate(previous.auto);
+  if (prevAuto) {
+    auto = { USD: prevAuto.USD, at: prevAuto.at, source: String(previous.auto.source || ""), sources: previous.auto.sources || [] };
+  }
+  var manual;
+  if (Object.prototype.hasOwnProperty.call(incoming, "manual")) manual = _cleanRate(incoming.manual);
+  else manual = _cleanRate(previous.manual);
+  var spread = Number(incoming.airtmSpread !== undefined ? incoming.airtmSpread : previous.airtmSpread);
+  if (!isFinite(spread) || spread < 0 || spread > 50) spread = Number(previous.airtmSpread);
+  if (!isFinite(spread) || spread < 0 || spread > 50) spread = 2;
+  var USD = manual ? manual.USD : (auto ? auto.USD : Number(incoming.USD !== undefined ? incoming.USD : previous.USD));
+  if (!isFinite(USD) || USD <= 0 || USD > 999) USD = 49.15;
+  var out = { USD: Math.round(USD * 100) / 100, airtmSpread: spread, auto: auto, manual: manual };
+  if (previous.autoAttemptAt) out.autoAttemptAt = String(previous.autoAttemptAt);
+  if (previous.autoError) out.autoError = String(previous.autoError);
+  return out;
+}
+
+// ══════════════════════════════════════════════════════════════════
 //  doPost — استقبال البيانات من التطبيق
 // ══════════════════════════════════════════════════════════════════
 function doPost(e) {
@@ -118,6 +258,7 @@ function doPost(e) {
       delete merged.restoreCategories;
     }
     _pruneCategoryData(merged);
+    merged.rates = _mergeRates(previous.rates, incoming.rates);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     _processData(ss, merged);
     var savedAt = new Date().toISOString();
@@ -253,8 +394,13 @@ function doGet(e) {
   if (action === "restore") {
     var lock=LockService.getScriptLock(); try { lock.waitLock(30000); var saved2=_loadFromProperties(); if (!saved2) return _respJsonp({status:"empty",message:"لا توجد بيانات محفوظة"},callback); _processData(SpreadsheetApp.getActiveSpreadsheet(),saved2); return _respJsonp({status:"ok",data:saved2,message:"تم استعادة البيانات ✅"},callback); } catch(err2) { return _respJsonp({status:"error",message:err2.message},callback); } finally { try { lock.releaseLock(); } catch(ignore) {} }
   }
+  if (action === "refreshrate") {
+    var rateOut = refreshUsdRate();
+    var rateNow = _loadFromProperties() || {};
+    return _respJsonp({status: rateOut.status, auto: rateOut.auto || null, applied: !!rateOut.applied, message: rateOut.message || "", rates: (rateNow.rates || rateOut.rates || {})}, callback);
+  }
   if (e && e.parameter && e.parameter.data) { try { var req=_readRequest(e), incoming=req.data, prev=_loadFromProperties()||{}, merged=_deepMerge(prev,incoming); if (incoming.categories !== undefined || incoming.hiddenCategories !== undefined || incoming.restoreCategories !== undefined) { var cats2=_mergeCategories(prev,incoming); merged.categories=cats2.categories; merged.hiddenCategories=cats2.hiddenCategories; delete merged.restoreCategories; } _pruneCategoryData(merged); var lock2=LockService.getScriptLock(); lock2.waitLock(30000); _processData(SpreadsheetApp.getActiveSpreadsheet(),merged); _saveToProperties(merged,new Date().toISOString()); lock2.releaseLock(); } catch(ignore2) {} }
-  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v11)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore<br>• ?action=sync (POST)<br><br>كل المسارات دي محتاجة مفتاح الوصول (?key=…).</p>");
+  return HtmlService.createHtmlOutput("<h2 style='font-family:Arial;direction:rtl;color:green'>✅ فلوسي Apps Script شغال! (v12)</h2><p style='font-family:Arial;direction:rtl'>Endpoints:<br>• ?action=ping<br>• ?action=getdata<br>• ?action=restore<br>• ?action=refreshrate<br>• ?action=sync (POST)<br><br>كل المسارات دي محتاجة مفتاح الوصول (?key=…).</p>");
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -684,6 +830,7 @@ function _writeProfile(ss, profile, rates) {
     ["👤 الاسم",               profile.name       || "—"],
     ["💱 العملة الافتراضية",   profile.currency   || "EGP"],
     ["💵 سعر الدولار (EGP)",   rates.USD          || 49.15],
+    ["🔄 آخر تحديث تلقائي",    (rates.auto && rates.auto.at) ? (rates.auto.at + " — " + (rates.auto.source || "")) : "—"],
     ["📅 تاريخ آخر مزامنة",    new Date().toLocaleString("ar-EG")]
   ];
 
