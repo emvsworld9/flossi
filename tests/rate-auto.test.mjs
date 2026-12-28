@@ -201,5 +201,5 @@ test('الشاشة فيها زر السحب والرجوع وحالة السعر
   assert.match(source, /function refreshUsdRate/);
   assert.match(source, /function setupRateTriggers/);
   assert.match(source, /merged\.rates = _mergeRates\(previous\.rates, incoming\.rates\)/);
-  assert.equal(version.build, '20261228j');
+  assert.equal(version.build, '20261228l');
 });

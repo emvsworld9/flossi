@@ -746,10 +746,10 @@ body {
 
 /* اللقطات بتزح لبعضها مسافة الشاشة كلها، فاللي جاي بيغطي اللي رايح من غير
    ما النصين يتلخبطوا فوق بعض. الحركة بـ transform بس، مفيش layout بيتحرك. */
-.wrapped-beat { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4px 18px 10px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; opacity: 0; visibility: hidden; transform: translate3d(-100%, 0, 0); transition: transform 460ms cubic-bezier(.22,.68,.24,1), opacity 240ms ease, visibility 0s linear 460ms; }
+.wrapped-beat { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4px 18px 10px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; opacity: 0; visibility: hidden; transform: translate3d(-100%, 0, 0); transition: transform 400ms cubic-bezier(.22,.68,.24,1), opacity 220ms ease, visibility 0s linear 400ms; }
 .wrapped-beat.is-before { transform: translate3d(100%, 0, 0); }
 .wrapped-beat.is-after { transform: translate3d(-100%, 0, 0); }
-.wrapped-beat.is-current { opacity: 1; visibility: visible; transform: none; transition: transform 460ms cubic-bezier(.22,.68,.24,1), opacity 220ms ease; }
+.wrapped-beat.is-current { opacity: 1; visibility: visible; transform: none; transition: transform 400ms cubic-bezier(.22,.68,.24,1), opacity 200ms ease; }
 .wrapped-body { position: relative; z-index: 2; width: 100%; margin: auto; padding-block: 4px; }
 /* خلفية الحكاية: طبقتين فوق بعض، واحدة بتظهر والتانية بتختفي مع تبديل اللقطة. */
 .wrapped-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; will-change: opacity; transform: translateZ(0); transition: opacity 760ms ease; background: radial-gradient(135% 86% at 100% -6%, color-mix(in srgb, var(--beat, var(--mint)) 30%, transparent), transparent 78%), radial-gradient(125% 80% at 0% 104%, color-mix(in srgb, var(--beat, var(--mint)) 16%, transparent), transparent 78%); }
@@ -758,7 +758,7 @@ body {
 /* العناصر: كل واحد بيدخل بعد --d مللي ثانية، والناحية حسب نوعه. */
 .story-el { opacity: 1; }
 .wrapped-beat.is-after .story-el { opacity: 0; }
-.wrapped-beat.is-current .story-el { animation: wrappedInRight 520ms cubic-bezier(.16,.86,.24,1) both; animation-delay: calc(var(--d, 0) * 1ms); }
+.wrapped-beat.is-current .story-el { animation: wrappedInRight 460ms cubic-bezier(.16,.86,.24,1) both; animation-delay: calc(var(--d, 0) * 1ms); }
 .wrapped-beat.is-current .story-el--left { animation-name: wrappedInLeft; }
 .wrapped-beat.is-current .story-el--up { animation-name: wrappedInUp; }
 @keyframes wrappedInRight { from { opacity: 0; transform: translate3d(30px, 0, 0); } to { opacity: 1; transform: none; } }
@@ -833,6 +833,58 @@ body {
 .wrapped-share.is-on { display: inline-flex; animation: wrappedShareIn 460ms cubic-bezier(.2,.8,.24,1) both; animation-delay: 120ms; }
 @keyframes wrappedShareIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
 
+/* ============================================================
+   حتت الحكاية الصغيرة: أيقونة كل لقطة، شارات الأرقام، ختم الشهر،
+   دايرة النسبة، خط المتوسط، وعلم أكبر يوم، وشوية احتفال في الآخر.
+   ============================================================ */
+.wrapped-orb { position: relative; display: grid; place-items: center; width: 46px; height: 46px; margin: 0 0 13px; border: 1px solid color-mix(in srgb, var(--beat, var(--mint)) 30%, transparent); border-radius: 15px; background: color-mix(in srgb, var(--beat, var(--mint)) 13%, var(--surface)); font-size: 22px; line-height: 1; }
+.wrapped-beat.is-current .wrapped-orb { animation: wrappedOrbIn 640ms cubic-bezier(.2,1.35,.4,1) both; animation-delay: calc(var(--d, 0) * 1ms); }
+.wrapped-orb::after { content: ""; position: absolute; inset: -5px; border: 1px solid color-mix(in srgb, var(--beat, var(--mint)) 45%, transparent); border-radius: 19px; opacity: 0; }
+.wrapped-beat.is-current .wrapped-orb::after { animation: wrappedOrbRing 1100ms ease-out both; animation-delay: calc(var(--d, 0) * 1ms + 180ms); }
+@keyframes wrappedOrbIn { 0% { opacity: 0; transform: scale(.35) rotate(-14deg); } 60% { opacity: 1; transform: scale(1.12) rotate(4deg); } 100% { opacity: 1; transform: none; } }
+@keyframes wrappedOrbRing { 0% { opacity: .55; transform: scale(.82); } 100% { opacity: 0; transform: scale(1.45); } }
+
+.wrapped-badge { position: relative; display: inline-flex; align-items: baseline; gap: 7px; width: fit-content; margin-top: 12px; padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--beat, var(--mint)) 26%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--beat, var(--mint)) 9%, transparent); color: var(--text); }
+.wrapped-badge b { font-family: var(--font-display, system-ui); font-size: 15px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.wrapped-badge span { color: var(--muted); font-size: 10px; font-weight: 650; }
+
+.wrapped-chip { position: relative; display: inline-block; width: fit-content; margin-bottom: 11px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .04em; }
+
+/* الرقم بيدخل بـ pop، ومفيش أي طبقة نور بتعدي عليه — الطبقة دي كانت بتسيب أثر على الشاشة */
+.wrapped-beat.is-current .story-el--pop { animation-name: wrappedPopIn; }
+@keyframes wrappedPopIn { 0% { opacity: 0; transform: scale(.74); } 55% { opacity: 1; transform: scale(1.05); } 100% { opacity: 1; transform: none; } }
+
+/* المخطط: خط المتوسط بيترسم، والعلم بينزل على أكبر يوم */
+.wrapped-chart { position: relative; margin-top: 16px; }
+.wrapped-chart .wrapped-bars { margin-top: 0; }
+.wrapped-avg { position: absolute; inset-inline: 0; bottom: calc(var(--y, 0) * 100%); border-top: 1px dashed color-mix(in srgb, var(--text) 26%, transparent); transform: scaleX(0); transform-origin: 100% 50%; pointer-events: none; }
+.wrapped-beat.is-current .wrapped-avg { animation: wrappedFillX 700ms cubic-bezier(.2,.8,.24,1) both; animation-delay: 780ms; }
+@keyframes wrappedFillX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.wrapped-peak-dot { position: absolute; top: -7px; inset-inline-start: var(--x, 50%); width: 9px; height: 9px; margin-inline-start: -4.5px; border-radius: 50%; background: var(--beat, var(--mint)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--beat, var(--mint)) 22%, transparent); opacity: 0; }
+.wrapped-beat.is-current .wrapped-peak-dot { animation: wrappedDotDrop 640ms cubic-bezier(.2,1.3,.4,1) both; animation-delay: 760ms; }
+@keyframes wrappedDotDrop { 0% { opacity: 0; transform: translateY(-14px) scale(.6); } 70% { opacity: 1; transform: translateY(2px) scale(1.08); } 100% { opacity: 1; transform: none; } }
+
+/* دايرة النسبة: بتتقفل على الرقم */
+.wrapped-donut { position: relative; display: grid; place-items: center; width: 92px; height: 92px; margin: 16px 0 2px; }
+.wrapped-donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.wrapped-donut .ring-track { fill: none; stroke: color-mix(in srgb, var(--text) 9%, transparent); stroke-width: 9; }
+.wrapped-donut .ring-fill { fill: none; stroke: var(--beat, var(--mint)); stroke-width: 9; stroke-linecap: round; stroke-dasharray: 201; stroke-dashoffset: 201; transition: stroke-dashoffset 900ms cubic-bezier(.2,.8,.24,1) 380ms; }
+.wrapped-beat.is-current .wrapped-donut .ring-fill { stroke-dashoffset: calc(201 - 201 * var(--p, 0)); }
+.wrapped-donut-num { position: absolute; display: grid; justify-items: center; text-align: center; }
+.wrapped-donut-num b { color: var(--text); font-family: var(--font-display, system-ui); font-size: 18px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.wrapped-donut-num small { color: var(--muted); font-size: 8px; }
+
+/* شريط الأيام */
+.wrapped-meter { position: relative; height: 8px; margin-top: 16px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.wrapped-meter i { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--beat, var(--mint)); transform: scaleX(var(--w, 0)); transform-origin: 100% 50%; }
+.wrapped-beat.is-current .wrapped-meter i { animation: wrappedFill 760ms cubic-bezier(.2,.8,.24,1) both; animation-delay: 760ms; }
+
+/* الاحتفال في آخر لقطة */
+.wrapped-confetti { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.wrapped-confetti i { position: absolute; inset-inline-start: 50%; top: 44%; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--mint)); opacity: 0; }
+.wrapped-beat.is-current .wrapped-confetti i { animation: wrappedConfetti 1600ms cubic-bezier(.2,.7,.3,1) both; animation-delay: calc(var(--t, 0) * 1ms); }
+@keyframes wrappedConfetti { 0% { opacity: 0; transform: translate3d(0, 0, 0) scale(.4) rotate(0deg); } 15% { opacity: .95; } 100% { opacity: 0; transform: translate3d(var(--x, 0), var(--y, 120px), 0) scale(1) rotate(var(--r, 90deg)); } }
+
 @media (max-width: 760px) {
   .modal.wrapped-dialog { width: 100%; max-width: none; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
   .wrapped-beat { padding-inline: 16px; }
@@ -859,6 +911,16 @@ body {
   .wrapped-beat.is-current .wrapped-empty-mark span,
   .wrapped-share.is-on { animation: none; }
   .story-el { opacity: 1 !important; transform: none !important; }
+  .wrapped-beat.is-current .wrapped-orb,
+  .wrapped-beat.is-current .wrapped-orb::after,
+  .wrapped-beat.is-current .wrapped-confetti i,
+  .wrapped-beat.is-current .wrapped-peak-dot,
+  .wrapped-beat.is-current .wrapped-avg,
+  .wrapped-beat.is-current .wrapped-meter i { animation: none; }
+  .wrapped-avg { transform: none !important; }
+  .wrapped-peak-dot { opacity: 1 !important; transform: none !important; }
+  .wrapped-donut .ring-fill { transition: none; stroke-dashoffset: calc(201 - 201 * var(--p, 0)); }
+  .wrapped-meter i { transform: scaleX(var(--w, 0)) !important; }
   .wrapped-bars i { transform: scaleY(var(--h, .03)) !important; }
   .wrapped-cat-fill, .wrapped-ratio-fill { transform: scaleX(var(--w, 0)) !important; }
   .wrapped-empty-mark span { transform: none !important; }
