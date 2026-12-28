@@ -34,10 +34,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228e';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228e';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228e';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228e';
+} from './finance.js?v=20261228f';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228f';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228f';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228f';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -224,7 +224,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     const balance = Number(wallet.balance) || 0;
     $('quickWalletBalance').textContent = `في ${wallet.name || 'المحفظة'}: ${nativeMoney(balance, wallet.currency || 'EGP')}`;
-    $('quickBalanceEg').textContent = `≈ ${fmtMoney(balance, wallet.currency || 'EGP')}`;
+    // القيمة بالجنيه بسعر المحفظة نفسها: Airtm بسعره الأقل، مش سعر التطبيق العام.
+    const egpValue = walletEgpValue(wallet, state().rates);
+    $('quickBalanceEg').textContent = `≈ ${money(egpValue)}${isAirtmWallet(wallet) ? ` · بسعر Airtm ${preciseFormat.format(walletUsdRate(wallet, state().rates))}` : ''}`;
     const amount = Number($('quickAmount').value) || 0;
     const currency = $('quickCurrency').value || 'EGP';
     const needed = converted(amount, currency, wallet.currency || 'EGP');
@@ -311,6 +313,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   function setQuickType(type) {
     if (!['expense', 'income', 'transfer', 'withdrawal'].includes(type)) return;
     $('quickType').value = type;
+    const amountCurrency = $('quickAmountCurrency');
+    if (amountCurrency) amountCurrency.textContent = String($('quickCurrency').value || 'EGP').toUpperCase() === 'USD' ? '$' : 'ج.م';
     document.querySelectorAll('[data-quick-type]').forEach(button => button.classList.toggle('is-active', button.dataset.quickType === type));
     $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer');
     $('quickTransferRow').classList.toggle('is-hidden', type !== 'transfer');
@@ -1581,9 +1585,15 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       if (event.target.id === 'quickFromWallet' && $('quickType').value === 'transfer') {
         const source = walletFor(event.target.value);
         if (source) $('quickCurrency').value = source.currency || 'EGP';
+        const amountCurrency = $('quickAmountCurrency');
+        if (amountCurrency) amountCurrency.textContent = String($('quickCurrency').value || 'EGP').toUpperCase() === 'USD' ? '$' : 'ج.م';
         refreshQuickBalance();
       }
       if (['quickFromWallet', 'quickToWallet', 'quickCurrency', 'quickType', 'quickAmount'].includes(event.target.id)) syncQuickFx();
+      if (event.target.id === 'quickCurrency') {
+        const amountCurrency = $('quickAmountCurrency');
+        if (amountCurrency) amountCurrency.textContent = String($('quickCurrency').value || 'EGP').toUpperCase() === 'USD' ? '$' : 'ج.م';
+      }
       if (event.target.id === 'quickCategory') { syncQuickSliderScale(); markQuickCategoryChip(event.target.value); }
       if (event.target.id === 'quickCategory' || event.target.id === 'quickDate') refreshQuickCap();
       if (event.target.id === 'summaryRange') renderSummary();
