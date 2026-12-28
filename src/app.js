@@ -2770,3 +2770,5 @@ async function init() {
   // نفس الحكاية لو مفيش تحميل من الشيت: السعر بيتجاب من المتصفح لو عدّى ٧ ساعات.
   void refreshUsdRateFromMarket();
 }
+
+init();
