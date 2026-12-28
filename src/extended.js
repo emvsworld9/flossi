@@ -28,16 +28,20 @@ import {
   transferConversion,
   transferCredit,
   isAirtmWallet,
+  isFxCashWallet,
+  fxCashPosition,
+  fxCurrency,
+  FX_CASH_CURRENCIES,
   walletUsdRate,
   walletEgpValue,
   planDebtSettlement,
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228q';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228q';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228q';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228q';
+} from './finance.js?v=20261228r';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228r';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228r';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228r';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -190,7 +194,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   function walletOptions(selected = '', { blank = true } = {}) {
     const options = blank ? ['<option value="">اختار محفظة</option>'] : [];
-    for (const wallet of list(state().wallets)) {
+    // كاش العملات الأجنبية متجمّد: مش بيتختار كمصدر حركة أو تحويل.
+    for (const wallet of list(state().wallets).filter(item => !isFxCashWallet(item))) {
       const balance = nativeMoney(wallet.balance, wallet.currency || 'EGP');
       options.push(`<option value="${escapeHTML(wallet.key)}"${String(wallet.key) === String(selected) ? ' selected' : ''}>${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(balance)}</option>`);
     }
@@ -431,6 +436,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       assetsCard,
       ...(airtmCard ? [airtmCard] : []),
       ...(cashCard ? [cashCard] : []),
+      // كاش العملات الأجنبية: قيمته بالجنيه لوحده، مش في الكاش ولا في إجمالي الجنيه.
+      ...(wealth.fxCashCount > 0 ? [['كاش عملات أجنبية', wealth.fxCashAssets, 'fxcash', 'مش في الكاش — بالجنيه']] : []),
       ...(wealth.savedAssets > 0 ? [['مدخرات الأهداف', wealth.savedAssets, 'saved', 'خرجت من المحافظ ولسه في أصولك']] : []),
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
       ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
@@ -440,8 +447,33 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     return `<div class="wealth-cards${compact ? ' is-compact' : ''}">${cards.map(([label, value, kind, note]) => `<div class="wealth-card wealth-${kind}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(money(value))}</strong>${note ? `<small class="wealth-note">${escapeHTML(note)}</small>` : ''}</div>`).join('')}</div>`;
   }
 
+  /**
+   * محفظة العملات الأجنبية الكاش (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦): بلوك لوحده في صفحة المحافظ،
+   * كل عملة برصيدها وسعرها وقيمتها بالجنيه. مش محسوبة في السيولة ولا في الكاش اللي معاه.
+   */
+  function renderFxCash(fxCash) {
+    const block = $('fxCashBlock');
+    if (!block) return;
+    block.hidden = false;
+    const rows = fxCash.rows.map(row => {
+      const priceLine = row.hasRate
+        ? `1 ${escapeHTML(row.short)} = ${escapeHTML(money(row.rate, { precise: true }))}`
+        : 'السعر لسه ما وصلش — اضغط «جيب السعر دلوقتي» في الإعدادات';
+      const valueLine = row.hasRate ? money(row.egp) : '—';
+      return `<article class="fx-cash-row${row.hasRate ? '' : ' is-warning'}"><span class="fx-cash-flag" aria-hidden="true">${escapeHTML(row.flag)}</span><div class="fx-cash-copy"><strong>${escapeHTML(row.label)}</strong><small>${escapeHTML(`${preciseFormat.format(row.amount)} ${row.code}`)} · ${priceLine}</small></div><div class="fx-cash-value"><strong>${escapeHTML(valueLine)}</strong><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(row.key)}" aria-label="تعديل ${escapeHTML(row.label)}">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(row.key)}" aria-label="حذف ${escapeHTML(row.label)}">×</button></span></div></article>`;
+    }).join('');
+    const head = `<div class="fx-cash-head"><div><p class="eyebrow">متجمّدة، مش مفكوكة</p><h3>كاش العملات الأجنبية</h3><p class="muted small-copy">كل عملة برصيدها وسعرها من نفس مصدر سعر الدولار. الإجمالي ده لوحده — مش داخل في «الكاش اللي معايا» ولا في إجمالي الجنيه.</p></div><button class="button button-outline" type="button" data-action="new-fx-cash">أضف عملة</button></div>`;
+    // البلوك ظاهر دايمًا: لو لسه مفيش عملة، بيعرض منين يضيف بدل ما يختفي ويحتار يدوّر عليه.
+    block.innerHTML = fxCash.count
+      ? `${head}<div class="fx-cash-rows">${rows}</div><div class="fx-cash-total"><span>إجمالي العملات الأجنبية</span><strong>${escapeHTML(money(fxCash.total))}</strong></div>`
+      : `${head}<div class="empty-state">لسه مفيش عملات أجنبية كاش. اضغط «أضف عملة» واكتب معاك منها قد إيه — سعرها بييجي لوحده.</div>`;
+  }
+
   function renderWallets() {
-    const wallets = list(state().wallets);
+    const all = list(state().wallets);
+    // كاش العملات الأجنبية ليه بلوكه لوحده: مش مع المحافظ التانية، ومش في إجمالي السيولة.
+    const fxCash = fxCashPosition({ wallets: all, rates: state().rates });
+    const wallets = all.filter(wallet => !isFxCashWallet(wallet));
     const total = wallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, state().rates), 0);
     const summary = $('walletSummary');
     if (summary) {
@@ -449,24 +481,31 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const airtmLine = airtm.length
         ? `<div class="summary-stat"><span>Airtm (بسعره)</span><strong>${escapeHTML(money(airtm.reduce((sum, wallet) => sum + walletEgpValue(wallet, state().rates), 0)))}</strong></div>`
         : '';
-      summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} / USD</strong></div>${airtmLine}`;
+      const fxLine = fxCash.count
+        ? `<div class="summary-stat"><span>عملات أجنبية كاش</span><strong>${escapeHTML(money(fxCash.total))}</strong></div>`
+        : '';
+      summary.innerHTML = `<div class="summary-stat"><span>إجمالي السيولة (EGP)</span><strong>${escapeHTML(money(total))}</strong></div><div class="summary-stat"><span>عدد المحافظ</span><strong>${wallets.length}</strong></div><div class="summary-stat"><span>سعر الدولار المستخدم</span><strong>${escapeHTML(money(normalizeUsdRate(state().rates?.USD), { precise: true }))} / USD</strong></div>${airtmLine}${fxLine}`;
     }
+    renderFxCash(fxCash);
     const container = $('walletList');
     if (!container) return;
     if (!wallets.length) { container.innerHTML = '<div class="empty-state">لسه مفيش محافظ. أضف حساب البنك أو الكاش عشان تبدأ تسجيل الحركة.</div>'; return; }
-    const labels = { bank: 'بنك', cash: 'كاش', mobile: 'محفظة موبايل', digital: 'رقمية', airtm: 'Airtm', crypto: 'كريبتو', other: 'أخرى' };
+    const labels = { bank: 'بنك', cash: 'كاش', mobile: 'محفظة موبايل', digital: 'رقمية', airtm: 'Airtm', crypto: 'كريبتو', cashfx: 'كاش عملات أجنبية', other: 'أخرى' };
     container.innerHTML = wallets.map(wallet => `<article class="wallet-card-new"><div class="wallet-card-head"><span class="wallet-emoji">${escapeHTML(wallet.icon || '🏦')}</span><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="تعديل المحفظة">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(wallet.key)}" aria-label="حذف المحفظة">×</button></span></div><p class="wallet-type">${escapeHTML(labels[wallet.type] || 'محفظة')}</p><h3>${escapeHTML(wallet.name || 'محفظة')}</h3><strong class="wallet-balance">${escapeHTML(nativeMoney(wallet.balance, wallet.currency || 'EGP'))}</strong><p class="wallet-egp">≈ ${escapeHTML(money(walletEgpValue(wallet, state().rates)))}${isAirtmWallet(wallet) ? escapeHTML(` · بسعر Airtm ${preciseFormat.format(walletUsdRate(wallet, state().rates))}`) : ''}</p><small>${escapeHTML(list(state().transactions).filter(tx => String(tx.wallet) === String(wallet.key) || String(tx.toWallet) === String(wallet.key)).length)} حركة مرتبطة</small></article>`).join('');
   }
 
-  function openWallet(wallet = null) {
+  function openWallet(wallet = null, preset = {}) {
     $('walletForm').reset();
+    const firstFx = FX_CASH_CURRENCIES[0];
+    const type = wallet?.type || preset.type || 'bank';
+    const isFx = type === 'cashfx';
     $('walletEditKey').value = wallet?.key || '';
-    $('walletDialogTitle').textContent = wallet ? 'تعديل المحفظة' : 'محفظة جديدة';
-    $('walletName').value = wallet?.name || '';
+    $('walletDialogTitle').textContent = wallet ? 'تعديل المحفظة' : isFx ? 'عملة أجنبية كاش' : 'محفظة جديدة';
+    $('walletName').value = wallet?.name || (isFx ? `${firstFx.short} كاش` : '');
     $('walletBalance').value = wallet?.balance ?? 0;
-    $('walletCurrency').value = wallet?.currency || 'EGP';
-    $('walletType').value = wallet?.type || 'bank';
-    $('walletIcon').value = wallet?.icon || '🏦';
+    $('walletCurrency').value = wallet?.currency || (isFx ? firstFx.code : 'EGP');
+    $('walletType').value = type;
+    $('walletIcon').value = wallet?.icon || (isFx ? firstFx.flag : '🏦');
     show('walletDialog');
   }
 
@@ -476,7 +515,11 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const balance = Number($('walletBalance').value);
     if (!Number.isFinite(balance)) { toast('اكتب رصيد صحيح.', 'error'); return; }
     const old = walletFor(key);
-    const wallet = { ...(old || {}), key: old?.key || uid('wallet'), name: $('walletName').value.trim(), balance, currency: $('walletCurrency').value, type: $('walletType').value, icon: $('walletIcon').value.trim() || '🏦' };
+    const type = $('walletType').value;
+    let currency = $('walletCurrency').value;
+    // كاش عملات أجنبية بالجنيه مش معنى — نوديه لأول عملة أجنبية بدل ما نرفض الحفظ.
+    if (type === 'cashfx' && currency === 'EGP') currency = FX_CASH_CURRENCIES[0].code;
+    const wallet = { ...(old || {}), key: old?.key || uid('wallet'), name: $('walletName').value.trim(), balance, currency, type, icon: $('walletIcon').value.trim() || '🏦' };
     if (!wallet.name) { toast('اكتب اسم المحفظة.', 'error'); return; }
     if (old) state().wallets[state().wallets.indexOf(old)] = wallet; else state().wallets.unshift(wallet);
     close('walletDialog'); commitChanges(old ? 'تم تعديل بيانات المحفظة.' : 'تمت إضافة المحفظة.');
@@ -538,7 +581,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   function syncDebtWalletPicker(dir, old) {
     const wrap = $('debtWalletWrap'), hint = $('debtWalletHint'), select = $('debtWallet');
     if (!wrap || !hint || !select) return;
-    const wallets = list(state().wallets);
+    const wallets = list(state().wallets).filter(item => !isFxCashWallet(item));
     if (dir !== 'lent' || old) {
       select.innerHTML = '';
       wrap.classList.add('is-hidden');
@@ -2103,6 +2146,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'how-much' || action === 'quick-how-much') openWealth();
     else if (action === 'wrapped') openWrapped();
     else if (action === 'new-wallet') openWallet();
+    else if (action === 'new-fx-cash') openWallet(null, { type: 'cashfx' });
     else if (action === 'edit-wallet') openWallet(walletFor(key));
     else if (action === 'delete-wallet') deleteWallet(key);
     else if (action === 'new-debt-owe') openDebt('owe');
@@ -2188,6 +2232,36 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
         $('walletType').value = 'airtm';
         $('walletIcon').value = '💵';
         try { $('walletBalance').focus({ preventScroll: true }); } catch { /* مش مهم */ }
+      }
+      if (preset.dataset.walletPreset === 'cashfx') {
+        const first = FX_CASH_CURRENCIES[0];
+        $('walletName').value = `${first.short} كاش`;
+        $('walletCurrency').value = first.code;
+        $('walletType').value = 'cashfx';
+        $('walletIcon').value = first.flag;
+        try { $('walletBalance').focus({ preventScroll: true }); } catch { /* مش مهم */ }
+      }
+    });
+    // لو غيّر العملة، العلم بيتغيّر معاها — إلا لو كتب هو أيقونة بإيده.
+    $('walletCurrency')?.addEventListener('change', () => {
+      if ($('walletType').value !== 'cashfx') return;
+      const meta = fxCurrency($('walletCurrency').value);
+      if (!meta) return;
+      const icon = $('walletIcon');
+      const current = icon.value.trim();
+      const isCurrencyFlag = FX_CASH_CURRENCIES.some(item => item.flag === current);
+      if (!current || isCurrencyFlag) icon.value = meta.flag;
+    });
+    // كاش عملات أجنبية مايتحفظش بالجنيه: أول ما النوع يتغيّر نوديه لأول عملة أجنبية.
+    $('walletType')?.addEventListener('change', () => {
+      if ($('walletType').value !== 'cashfx') return;
+      const code = $('walletCurrency').value;
+      const meta = fxCurrency(code);
+      if (!meta || code === 'EGP') {
+        const first = FX_CASH_CURRENCIES[0];
+        $('walletCurrency').value = first.code;
+        $('walletIcon').value = first.flag;
+        if (!$('walletName').value.trim()) $('walletName').value = `${first.short} كاش`;
       }
     });
     $('quickAddForm').addEventListener('submit', saveQuickAdd);

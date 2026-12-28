@@ -1778,3 +1778,35 @@ a, button, [role="button"], [data-page], [data-action], [data-close],
 .wealth-airtm { border-color: rgba(127, 208, 255, .3); }
 .wealth-airtm strong { color: var(--blue); }
 .settings-divider { height: 1px; margin: 13px 0; border: 0; background: var(--line); }
+
+/* ══════════════════════════════════════════════════════════════════
+   كاش العملات الأجنبية (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦)
+   بلوك لوحده في صفحة المحافظ: كل عملة برصيدها وسعرها وقيمتها بالجنيه.
+   ══════════════════════════════════════════════════════════════════ */
+.fx-cash-block { margin-top: 16px; padding: 16px 17px; border: 1px solid var(--line); border-radius: 17px; background: radial-gradient(ellipse at 0% 0%, rgba(240,194,115,.08), transparent 60%), linear-gradient(145deg, var(--surface-raised), var(--surface)); }
+.fx-cash-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.fx-cash-head h3 { margin: 2px 0 4px; font-size: 17px; }
+.fx-cash-head .small-copy { margin: 0; max-width: 46ch; font-size: 11px; line-height: 1.7; }
+.fx-cash-rows { display: grid; gap: 9px; margin: 14px 0 0; }
+.fx-cash-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 13px; background: rgba(13,18,26,.35); }
+.fx-cash-row.is-warning { border-color: rgba(240,194,115,.4); }
+.fx-cash-flag { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: rgba(240,194,115,.12); font-size: 17px; }
+.fx-cash-copy { display: grid; gap: 3px; min-width: 0; }
+.fx-cash-copy strong { font-size: 14px; }
+.fx-cash-copy small { color: var(--muted); font-size: 10.5px; line-height: 1.6; }
+.fx-cash-value { display: flex; align-items: center; gap: 10px; }
+.fx-cash-value > strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.fx-cash-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.fx-cash-total span { color: var(--muted); font-size: 11px; }
+.fx-cash-total strong { font-size: 17px; font-variant-numeric: tabular-nums; color: var(--amber); }
+@media (max-width: 640px) {
+  .fx-cash-block { padding: 14px; }
+  .fx-cash-head { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .fx-cash-head .button { width: 100%; }
+  .fx-cash-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 9px; padding: 11px 12px; }
+  .fx-cash-flag { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+  .fx-cash-copy strong { font-size: 13px; }
+  .fx-cash-copy small { font-size: 9.5px; }
+  .fx-cash-value > strong { font-size: 13.5px; }
+  .fx-cash-total strong { font-size: 16px; }
+}

@@ -92,10 +92,12 @@ function _unauthorized(callback) {
 // وبيتاخد وسيط المصادر اللي اتفقت في حدود ٣٪ عشان مصدر بايظ لوحده مايغيّرش الرقم.
 // لو كل المصادر وقعت، السعر القديم بيفضل زي ما هو: مفيش صفر ولا قيمة وهمية بتتحفظ.
 var FX_TRIGGER_HOURS = [0, 8, 16]; // بتوقيت القاهرة: نص الليل، ٨ الصبح، ٤ العصر
+// كل مصدر بيرجّع جدول «كام وحدة من كل عملة للدولار الواحد»، ومنه بنطلع سعر الجنيه
+// للريال واليورو كمان — نفس المصادر، من غير مفتاح API ولا مصدر جديد.
 var FX_SOURCES = [
-  { name: "open.er-api.com", url: "https://open.er-api.com/v6/latest/USD", path: ["rates", "EGP"] },
-  { name: "currency-api",    url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", path: ["usd", "egp"] },
-  { name: "coinbase",        url: "https://api.coinbase.com/v2/exchange-rates?currency=USD", path: ["data", "rates", "EGP"] }
+  { name: "open.er-api.com", url: "https://open.er-api.com/v6/latest/USD", path: ["rates"] },
+  { name: "currency-api",    url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", path: ["usd"], lower: true },
+  { name: "coinbase",        url: "https://api.coinbase.com/v2/exchange-rates?currency=USD", path: ["data", "rates"] }
 ];
 
 function _fxRead(obj, path) {
@@ -114,33 +116,86 @@ function _saneEgpRate(value) {
   return Math.round(n * 100) / 100;
 }
 
+/** سعر معقول لعملة تانية بالجنيه (ريال/يورو…): رقم موجب ومعقول. */
+function _saneCrossRate(value) {
+  var n = Number(value);
+  if (!isFinite(n) || n <= 0 || n > 500) return null;
+  return Math.round(n * 10000) / 10000;
+}
+
+/** كام جنيه للوحدة من كل عملة، من جدول «كام وحدة للدولار» اللي راجع من المصدر. */
+function _fxCross(units, egpPerUsd) {
+  var out = {};
+  if (!units || typeof units !== "object") return out;
+  for (var code in units) {
+    if (!Object.prototype.hasOwnProperty.call(units, code)) continue;
+    var key = String(code || "").toUpperCase();
+    if (!key || key === "EGP" || key === "USD") continue;
+    var perUsd = Number(units[code]);
+    if (!isFinite(perUsd) || perUsd <= 0) continue;
+    var rate = _saneCrossRate(egpPerUsd / perUsd);
+    if (rate) out[key] = rate;
+  }
+  return out;
+}
+
 function _fxFetchRate(source) {
   var res = UrlFetchApp.fetch(source.url, { muteHttpExceptions: true, followRedirects: true });
   if (res.getResponseCode() !== 200) throw new Error("HTTP " + res.getResponseCode());
-  return _saneEgpRate(_fxRead(JSON.parse(res.getContentText()), source.path));
+  var units = _fxRead(JSON.parse(res.getContentText()), source.path);
+  // مصدر بيرجّع أكواد العملات بحروف صغيرة (usd/egp) — بنوحّدها قبل ما نقرا.
+  if (units && source.lower) {
+    var normalized = {};
+    for (var key in units) if (Object.prototype.hasOwnProperty.call(units, key)) normalized[String(key).toUpperCase()] = units[key];
+    units = normalized;
+  }
+  var rate = _saneEgpRate(units && units.EGP);
+  if (!rate) return null;
+  return { rate: rate, cross: _fxCross(units, rate) };
 }
 
 /** سعر السوق دلوقتي، أو null لو كل المصادر وقعت. */
+function _median(values) {
+  var sorted = values.slice().sort(function(a, b) { return a - b; });
+  return sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+}
+
+/** سعر السوق دلوقتي للدولار والعملات التانية، أو null لو كل المصادر وقعت. */
 function fetchUsdEgp() {
   var got = [];
   for (var i = 0; i < FX_SOURCES.length; i++) {
     try {
-      var rate = _fxFetchRate(FX_SOURCES[i]);
-      if (rate) got.push({ name: FX_SOURCES[i].name, rate: rate });
+      var fresh = _fxFetchRate(FX_SOURCES[i]);
+      if (fresh) got.push({ name: FX_SOURCES[i].name, rate: fresh.rate, cross: fresh.cross || {} });
     } catch (err) { /* مصدر وقع — الباقي بيكمّل */ }
   }
   if (!got.length) return null;
-  var sorted = got.slice().sort(function(a, b) { return a.rate - b.rate; });
-  var mid = sorted.length % 2
-    ? sorted[(sorted.length - 1) / 2].rate
-    : (sorted[sorted.length / 2 - 1].rate + sorted[sorted.length / 2].rate) / 2;
+  var mid = _median(got.map(function(item) { return item.rate; }));
   var agreed = got.filter(function(item) { return Math.abs(item.rate - mid) / mid <= 0.03; });
   var used = agreed.length ? agreed : got;
+  // كل عملة بسعرها: وسيط المصادر اللي اتفقت على الدولار، عشان مصدر بايظ لوحده مايحرّكش الرقم.
+  var cross = {};
+  var codes = {};
+  for (var j = 0; j < used.length; j++) {
+    for (var code in used[j].cross) if (Object.prototype.hasOwnProperty.call(used[j].cross, code)) codes[code] = true;
+  }
+  for (var key in codes) {
+    if (!Object.prototype.hasOwnProperty.call(codes, key)) continue;
+    var values = [];
+    for (var k = 0; k < used.length; k++) {
+      var value = Number(used[k].cross[key]);
+      if (isFinite(value) && value > 0) values.push(value);
+    }
+    if (values.length) cross[key] = Math.round(_median(values) * 10000) / 10000;
+  }
   return {
     USD: Math.round(mid * 100) / 100,
     at: new Date().toISOString(),
     source: used.map(function(item) { return item.name; }).join(" + "),
-    sources: used.map(function(item) { return item.name; })
+    sources: used.map(function(item) { return item.name; }),
+    cross: cross
   };
 }
 
@@ -162,7 +217,7 @@ function refreshUsdRate() {
       _saveToProperties(data, props.getProperty("DATA_SAVED_AT") || now);
       return { status: "failed", auto: rates.auto || null, rates: rates, message: "مفيش مصدر رجّع سعر — السعر القديم زي ما هو" };
     }
-    rates.auto = { USD: fresh.USD, at: fresh.at, source: fresh.source, sources: fresh.sources };
+    rates.auto = { USD: fresh.USD, at: fresh.at, source: fresh.source, sources: fresh.sources, cross: fresh.cross || {} };
     rates.autoAttemptAt = fresh.at;
     rates.autoError = "";
     var manual = _cleanRate(rates.manual);
@@ -192,11 +247,25 @@ function setupRateTriggers() {
   return FX_TRIGGER_HOURS.length;
 }
 
+/** أسعار العملات التانية اللي جاية مع السعر: كام جنيه للوحدة. أي رقم مش منطقي بيتشال. */
+function _cleanCross(value) {
+  var out = {};
+  if (!value || typeof value !== "object") return out;
+  for (var code in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, code)) continue;
+    var key = String(code || "").toUpperCase();
+    if (!key || key === "EGP" || key === "USD") continue;
+    var rate = _saneCrossRate(value[code]);
+    if (rate) out[key] = rate;
+  }
+  return out;
+}
+
 function _cleanRate(value) {
   if (!value || typeof value !== "object") return null;
   var USD = Number(value.USD);
   if (!isFinite(USD) || USD <= 0 || USD > 999) return null;
-  return { USD: Math.round(USD * 100) / 100, at: String(value.at || "") };
+  return { USD: Math.round(USD * 100) / 100, at: String(value.at || ""), cross: _cleanCross(value.cross) };
 }
 
 /** السعر التلقائي بياخد الأحدث من الاتنين: السكريبت أو جهاز جاب سعر أحدث منه. */
@@ -207,8 +276,13 @@ function _mergeRates(previous, incoming) {
   var incAuto = _cleanRate(incoming.auto);
   var auto = null;
   var autoFromIncoming = !!(incAuto && (!prevAuto || Date.parse(incAuto.at || "") > Date.parse(prevAuto.at || "")));
-  if (autoFromIncoming) auto = { USD: incAuto.USD, at: incAuto.at, source: String(incoming.auto.source || ""), sources: incoming.auto.sources || [] };
-  else if (prevAuto) auto = { USD: prevAuto.USD, at: prevAuto.at, source: String(previous.auto.source || ""), sources: previous.auto.sources || [] };
+  // أسعار الريال/اليورو: الأحدث بياخدها، ولو جاية فاضية من جهاز قديم بنحتفظ باللي عندنا
+  // بدل ما نمسحها — نفس منطق سعر الدولار نفسه.
+  var prevCross = _cleanCross(previous.auto && previous.auto.cross);
+  var incCross = _cleanCross(incoming.auto && incoming.auto.cross);
+  var hasIncCross = Object.keys(incCross).length > 0;
+  if (autoFromIncoming) auto = { USD: incAuto.USD, at: incAuto.at, source: String(incoming.auto.source || ""), sources: incoming.auto.sources || [], cross: hasIncCross ? incCross : prevCross };
+  else if (prevAuto) auto = { USD: prevAuto.USD, at: prevAuto.at, source: String(previous.auto.source || ""), sources: previous.auto.sources || [], cross: prevCross };
   var manual;
   if (Object.prototype.hasOwnProperty.call(incoming, "manual")) manual = _cleanRate(incoming.manual);
   else manual = _cleanRate(previous.manual);
@@ -577,7 +651,7 @@ function _calcSpentByCat(transactions, rates) {
   transactions.forEach(function(t) {
     if (t.type === "expense" && t.date && t.date.indexOf(ym) === 0) {
       var key = String(t.catKey || t.cat || t.category || "");
-      result[key] = (result[key] || 0) + _egp(t.amount, t.currency, rates && rates.USD);
+      result[key] = (result[key] || 0) + _egp(t.amount, t.currency, rates);
     }
   });
   return result;
@@ -591,7 +665,7 @@ function _calcWeeklySpent(weeklyBudgets, transactions, rates) {
     var wkCopy = JSON.parse(JSON.stringify(wk));
     var spent = (transactions || [])
       .filter(function(t) { return t.type === "expense" && t.date >= wk.start && t.date <= wk.end; })
-      .reduce(function(sum, t) { return sum + _egp(t.amount, t.currency, rates && rates.USD); }, 0);
+      .reduce(function(sum, t) { return sum + _egp(t.amount, t.currency, rates); }, 0);
     wkCopy.spent = spent;
     return wkCopy;
   });
@@ -648,17 +722,44 @@ function _writeWallets(ss, rows, rates) {
   _hdr(sh, H, COLORS.green);
   if (!rows || !rows.length) { _resize(sh, H.length); return; }
 
-  var data = rows.map(function(w, i) {
+  // كاش العملات الأجنبية ليه قسمه لوحده: بره إجمالي الأصول، وليه إجماليه بالجنيه
+  // (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+  var isFx = function(w) { return String((w && w.type) || "").toLowerCase() === "cashfx"; };
+  var main = rows.filter(function(w) { return !isFx(w); });
+  var fx = rows.filter(isFx);
+
+  var data = main.map(function(w, i) {
     return [i+1, w.icon||"🏦", w.name||"", _walletLbl(w.type), w.balance||0, w.currency||"EGP", w.key||""];
   });
-  sh.getRange(2, 1, data.length, H.length).setValues(data);
-  _fmt(sh, data.length, H.length, 2);
-  sh.getRange(2, 5, data.length, 1).setNumberFormat('#,##0.00');
+  var cursor = 2;
+  if (data.length) {
+    sh.getRange(cursor, 1, data.length, H.length).setValues(data);
+    _fmt(sh, data.length, H.length, cursor);
+    sh.getRange(cursor, 5, data.length, 1).setNumberFormat('#,##0.00');
+    cursor += data.length;
+  }
 
-  var tot = data.length + 3;
-  var egp = rows.reduce(function(s, w) { return s + _egp(w.balance, w.currency, rates && rates.USD); }, 0);
-  sh.getRange(tot, 4).setValue("إجمالي الأصول (EGP)").setFontWeight("bold").setFontColor(COLORS.green);
-  sh.getRange(tot, 5).setValue(egp).setNumberFormat('#,##0.00').setFontWeight("bold");
+  var egp = main.reduce(function(s, w) { return s + _egp(w.balance, w.currency, rates); }, 0);
+  cursor += 1;
+  sh.getRange(cursor, 4).setValue("إجمالي الأصول (EGP)").setFontWeight("bold").setFontColor(COLORS.green);
+  sh.getRange(cursor, 5).setValue(egp).setNumberFormat('#,##0.00').setFontWeight("bold");
+  cursor += 2;
+
+  if (fx.length) {
+    sh.getRange(cursor, 1, 1, H.length).setValues([["#","الأيقونة","الاسم","النوع","الرصيد","العملة","المفتاح"]]);
+    sh.getRange(cursor, 1, 1, H.length).setFontWeight("bold").setFontColor(COLORS.amber);
+    var fxData = fx.map(function(w, i) {
+      return [i+1, w.icon||"💵", w.name||"", _walletLbl(w.type), w.balance||0, w.currency||"", w.key||""];
+    });
+    cursor += 1;
+    sh.getRange(cursor, 1, fxData.length, H.length).setValues(fxData);
+    _fmt(sh, fxData.length, H.length, cursor);
+    sh.getRange(cursor, 5, fxData.length, 1).setNumberFormat('#,##0.00');
+    cursor += fxData.length + 1;
+    var fxEgp = fx.reduce(function(s, w) { return s + _egp(w.balance, w.currency, rates); }, 0);
+    sh.getRange(cursor, 4).setValue("كاش العملات الأجنبية (EGP)").setFontWeight("bold").setFontColor(COLORS.amber);
+    sh.getRange(cursor, 5).setValue(fxEgp).setNumberFormat('#,##0.00').setFontWeight("bold");
+  }
   _resize(sh, H.length);
 }
 
@@ -1204,11 +1305,23 @@ function _fmt(sh, rows, cols, start) {
   }
 }
 function _resize(sh, n)  { try { sh.autoResizeColumns(1, n); } catch(e) {} }
-function _egp(a, c, r)   { var amount=Number(a)||0; return String(c||"EGP").toUpperCase()==="USD" ? amount*(Number(r)||49.15) : amount; }
+/** قيمة بالجنيه. r ممكن يكون سعر الدولار (رقم) أو كائن rates كامل عشان أسعار الريال/اليورو. */
+function _egp(a, c, r) {
+  var amount = Number(a) || 0;
+  var code = String(c || "EGP").toUpperCase();
+  if (code === "EGP") return amount;
+  var isObj = r && typeof r === "object";
+  var usd = isObj ? Number(r.USD) : Number(r);
+  if (!isFinite(usd) || usd <= 0) usd = 49.15;
+  if (code === "USD") return amount * usd;
+  var cross = isObj ? _cleanCross((r.auto && r.auto.cross) || r.cross) : {};
+  var rate = cross[code];
+  return rate ? amount * rate : amount;
+}
 function _pad(n)          { return n < 10 ? "0"+n : ""+n; }
 function _resp(o)         { var x=ContentService.createTextOutput(JSON.stringify(o)); x.setMimeType(ContentService.MimeType.JSON); return x; }
 function _txLbl(t)        { return t==="income"?"دخل":t==="expense"?"مصروف":t==="transfer"?"تحويل":t==="withdrawal"?"سحب":t||""; }
-function _walletLbl(t)    { return {bank:"بنك",cash:"كاش",mobile:"محفظة موبايل",digital:"رقمية",crypto:"كريبتو"}[t]||t||""; }
+function _walletLbl(t)    { return {bank:"بنك",cash:"كاش",mobile:"محفظة موبايل",digital:"رقمية",crypto:"كريبتو",airtm:"Airtm",cashfx:"كاش عملات أجنبية"}[t]||t||""; }
 function _debtLbl(s)      { return {ok:"مرتاح",soon:"قريباً",late:"متأخر"}[s]||s||""; }
 function _invLbl(t)       { return {gold:"ذهب",stocks:"أسهم",crypto:"كريبتو",cert:"شهادات",real:"عقارات",other:"أخرى"}[t]||t||""; }
 function _contrastColor(hex) {

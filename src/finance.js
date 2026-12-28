@@ -7,6 +7,28 @@ export const DEFAULT_USD_RATE = 49.15;
 export const DEFAULT_AIRTM_SPREAD = 2;
 
 /**
+ * عملات «الكاش الأجنبي» اللي بيدعمها التطبيق دلوقتي (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+ * إضافة عملة جديدة = سطر هنا بس، والسعر بييجي لوحده من نفس مصدر سعر الدولار
+ * (المصادر بترجّع كل العملات مقابل الدولار، فالسعر بيتحسب منها).
+ */
+export const FX_CASH_CURRENCIES = [
+  { code: 'SAR', name: 'ريال سعودي', short: 'ريال', symbol: 'ر.س', flag: '🇸🇦' },
+  { code: 'EUR', name: 'يورو', short: 'يورو', symbol: '€', flag: '🇪🇺' },
+  { code: 'USD', name: 'دولار أمريكي', short: 'دولار', symbol: '$', flag: '🇺🇸' },
+];
+
+/** بيانات العملة (الاسم والأيقونة) من الجدول اللي فوق، أو null لو مش مدعومة. */
+export function fxCurrency(code) {
+  const key = String(code || '').toUpperCase();
+  return FX_CASH_CURRENCIES.find(item => item.code === key) || null;
+}
+
+/** أكواد العملات المدعومة، عشان أي قائمة اختيار تتبني منها بدل ما تتكتب في الـ HTML. */
+export function fxCurrencyCodes() {
+  return FX_CASH_CURRENCIES.map(item => item.code);
+}
+
+/**
  * الحسابات القديمة كان عندها خمس فئات أساسية ثابتة قبل ما الفئات تبقى بتاعته هو.
  * الجدول ده بيترجم مفاتيح وأسماء قديمة بس (عشان حركاته القديمة تفضل مفهومة)،
  * وعمره ما بيضيف فئة للتطبيق: الفئات بتيجي من بياناته هو وبس.
@@ -252,7 +274,24 @@ export function normalizeUsdRate(value, fallback = DEFAULT_USD_RATE) {
   return Math.round(numeric * 10000) / 10000;
 }
 
-/** سعر تلقائي جاي من السكريبت: {USD, at, source}. أي رقم أو وقت مش منطقي بيترفض. */
+/**
+ * أسعار العملات التانية بالجنيه (كام جنيه للوحدة الواحدة)، جاية مع نفس تحديث السعر.
+ * أي عملة برة الجدول أو رقم مش منطقي بيتشال — ما بنحفظش سعر مش مفهوم.
+ */
+export function normalizeFxCross(value) {
+  if (!value || typeof value !== 'object') return {};
+  const out = {};
+  Object.keys(value).forEach(code => {
+    const key = String(code || '').toUpperCase();
+    if (!key || key === 'EGP' || key === 'USD') return;
+    const numeric = Number(value[code]);
+    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 500) return;
+    out[key] = Math.round(numeric * 10000) / 10000;
+  });
+  return out;
+}
+
+/** سعر تلقائي جاي من السكريبت: {USD, at, source, cross}. أي رقم أو وقت مش منطقي بيترفض. */
 export function normalizeAutoRate(value) {
   if (!value || typeof value !== 'object') return null;
   const USD = Number(value.USD);
@@ -264,6 +303,7 @@ export function normalizeAutoRate(value) {
     at,
     source: String(value.source || ''),
     sources: Array.isArray(value.sources) ? value.sources.map(String) : [],
+    cross: normalizeFxCross(value.cross),
   };
 }
 
@@ -307,11 +347,24 @@ export function rateAutoDue(rates, maxAgeMs = 7 * 60 * 60 * 1000) {
   return Date.now() - at > maxAgeMs;
 }
 
+/**
+ * كام جنيه في الوحدة الواحدة من العملة دي: الجنيه = ١، والدولار من سعره المحفوظ،
+ * وأي عملة تانية (ريال، يورو…) من جدول الأسعار اللي جاي مع تحديث السعر.
+ * لو السعر مش موجود بيرجّع null — ما بنخمّنش سعر من دماغنا.
+ */
+export function egpPerUnit(currency, rates = {}) {
+  const code = String(currency || 'EGP').toUpperCase();
+  if (code === 'EGP') return 1;
+  if (code === 'USD') return normalizeUsdRate(rates?.USD);
+  const cross = normalizeFxCross(rates?.auto?.cross || rates?.cross);
+  return cross[code] || null;
+}
+
 export function toEGP(amount, currency = 'EGP', rates = {}) {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return 0;
-  if (String(currency).toUpperCase() === 'USD') return numeric * normalizeUsdRate(rates?.USD);
-  return numeric;
+  const rate = egpPerUnit(currency, rates);
+  return rate === null ? numeric : numeric * rate;
 }
 
 function budgetAmount(row) { return Math.max(0, Number(row?.total ?? row?.limit ?? row?.amount ?? 0) || 0); }
@@ -1053,6 +1106,14 @@ export function isAirtmWallet(wallet) {
   return String(wallet?.type || '').toLowerCase() === 'airtm' || /airtm|أيرتم|ايرتم/i.test(String(wallet?.name || ''));
 }
 
+/**
+ * محفظة كاش العملات الأجنبية (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦): نوعها cashfx، وكل عملة
+ * بتبقى محفظة لوحدها جواها — فبتحتفظ برصيدها وعملتها زي أي محفظة تانية.
+ */
+export function isFxCashWallet(wallet) {
+  return String(wallet?.type || '').toLowerCase() === 'cashfx';
+}
+
 /** سعر الدولار اللي بيتحسب بيه رصيد المحفظة دي بالجنيه: Airtm بسعره، وأي محفظة تانية بسعر التطبيق. */
 export function walletUsdRate(wallet, rates = {}) {
   const base = normalizeUsdRate(rates?.USD);
@@ -1063,7 +1124,11 @@ export function walletUsdRate(wallet, rates = {}) {
 
 /** قيمة المحفظة بالجنيه بسعرها هي. */
 export function walletEgpValue(wallet, rates = {}) {
-  return convertAtRate(wallet?.balance, wallet?.currency || 'EGP', 'EGP', walletUsdRate(wallet, rates));
+  const currency = String(wallet?.currency || 'EGP').toUpperCase();
+  if (currency === 'USD') return convertAtRate(wallet?.balance, 'USD', 'EGP', walletUsdRate(wallet, rates));
+  const rate = egpPerUnit(currency, rates);
+  if (rate === null) return 0;
+  return roundMoney((Number(wallet?.balance) || 0) * rate);
 }
 
 /**
@@ -1323,14 +1388,18 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   // كل محفظة بسعرها: Airtm بيتقيّم بسعره الأقل، والباقي بسعر التطبيق.
   const walletAssets = walletList.reduce((sum, wallet) => sum + walletEgpValue(wallet, rates), 0);
   const airtmWallets = walletList.filter(isAirtmWallet);
+  // كاش العملات الأجنبية: أصوله، بس بره الكاش وبره إجمالي الجنيه (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+  const fxCashWallets = walletList.filter(isFxCashWallet);
+  const fxCashAssets = fxCashWallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, rates), 0);
   const airtmUsd = airtmWallets.reduce((sum, wallet) => sum + (Number(wallet?.balance) || 0), 0);
   const airtmAssets = airtmWallets.reduce((sum, wallet) => sum + walletEgpValue(wallet, rates), 0);
   const airtmRate = walletUsdRate(airtmWallets[0] || {}, rates);
   // محافظ الجنيه بس: جمع مباشر من غير أي تحويل، عشان كارت الداشبورد يعرض فلوسه المصري بالظبط.
-  const egpWallets = walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
+  const egpWallets = walletList.filter(wallet => !isFxCashWallet(wallet) && String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
   const egpWalletAssets = egpWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
   // الكاش اللي في إيده: محافظ نوعها كاش (أو اسمها كاش)، وبالجنيه بس زي كارت المحافظ.
-  const isCash = wallet => String(wallet?.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(wallet?.name || ''));
+  // كاش العملات الأجنبية مستثنى صريح: متجمّد، ومش بيتحسب في اللي في إيده.
+  const isCash = wallet => !isFxCashWallet(wallet) && (String(wallet?.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(wallet?.name || '')));
   const cashWallets = walletList.filter(isCash);
   const egpCashWallets = cashWallets.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() === 'EGP');
   const cashAssets = egpCashWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
@@ -1342,9 +1411,10 @@ export function calculateWealth({ wallets = [], debts = { owe: [], lent: [] }, i
   const totalAssets = walletAssets + investmentAssets + receivables + savedAssets;
   return {
     walletAssets, egpWalletAssets, egpWalletCount: egpWallets.length, otherWalletCount: walletList.length - egpWallets.length,
-    // محافظ الدولار اللي مش Airtm: هي اللي تتحسب في بلوك الدولار.
-    dollarWalletCount: walletList.filter(wallet => String(wallet?.currency || 'EGP').toUpperCase() !== 'EGP' && !isAirtmWallet(wallet)).length,
+    // محافظ الدولار اللي مش Airtm ومش كاش أجنبي: هي اللي تتحسب في بلوك الدولار.
+    dollarWalletCount: walletList.filter(wallet => !isFxCashWallet(wallet) && String(wallet?.currency || 'EGP').toUpperCase() !== 'EGP' && !isAirtmWallet(wallet)).length,
     airtmCount: airtmWallets.length, airtmUsd, airtmAssets, airtmRate,
+    fxCashAssets, fxCashCount: fxCashWallets.length,
     cashAssets, cashWalletCount: cashWallets.length, otherCashCount: cashWallets.length - egpCashWallets.length,
     investmentAssets, receivables, savedAssets, liabilities, totalAssets, netWorth: totalAssets - liabilities,
   };
@@ -1361,10 +1431,12 @@ export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: []
   const lentList = (Array.isArray(debts) ? debts.filter(debt => debt?.dir !== 'owe') : (debts?.lent || []))
     .filter(debt => (Number(debt?.amount) || 0) > 0.005);
 
-  const egpWallets = walletList.filter(wallet => isEgp(wallet?.currency));
+  const egpWallets = walletList.filter(wallet => isEgp(wallet?.currency) && !isFxCashWallet(wallet));
   // Airtm مش من محافظ الدولار: بيتعرض في سطره لوحده، ومحسوب في الأصول بسعره هو.
   const airtmWallets = walletList.filter(wallet => isAirtmWallet(wallet) && !isEgp(wallet?.currency));
-  const foreignWallets = walletList.filter(wallet => !isEgp(wallet?.currency) && !isAirtmWallet(wallet));
+  // كاش العملات الأجنبية مش من محافظ الدولار: ليه سطره وقيمته بالجنيه، ومش داخل في إجمالي الجنيه.
+  const fxCashWallets = walletList.filter(isFxCashWallet);
+  const foreignWallets = walletList.filter(wallet => !isEgp(wallet?.currency) && !isAirtmWallet(wallet) && !isFxCashWallet(wallet));
   const egpOwe = oweList.filter(debt => isEgp(debt?.currency));
   const foreignOwe = oweList.filter(debt => !isEgp(debt?.currency));
   const egpLent = lentList.filter(debt => isEgp(debt?.currency));
@@ -1381,6 +1453,8 @@ export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: []
     airtmUsd: sum(airtmWallets.map(wallet => wallet?.balance)),
     airtmEgp: airtmWallets.reduce((total, wallet) => total + walletEgpValue(wallet, rates), 0),
     airtmRate: walletUsdRate(airtmWallets[0] || {}, rates),
+    fxCashCount: fxCashWallets.length,
+    fxCashEgp: fxCashWallets.reduce((total, wallet) => total + walletEgpValue(wallet, rates), 0),
     debtsTotal,
     debtCount: egpOwe.length,
     foreignDebtCount: foreignOwe.length,
@@ -1388,5 +1462,41 @@ export function calculateEgpPosition({ wallets = [], debts = { owe: [], lent: []
     owedToMe: sum(egpLent.map(debt => debt?.amount)),
     owedCount: egpLent.length,
     net: walletsTotal - debtsTotal,
+  };
+}
+
+/**
+ * محفظة العملات الأجنبية الكاش (طلب أيمن، ٢٨ ديسمبر ٢٠٢٦).
+ *
+ * كل عملة بتبقى سطر لوحده: قد إيه معاه منها، وسعرها بالجنيه اللي جاي لوحده من نفس
+ * مصدر سعر الدولار، وقيمتها بالجنيه. الإجمالي ده بيتعرض لوحده — مش داخل في
+ * «الكاش اللي معايا» ولا في إجمالي الجنيه، لأنها عملة متجمّدة مش مفكوكة.
+ */
+export function fxCashPosition({ wallets = [], rates = {} } = {}) {
+  const rows = (Array.isArray(wallets) ? wallets : []).filter(isFxCashWallet).map(wallet => {
+    const code = String(wallet.currency || '').toUpperCase();
+    const meta = fxCurrency(code);
+    const amount = Number(wallet.balance) || 0;
+    const rate = egpPerUnit(code, rates);
+    return {
+      key: wallet.key,
+      code,
+      label: String(wallet.name || '').trim() || meta?.name || code,
+      name: meta?.name || code,
+      short: meta?.short || code,
+      symbol: meta?.symbol || code,
+      flag: wallet.icon || meta?.flag || '💵',
+      amount,
+      rate,
+      hasRate: rate !== null,
+      egp: rate === null ? null : roundMoney(amount * rate),
+    };
+  });
+  const total = rows.reduce((sum, row) => sum + (row.egp || 0), 0);
+  return {
+    rows,
+    count: rows.length,
+    total: roundMoney(total),
+    missingRates: [...new Set(rows.filter(row => !row.hasRate).map(row => row.code))],
   };
 }

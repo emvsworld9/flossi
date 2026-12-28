@@ -37,6 +37,11 @@ import {
   walletUsdRate,
   walletEgpValue,
   isAirtmWallet,
+  isFxCashWallet,
+  fxCashPosition,
+  fxCurrency,
+  FX_CASH_CURRENCIES,
+  egpPerUnit,
   convertAtRate,
   transferConversion,
   transferCredit,
@@ -52,14 +57,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228q';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228q';
-import { mountExtendedFeatures } from './extended.js?v=20261228q';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228q';
-import { mountDatePickers } from './datepicker.js?v=20261228q';
-import { mountDayPicker } from './daypicker.js?v=20261228q';
-import { goalAnalytics } from './goal-analytics.js?v=20261228q';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228q';
+} from './finance.js?v=20261228r';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228r';
+import { mountExtendedFeatures } from './extended.js?v=20261228r';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228r';
+import { mountDatePickers } from './datepicker.js?v=20261228r';
+import { mountDayPicker } from './daypicker.js?v=20261228r';
+import { goalAnalytics } from './goal-analytics.js?v=20261228r';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228r';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -512,6 +517,8 @@ function renderMyMoney() {
   if (position.owedToMe > 0) notes.push(`فلوس ليا عند الناس ${money(position.owedToMe)} — مش محسوبة في الرقم`);
   if (position.foreignDebtCount > 0) notes.push(`ديون عليّ بالدولار (${dollarText(position.foreignDebtsTotal)}) مش محسوبة في الرقم`);
   if (position.foreignWalletCount > 0) notes.push(`محافظ بالدولار (${dollarText(position.foreignWalletsTotal)}) مش داخلة في الرقم`);
+  // كاش العملات الأجنبية ليه سطره: بالجنيه بسعره، ومش داخل في الرقم ولا في الكاش اللي معاه.
+  if (position.fxCashCount > 0) notes.push(`كاش عملات أجنبية ≈ ${money(position.fxCashEgp)} — لوحده، مش في الرقم ده ولا في الكاش`);
   // Airtm ليه سطره: مش مع محافظ الدولار، ومحسوب في أصولك بسعره هو مش بسعر التطبيق.
   if (position.airtmCount > 0) notes.push(`Airtm ${dollarText(position.airtmUsd)} ≈ ${money(position.airtmEgp)} بسعر ${preciseFormat.format(position.airtmRate)} — مش في الرقم ده، ومحسوب في أصولك بسعره`);
   const noteEl = byId('myMoneyNote');
@@ -1178,6 +1185,15 @@ function renderSettings() {
   if (rateInput && document.activeElement !== rateInput) rateInput.value = String(normalizeUsdRate(state.rates?.USD));
   const rateStatus = byId('usdRateStatus');
   if (rateStatus) rateStatus.textContent = `الدولار = ${money(normalizeUsdRate(state.rates?.USD), { precise: true })} في كل التحويلات`;
+  const fxRatesStatus = byId('fxRatesStatus');
+  if (fxRatesStatus) {
+    const cross = state.rates?.auto?.cross || {};
+    const parts = FX_CASH_CURRENCIES.filter(item => item.code !== 'USD').map(item => {
+      const rate = Number(cross[item.code]);
+      return rate > 0 ? `1 ${item.short} = ${money(rate, { precise: true })}` : `${item.short}: السعر لسه ما وصلش`;
+    });
+    fxRatesStatus.textContent = parts.join(' · ');
+  }
   const autoStatus = byId('usdRateAutoStatus');
   if (autoStatus) autoStatus.textContent = usdRateAutoCopy();
   const clearManualBtn = byId('clearUsdRateManualBtn');
@@ -1639,7 +1655,16 @@ function applyLoadedData(rawData, { fromRemote = false, savedAt = '' } = {}) {
         lent: Array.isArray(data.debts.lent) ? data.debts.lent : [] };
     }
   }
-  next.rates = normalizeRates(data.rates || {});
+  next.rates = (() => {
+    const loaded = data.rates || {};
+    const previousState = state;
+    if (!loaded.auto) return normalizeRates(loaded);
+    const loadedCross = loaded.auto.cross || {};
+    const localCross = previousState?.rates?.auto?.cross || {};
+    // سيرفر لسه مابيبعتش أسعار الريال/اليورو: ما نضيّعش اللي على الجهاز.
+    const cross = Object.keys(loadedCross).length ? loadedCross : localCross;
+    return normalizeRates({ ...loaded, auto: { ...loaded.auto, cross } });
+  })();
   next.sheets = { ...DEFAULT_STATE.sheets, ...(state.sheets || {}), ...(data.sheets || {}) };
   const hasPlans = Object.prototype.hasOwnProperty.call(data, 'monthlyPlans') || Object.prototype.hasOwnProperty.call(data.profile || {}, 'monthlyExpensePlans');
   next.monthlyPlans = hasPlans ? { ...(data.monthlyPlans || {}), ...(data.profile?.monthlyExpensePlans || {}) } : clone(DEFAULT_STATE.monthlyPlans);
@@ -1842,7 +1867,8 @@ function categoryOptions(current = '') {
 
 function walletOptions(selected = '') {
   const options = ['<option value="">بدون محفظة محددة</option>'];
-  state.wallets.forEach(wallet => {
+  // كاش العملات الأجنبية متجمّد ومش بيتفكّك، فمش بيختاره في حركة — عشان ما يتلخبطش حساب المصروف.
+  state.wallets.filter(wallet => !isFxCashWallet(wallet)).forEach(wallet => {
     options.push(`<option value="${escapeHTML(wallet.key)}">${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(wallet.currency || 'EGP')}</option>`);
   });
   return options.join('');
@@ -1851,7 +1877,7 @@ function walletOptions(selected = '') {
 /** اختيار المحفظة اللي بيتدخر منها: بالرصيد، عشان يعرف قبل ما يخصم. */
 function goalWalletOptions(selected = '') {
   const options = ['<option value="">بدون محفظة (مفيش خصم من رصيد)</option>'];
-  state.wallets.forEach(wallet => {
+  state.wallets.filter(wallet => !isFxCashWallet(wallet)).forEach(wallet => {
     const balance = preciseFormat.format(Number(wallet.balance) || 0);
     const isSelected = String(wallet.key) === String(selected) ? ' selected' : '';
     options.push(`<option value="${escapeHTML(wallet.key)}"${isSelected}>${escapeHTML(wallet.icon || '🏦')} ${escapeHTML(wallet.name || 'محفظة')} · ${escapeHTML(balance)} ${escapeHTML(wallet.currency || 'EGP')}</option>`);
@@ -1860,8 +1886,8 @@ function goalWalletOptions(selected = '') {
 }
 
 function defaultCashWalletKey() {
-  const wallet = state.wallets.find(item => String(item.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(item.name || '')))
-    || state.wallets[0];
+  const wallet = state.wallets.find(item => !isFxCashWallet(item) && (String(item.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(item.name || ''))))
+    || state.wallets.find(item => !isFxCashWallet(item));
   return wallet?.key || '';
 }
 
@@ -2314,10 +2340,12 @@ function clearUsdRateManual() {
 }
 
 /* السعر من المتصفح مباشرة: مصدرين مفتوحين بدون مفتاح، والوسيط بينهم لو اتفقوا.
-   الطريق ده بيكمّل التريجر: لو التريجر واقف، السعر لسه بيتحرّك أول ما يفتح التطبيق. */
+   الطريق ده بيكمّل التريجر: لو التريجر واقف، السعر لسه بيتحرّك أول ما يفتح التطبيق.
+   نفس المصدرين بيرجّعوا كل العملات مقابل الدولار، فمنهم بنحسب الريال واليورو كمان
+   (كام جنيه للوحدة) — من غير مصدر جديد ولا مفتاح API. */
 const FX_BROWSER_SOURCES = [
-  { name: 'open.er-api.com', url: 'https://open.er-api.com/v6/latest/USD', pick: data => data?.rates?.EGP },
-  { name: 'currency-api', url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json', pick: data => data?.usd?.egp },
+  { name: 'open.er-api.com', url: 'https://open.er-api.com/v6/latest/USD', pick: data => ({ EGP: data?.rates?.EGP, EUR: data?.rates?.EUR, SAR: data?.rates?.SAR }) },
+  { name: 'currency-api', url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json', pick: data => ({ EGP: data?.usd?.egp, EUR: data?.usd?.eur, SAR: data?.usd?.sar }) },
 ];
 let marketRateBusy = false;
 
@@ -2325,6 +2353,26 @@ function saneEgpRate(value) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric) || numeric < 20 || numeric > 120) return null;
   return Math.round(numeric * 100) / 100;
+}
+
+/** كام جنيه للوحدة من كل عملة، محسوبة من جدول «كام وحدة للدولار» اللي راجع من المصدر. */
+function crossFromUnits(units, egpPerUsd) {
+  const out = {};
+  Object.keys(units || {}).forEach(code => {
+    if (code === 'EGP') return;
+    const perUsd = Number(units[code]);
+    if (!Number.isFinite(perUsd) || perUsd <= 0) return;
+    const rate = Math.round((egpPerUsd / perUsd) * 10000) / 10000;
+    if (Number.isFinite(rate) && rate > 0 && rate < 500) out[code] = rate;
+  });
+  return out;
+}
+
+function medianRate(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  return sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
 }
 
 async function fetchMarketRate() {
@@ -2335,31 +2383,46 @@ async function fetchMarketRate() {
       const response = await fetch(source.url, { cache: 'no-store', signal: controller.signal });
       clearTimeout(timer);
       if (!response.ok) return null;
-      const rate = saneEgpRate(source.pick(await response.json()));
-      return rate ? { name: source.name, rate } : null;
+      const units = source.pick(await response.json()) || {};
+      const rate = saneEgpRate(units.EGP);
+      if (!rate) return null;
+      return { name: source.name, rate, cross: crossFromUnits(units, rate) };
     } catch { return null; }
   }));
   const found = got.filter(Boolean);
   if (!found.length) return null;
-  const sorted = found.map(item => item.rate).sort((a, b) => a - b);
-  const mid = sorted.length % 2
-    ? sorted[(sorted.length - 1) / 2]
-    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  const mid = medianRate(found.map(item => item.rate));
   const agreed = found.filter(item => Math.abs(item.rate - mid) / mid <= 0.03);
   const used = agreed.length ? agreed : found;
+  // كل عملة بسعرها: وسيط المصادر اللي اتفقت على سعر الدولار، عشان مصدر بايظ لوحده مايحرّكش الرقم.
+  const cross = {};
+  Object.keys(used[0].cross || {}).forEach(code => {
+    const values = used.map(item => item.cross[code]).filter(value => Number.isFinite(value) && value > 0);
+    if (values.length) cross[code] = Math.round(medianRate(values) * 10000) / 10000;
+  });
   return {
     USD: Math.round(mid * 100) / 100,
     at: new Date().toISOString(),
     source: used.map(item => item.name).join(' + '),
     sources: used.map(item => item.name),
+    cross,
   };
 }
 
-/* بيتشغّل لوحده أول ما التطبيق يفتح: لو آخر تحديث عدّى ٧ ساعات ومفيش سعر يدوي شغال. */
+/* أسعار العملات التانية (ريال/يورو) ناقصة؟ ده يحصل لو الجهاز لسه ماجابش سعر جديد،
+   أو لو السيرفر رجّع سعر من غير الأسعار الجديدة. */
+function rateCrossMissing(rates) {
+  const cross = rates?.auto?.cross || {};
+  return FX_CASH_CURRENCIES.some(item => item.code !== 'USD' && !(Number(cross[item.code]) > 0));
+}
+
+/* بيتشغّل لوحده أول ما التطبيق يفتح: لو آخر تحديث عدّى ٧ ساعات، أو لو أسعار
+   الريال/اليورو لسه مش موجودة. السعر اليدوي بيفضل زي ما هو — بنكمّل بس العملات الناقصة. */
 async function refreshUsdRateFromMarket() {
   if (!navigator.onLine || marketRateBusy) return false;
-  if (state.rates?.manual) return false;
-  if (!rateAutoDue(state.rates)) return false;
+  const manual = state.rates?.manual;
+  const crossMissing = rateCrossMissing(state.rates);
+  if (!crossMissing && (manual || !rateAutoDue(state.rates))) return false;
   marketRateBusy = true;
   try {
     const fresh = await fetchMarketRate();
@@ -2394,7 +2457,15 @@ async function refreshUsdRateNow() {
     const result = await jsonp(appendAction(url, 'refreshrate', { callback: '__floosi_cb__', _: Date.now() }), 15000);
     if (result?.status === 'unauthorized') { handleUnauthorized(); return; }
     if (result?.status !== 'ok' || !result.auto) throw new Error(result?.message || 'السكريبت مارجّعش سعر');
-    state.rates = normalizeRates({ ...(state.rates || {}), auto: result.auto, autoAttemptAt: result.auto.at, autoError: '' });
+    // السكريبت القديم مابيبعتش أسعار الريال/اليورو: بنكمّل الناقص من المتصفح،
+    // وما بنمسحش الأسعار اللي على الجهاز أصلًا.
+    const serverCross = result.auto.cross && Object.keys(result.auto.cross).length ? result.auto.cross : null;
+    const auto = { ...result.auto, cross: serverCross || state.rates?.auto?.cross || {} };
+    state.rates = normalizeRates({ ...(state.rates || {}), auto, autoAttemptAt: auto.at, autoError: '' });
+    if (rateCrossMissing(state.rates)) {
+      const fresh = await fetchMarketRate();
+      if (fresh?.cross) state.rates = normalizeRates({ ...state.rates, auto: { ...state.rates.auto, cross: fresh.cross } });
+    }
     if (!saveLocalState()) return;
     renderAll();
     queueSync();
