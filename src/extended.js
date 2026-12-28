@@ -34,10 +34,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228p';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228p';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228p';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228p';
+} from './finance.js?v=20261228q';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228q';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228q';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228q';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];

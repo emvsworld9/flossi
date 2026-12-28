@@ -725,6 +725,9 @@ body {
    والأرقام بتعدّ، والخلفية بتتبدّل مع كل لقطة. كل الحركة بـ transform
    و opacity بس (مفيش layout ولا مكتبات)، فالموبايل بيفضل سموز.
    ============================================================ */
+/* الـdialog لازم يفضل مخفي وهو مقفول: قاعدة display: flex بتغلب hide بتاع المتصفح،
+   فكان بيترسم في آخر الصفحة كأنه بلوك فاضي وبيبان لما تنزل لتحت خالص. */
+.modal.wrapped-dialog:not([open]) { display: none; }
 .modal.wrapped-dialog { display: flex; flex-direction: column; width: min(100% - 24px, 460px); max-width: 460px; height: min(92dvh, 900px); max-height: none; padding: 0; overflow: hidden; border-radius: 28px; background: var(--surface); }
 
 /* شريط التقدم فوق: كل لقطة ليها قطعة، والقطعة اللي هو واقف عليها بتنوّر. */
