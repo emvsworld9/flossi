@@ -1197,6 +1197,67 @@ export function planDebtLendingRefund({ debt = {}, wallet = null, rates = {} } =
 }
 
 /**
+ * هيستري الديون (طلب أيمن، ٢٩ ديسمبر ٢٠٢٦): «أنا دخل عليا ديون ودفعت منها،
+ * يبان تحت هيستري» — كل دين وكل دفعة عليه في سجل واحد: التاريخ والمبلغ
+ * والمحفظة اللي اتحرك منها أو ليها، والفاضل بعد كل حركة.
+ *
+ * السجل بيتبني من اللي متخزن على الدين نفسه (تاريخ التسجيل، lendWalletName،
+ * و payments)، فبيشتغل كمان على الديون القديمة اللي اتسجلت قبل الميزة دي.
+ * الفاضل بعد كل حركة بيتحسب بالرجوع من المتبقي الحالي (debt.amount)، عشان لو
+ * عدّل مبلغ الدين بعدين تفضل الأرقام متسقة مع اللي شايفه في الصفحة.
+ *
+ * بيرجّع الحركات من الأحدث للأقدم. مفيش أي حساب بيتغيّر هنا: الدالة بتقرأ بس.
+ */
+export function buildDebtHistory({ owe = [], lent = [] } = {}) {
+  const entries = [];
+  const add = (dir, debt) => {
+    if (!debt || typeof debt !== 'object') return;
+    const currency = debt.currency || 'EGP';
+    const name = String(debt.name || '').trim();
+    const payments = (Array.isArray(debt.payments) ? debt.payments : [])
+      .filter(payment => payment && Number(payment.amount) > 0);
+    const paidTotal = payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+    const remainingNow = Math.max(0, Number(debt.amount) || 0);
+    const start = roundMoney(remainingNow + paidTotal);
+    entries.push({
+      dir,
+      kind: 'created',
+      name,
+      currency,
+      date: String(debt.lendDate || debt.date || '').slice(0, 10),
+      amount: start,
+      left: start,
+      total: start,
+      walletName: dir === 'lent' ? String(debt.lendWalletName || '') : '',
+      note: String(debt.reason || debt.note || '').trim(),
+      order: 0,
+    });
+    let left = start;
+    payments.forEach((payment, index) => {
+      const amount = Number(payment.amount) || 0;
+      left = Math.max(0, roundMoney(left - amount));
+      entries.push({
+        dir,
+        kind: dir === 'lent' ? 'collected' : 'paid',
+        name,
+        currency: payment.currency || currency,
+        date: String(payment.date || '').slice(0, 10),
+        amount,
+        left,
+        total: start,
+        walletName: String(payment.walletName || ''),
+        note: '',
+        order: index + 1,
+      });
+    });
+  };
+  (Array.isArray(owe) ? owe : []).forEach(debt => add('owe', debt));
+  (Array.isArray(lent) ? lent : []).forEach(debt => add('lent', debt));
+  // الأحدث فوق. وفي نفس اليوم، الحركة اللي بعدها فوق اللي قبلها.
+  return entries.sort((a, b) => (a.date === b.date ? b.order - a.order : (a.date < b.date ? 1 : -1)));
+}
+
+/**
  * «الادخار»: المبلغ اللي بيتحوّل من محفظة لهدف ادخار.
  * linkedSaved هو الجزء اللي خرج من محفظة فعلاً — مش كل المدخر — عشان الأصول
  * تتحسب مرة واحدة بس: المحفظة نقصت والمدخر زاد بنفس المبلغ.

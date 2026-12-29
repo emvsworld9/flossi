@@ -645,6 +645,34 @@ body {
 .debt-status.is-good { color: var(--mint); }
 .debt-amount-copy { display: grid; justify-items: end; gap: 5px; }
 .debt-amount-copy > strong { color: var(--text); font-size: 10px; white-space: nowrap; }
+
+/* هيستري الديون: سجل كل حركة على الدين — التاريخ والمبلغ والمحفظة والفاضل بعد كل حركة. */
+.debt-history-panel { margin-top: 13px; }
+.dh-filter-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.dh-filter { padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 720; cursor: pointer; transition: color var(--ease), background var(--ease), border-color var(--ease); }
+.dh-filter.is-active { border-color: rgba(30, 127, 208, .32); background: var(--mint-bg); color: var(--mint); }
+.dh-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; margin: 11px 0 6px; border: 1px solid var(--line); border-radius: 13px; background: var(--line); }
+.dh-summary > div { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; background: linear-gradient(145deg, var(--surface), var(--bg-soft)); }
+.dh-summary span { color: var(--muted); font-size: 9px; }
+.dh-summary strong { overflow: hidden; color: var(--text); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.dh-month { margin: 13px 0 3px; color: var(--faint); font-size: 9px; font-weight: 750; letter-spacing: .05em; }
+.dh-month:first-child { margin-top: 8px; }
+.dh-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.dh-row:last-child { border-bottom: 0; }
+.dh-mark { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-muted); font-size: 14px; font-weight: 800; line-height: 1; }
+.dh-mark.is-new { border-color: rgba(240, 194, 115, .18); background: rgba(240, 194, 115, .10); color: var(--amber); }
+.dh-mark.is-out { color: var(--expense, #ee9aa4); }
+.dh-mark.is-in { color: var(--mint); }
+.dh-copy { display: grid; min-width: 0; gap: 2px; }
+.dh-copy > strong { overflow: hidden; color: var(--text-soft); font-size: 11px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.dh-copy > small { overflow: hidden; color: var(--faint); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.dh-left { color: var(--muted); font-size: 9px; }
+.dh-left b { color: var(--text-soft); font-weight: 780; font-variant-numeric: tabular-nums; }
+.dh-amount { display: grid; justify-items: end; gap: 2px; }
+.dh-amount strong { color: var(--text); font-size: 12px; font-weight: 800; direction: ltr; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dh-amount strong.is-out { color: var(--expense, #ee9aa4); }
+.dh-amount strong.is-in { color: var(--mint); }
+.dh-amount span { color: var(--faint); font-size: 8px; white-space: nowrap; }
 .investment-card-new { background: radial-gradient(ellipse at 100% 0%, rgba(177,155,244,.11), transparent 58%), linear-gradient(145deg, var(--surface-raised), var(--surface)); }
 .investment-icon { border-color: rgba(177,155,244,.16); background: rgba(177,155,244,.1); }
 .investment-card-new > small { display: block; margin: 12px 0 3px; color: var(--violet); font-size: 9px; }
@@ -1053,6 +1081,13 @@ body {
   .shopping-row > .row-actions, .recurring-row > .row-actions { grid-column: 3; grid-row: 1 / span 2; max-width: 118px; }
   .shopping-row .row-actions .button, .recurring-row .row-actions .button { padding-inline: 8px; }
   .debt-item-new { grid-template-columns: 34px minmax(0,1fr) auto; gap: 7px; }
+  .debt-history-panel { margin-top: 10px; }
+  .debt-history-panel .panel-heading { flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+  .dh-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 9px; }
+  .dh-summary > div { padding: 9px 10px; }
+  .dh-row { grid-template-columns: 27px minmax(0, 1fr) auto; gap: 8px; padding: 9px 0; }
+  .dh-mark { width: 27px; height: 27px; font-size: 12px; }
+  .dh-amount strong { font-size: 11px; }
   .debt-amount-copy .row-actions { gap: 0; }
   .debt-amount-copy .tx-action { width: 24px; height: 24px; }
   .modal.quick-sheet { width: 100%; max-width: none; }

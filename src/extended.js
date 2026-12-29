@@ -36,12 +36,13 @@ import {
   walletEgpValue,
   planDebtSettlement,
   planDebtLending,
+  buildDebtHistory,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228v';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228v';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228v';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228v';
+} from './finance.js?v=20261229a';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261229a';
+import { mountScrollStrip } from './scroll-strip.js?v=20261229a';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261229a';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -78,6 +79,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   let recurringIdCommitScheduled = false;
   let quickCategoryStrip = null;
   let quickAmountSlider = null;
+  let debtHistoryFilter = 'all';
 
   const state = () => getState();
   const toast = (text, kind = 'success') => notify(text, kind);
@@ -610,6 +612,56 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const summary = $('debtSummary');
     if (summary) summary.innerHTML = `<div class="summary-stat"><span>عليّ</span><strong class="negative-value">${escapeHTML(money(owe))}</strong></div><div class="summary-stat"><span>ليا عند ناس</span><strong>${escapeHTML(money(lent))}</strong></div><div class="summary-stat"><span>صافي الديون</span><strong>${escapeHTML(money(lent - owe))}</strong></div>`;
     renderDebtList('oweDebtList', 'owe'); renderDebtList('lentDebtList', 'lent');
+  }
+
+  /* هيستري الديون: كل دين وكل دفعة عليه في سجل واحد — التاريخ والمبلغ
+     والمحفظة اللي اتحرك منها أو ليها، والفاضل بعد كل حركة. السجل بيتبني من
+     اللي متخزن على الدين نفسه، فمفيش أي حاجة جديدة بتتكتب في الحالة ولا الشيت. */
+  function renderDebtHistory() {
+    const target = $('debtHistoryList'); if (!target) return;
+    const all = buildDebtHistory({ owe: list(state().debts?.owe), lent: list(state().debts?.lent) });
+    const entries = debtHistoryFilter === 'all' ? all : all.filter(entry => entry.dir === debtHistoryFilter);
+    document.querySelectorAll('[data-action="debt-history-filter"]').forEach(chip => {
+      const on = (chip.dataset.filter || 'all') === debtHistoryFilter;
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const sumOf = kind => all.filter(entry => entry.kind === kind).reduce((sum, entry) => sum + entry.amount, 0);
+    const owedNow = list(state().debts?.owe).reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, state().rates), 0);
+    const lentNow = list(state().debts?.lent).reduce((sum, debt) => sum + toEGP(debt.amount, debt.currency, state().rates), 0);
+    const summary = $('debtHistorySummary');
+    if (summary) summary.innerHTML = `<div><span>اتدفع من ديوني</span><strong>${escapeHTML(money(sumOf('paid')))}</strong></div><div><span>اتحصّل من فلوسي</span><strong class="is-good">${escapeHTML(money(sumOf('collected')))}</strong></div><div><span>فاضل عليّ</span><strong class="negative-value">${escapeHTML(money(owedNow))}</strong></div><div><span>فاضل ليا</span><strong>${escapeHTML(money(lentNow))}</strong></div>`;
+    if (!entries.length) {
+      target.innerHTML = `<div class="empty-state">${debtHistoryFilter === 'all'
+        ? 'لسه مفيش حركات على الديون. أول ما تسجّل دين أو دفعة، هتظهر هنا بالتاريخ والمبلغ والمحفظة والفاضل.'
+        : 'مفيش حركات في الجزء ده من الهيستري.'}</div>`;
+      return;
+    }
+    let html = ''; let month = '';
+    for (const entry of entries) {
+      const key = String(entry.date || '').slice(0, 7);
+      if (key !== month) { month = key; html += `<div class="dh-month">${escapeHTML(formatMonth(key))}</div>`; }
+      const label = entry.kind === 'created'
+        ? (entry.dir === 'owe' ? 'دين عليّ' : 'سلفة لحد')
+        : entry.kind === 'paid' ? 'سداد' : 'تحصيل';
+      const where = entry.kind === 'created'
+        ? (entry.walletName ? ` · خرج من «${entry.walletName}»` : entry.dir === 'owe' ? ' · الدين اتسجل' : ' · من غير ما يتحرك رصيد')
+        : (entry.walletName ? ` · ${entry.kind === 'paid' ? 'من' : 'في'} «${entry.walletName}»` : ' · من غير محفظة');
+      const dateText = entry.date ? formatDate(entry.date) : 'من غير تاريخ';
+      const amountText = nativeMoney(entry.amount, entry.currency);
+      const signed = entry.kind === 'created' ? amountText : `${entry.kind === 'paid' ? '−' : '+'}${amountText}`;
+      const amountClass = entry.kind === 'paid' ? 'is-out' : entry.kind === 'collected' ? 'is-in' : 'is-new';
+      // التسجيل بياخد أول حرف من الاسم زي أفاتار الدين في القايمة، والدفعات سهم داخل/خارج.
+      const mark = entry.kind === 'created'
+        ? escapeHTML((entry.name || '؟').trim().slice(0, 1) || '؟')
+        : entry.kind === 'paid' ? '↙' : '↗';
+      const tag = entry.kind === 'created' ? 'الدين كله' : entry.kind === 'paid' ? 'اتدفع' : 'اتحصّل';
+      const left = entry.kind === 'created'
+        ? `الفاضل <b>${escapeHTML(nativeMoney(entry.left, entry.currency))}</b>`
+        : `الفاضل <b>${escapeHTML(nativeMoney(entry.left, entry.currency))}</b> من ${escapeHTML(nativeMoney(entry.total, entry.currency))}`;
+      html += `<article class="dh-row"><span class="dh-mark ${amountClass}" aria-hidden="true">${mark}</span><div class="dh-copy"><strong>${escapeHTML(label)}${entry.name ? ` · ${escapeHTML(entry.name)}` : ''}</strong><small>${escapeHTML(dateText)}${escapeHTML(where)}</small><span class="dh-left">${left}</span></div><div class="dh-amount"><strong class="${amountClass}">${escapeHTML(signed)}</strong><span>${tag}</span></div></article>`;
+    }
+    target.innerHTML = html;
   }
 
   function openDebt(dir, index = null) {
@@ -2182,7 +2234,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   }
 
   function renderAll() {
-    renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderInvestments(); renderCategories(); renderWeekly(); renderRecurring(); renderRecurringReminder();
+    renderQuickCategoryBar(); renderDashboardWealth(); renderWallets(); renderDebts(); renderDebtHistory(); renderInvestments(); renderCategories(); renderWeekly(); renderRecurring(); renderRecurringReminder();
     if ($('quickAddDialog')?.open) { refreshQuickSelectors(); refreshQuickBalance(); syncQuickSliderScale(); markQuickCategoryChip($('quickCategory')?.value || ''); }
     if ($('summaryDialog')?.open) renderSummary();
   }
@@ -2203,6 +2255,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     else if (action === 'edit-debt') openDebt(button.dataset.dir, index);
     else if (action === 'partial-debt') openPartialDebt(button.dataset.dir, index);
     else if (action === 'delete-debt') deleteDebt(button.dataset.dir, index);
+    else if (action === 'debt-history-filter') { debtHistoryFilter = button.dataset.filter || 'all'; renderDebtHistory(); }
     else if (action === 'new-investment') openInvestment();
     else if (action === 'edit-investment') openInvestment(index);
     else if (action === 'delete-investment') deleteInvestment(index);
