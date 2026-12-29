@@ -38,10 +38,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228s';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228s';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228s';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228s';
+} from './finance.js?v=20261228t';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228t';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228t';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228t';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -219,6 +219,27 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     $('quickToWallet').innerHTML = walletOptions(to);
   }
 
+  /* سطر التحويل: بيبان بس لما المبلغ بعملة غير عملة المحفظة، وبينوّر الرقم اللي هيدخل
+     أو هيخرج فعلاً بالسعر المستخدم (سعر التطبيق، أو سعر المحفظة لو Airtm). */
+  function paintQuickConversion({ amount = 0, currency = 'EGP', wallet, needed = 0, type = 'expense' } = {}) {
+    const note = $('quickConversionNote');
+    if (!note) return;
+    const walletCurrency = String(wallet?.currency || 'EGP').toUpperCase();
+    const from = String(currency || 'EGP').toUpperCase();
+    const value = Number(amount) || 0;
+    if (!wallet || value <= 0 || from === walletCurrency) {
+      note.classList.add('is-hidden');
+      note.textContent = '';
+      return;
+    }
+    const rate = walletUsdRate(wallet, state().rates);
+    const incoming = type === 'income';
+    const amountText = from === 'USD' ? nativeMoney(value, 'USD') : money(value);
+    const landedText = walletCurrency === 'USD' ? nativeMoney(needed, 'USD') : money(needed);
+    note.textContent = `${amountText} ${incoming ? 'تدخل' : 'تخرج من'} ${wallet.name || 'المحفظة'} بـ ${landedText} · بسعر ${preciseFormat.format(rate)} ج.م للدولار`;
+    note.classList.remove('is-hidden');
+  }
+
   function refreshQuickBalance({ skipCap = false } = {}) {
     if (!skipCap) refreshQuickCap();
     const type = $('quickType').value;
@@ -240,6 +261,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const amount = Number($('quickAmount').value) || 0;
     const currency = $('quickCurrency').value || 'EGP';
     const needed = converted(amount, currency, wallet.currency || 'EGP');
+    paintQuickConversion({ amount, currency, wallet, needed, type });
     const isDebit = type === 'expense' || type === 'transfer' || type === 'withdrawal';
     const short = isDebit && amount > 0 && balance + 0.0001 < needed;
     warning.classList.toggle('is-hidden', !short);
@@ -326,8 +348,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const amountCurrency = $('quickAmountCurrency');
     if (amountCurrency) amountCurrency.textContent = String($('quickCurrency').value || 'EGP').toUpperCase() === 'USD' ? '$' : 'ج.م';
     document.querySelectorAll('[data-quick-type]').forEach(button => button.classList.toggle('is-active', button.dataset.quickType === type));
-    // الدخل من غير فئة: الفئة للمصروف بس (طلب أيمن).
-    $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer' || type === 'income');
+    $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer');
     $('quickTransferRow').classList.toggle('is-hidden', type !== 'transfer');
     $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : type === 'withdrawal' ? 'حفظ السحب' : 'حفظ المصروف';
     const categoryLabel = $('quickCategoryLabelText');
@@ -336,6 +357,19 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : type === 'income' ? 'مثال: مرتب الشهر' : 'مثال: مواصلات الشغل';
     syncQuickSliderScale();
     syncQuickFx();
+    // الدخل من غير فئة: الفئة للمصروف بس، والمحفظة والعملة بيفضلوا ظاهرين عشان يعرف
+    // الفلوس داخلة فين وبأنهي عملة (طلب أيمن). التحويل بياخد عملته من محفظته لوحده.
+    $('quickCategoryLabel').classList.toggle('is-hidden', type === 'income');
+    $('quickCategoryRow').classList.toggle('is-single', type === 'income');
+    if ($('quickCurrencyRow')) $('quickCurrencyRow').classList.toggle('is-hidden', type === 'transfer');
+    // الدخل بيبدأ بعملة المحفظة اللي هيدخل عليها، ويقدر يغيّرها لو الفلوس جالها بعملة تانية.
+    if (type === 'income' && !(Number($('quickAmount').value) > 0)) {
+      const wallet = walletFor($('quickWallet').value);
+      if (wallet) {
+        $('quickCurrency').value = String(wallet.currency || 'EGP').toUpperCase() === 'USD' ? 'USD' : 'EGP';
+        if (amountCurrency) amountCurrency.textContent = $('quickCurrency').value === 'USD' ? '$' : 'ج.م';
+      }
+    }
     refreshQuickBalance();
   }
 

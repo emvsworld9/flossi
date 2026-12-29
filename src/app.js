@@ -57,14 +57,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228s';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228s';
-import { mountExtendedFeatures } from './extended.js?v=20261228s';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228s';
-import { mountDatePickers } from './datepicker.js?v=20261228s';
-import { mountDayPicker } from './daypicker.js?v=20261228s';
-import { goalAnalytics } from './goal-analytics.js?v=20261228s';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228s';
+} from './finance.js?v=20261228t';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228t';
+import { mountExtendedFeatures } from './extended.js?v=20261228t';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228t';
+import { mountDatePickers } from './datepicker.js?v=20261228t';
+import { mountDayPicker } from './daypicker.js?v=20261228t';
+import { goalAnalytics } from './goal-analytics.js?v=20261228t';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228t';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
