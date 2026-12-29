@@ -1245,7 +1245,12 @@ export function buildDebtHistory({ owe = [], lent = [] } = {}) {
         amount,
         left,
         total: start,
+        wallet: String(payment.wallet || ''),
         walletName: String(payment.walletName || ''),
+        // المبلغ اللي اتحرك فعلاً من/إلى المحفظة بعملتها هي — مختلف عن عملة الدين
+        // لما يدفع دين بالدولار من محفظة بالجنيه.
+        walletAmount: Number(payment.walletAmount) || 0,
+        walletCurrency: String(payment.walletCurrency || ''),
         note: '',
         order: index + 1,
       });
@@ -1255,6 +1260,19 @@ export function buildDebtHistory({ owe = [], lent = [] } = {}) {
   (Array.isArray(lent) ? lent : []).forEach(debt => add('lent', debt));
   // الأحدث فوق. وفي نفس اليوم، الحركة اللي بعدها فوق اللي قبلها.
   return entries.sort((a, b) => (a.date === b.date ? b.order - a.order : (a.date < b.date ? 1 : -1)));
+}
+
+/**
+ * إجماليات الهيستري للعرض: المدفوع والمتحصّل محوّلين للجنيه بسعر التطبيق،
+ * لأن الديون ممكن تكون بعملات مختلفة (دين بالدولار + دين بالجنيه) ومينفعش
+ * يتجمعوا كأرقام خام. كل حركة في السجل نفسها بتفضل بعملة الدين.
+ */
+export function debtHistoryTotals(entries = [], rates = {}) {
+  const sum = kind => (Array.isArray(entries) ? entries : [])
+    .filter(entry => entry && entry.kind === kind)
+    .reduce((total, entry) => total + toEGP(entry.amount, entry.currency, rates), 0);
+  const round = value => Math.round((Number(value) || 0) * 100) / 100;
+  return { paid: round(sum('paid')), collected: round(sum('collected')) };
 }
 
 /**
