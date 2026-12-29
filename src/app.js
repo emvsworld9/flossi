@@ -57,14 +57,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228r';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228r';
-import { mountExtendedFeatures } from './extended.js?v=20261228r';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228r';
-import { mountDatePickers } from './datepicker.js?v=20261228r';
-import { mountDayPicker } from './daypicker.js?v=20261228r';
-import { goalAnalytics } from './goal-analytics.js?v=20261228r';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228r';
+} from './finance.js?v=20261228s';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228s';
+import { mountExtendedFeatures } from './extended.js?v=20261228s';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228s';
+import { mountDatePickers } from './datepicker.js?v=20261228s';
+import { mountDayPicker } from './daypicker.js?v=20261228s';
+import { goalAnalytics } from './goal-analytics.js?v=20261228s';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228s';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -803,7 +803,7 @@ function renderRecentTransactions() {
     if (month !== 'all' && !String(tx.date || '').startsWith(month)) return false;
     if (type !== 'all' && tx.type !== type) return false;
     if (needle) {
-      const haystack = `${tx.desc || ''} ${tx.note || ''} ${getCategoryName(getTransactionCategoryKey(tx))} ${tx.type || ''}`.toLocaleLowerCase();
+      const haystack = `${tx.desc || ''} ${tx.note || ''} ${tx.type === 'income' ? '' : getCategoryName(getTransactionCategoryKey(tx))} ${tx.type || ''}`.toLocaleLowerCase();
       if (!haystack.includes(needle)) return false;
     }
     return true;
@@ -1926,7 +1926,9 @@ function openTransactionDialog(transaction = null, preset = {}) {
 function toggleTransactionFields() {
   const transfer = byId('txType').value === 'transfer';
   byId('txToWalletWrap').classList.toggle('is-hidden', !transfer || state.wallets.length === 0);
-  byId('txCategoryLabel').classList.toggle('is-hidden', transfer);
+  const income = byId('txType').value === 'income';
+  // الدخل من غير فئة: الفئة للمصروف والسحب بس (طلب أيمن).
+  byId('txCategoryLabel').classList.toggle('is-hidden', transfer || income);
   const labelType = byId('txType').value;
   byId('txCategoryLabel').firstChild.textContent = labelType === 'income' ? 'مصدر الدخل' : labelType === 'withdrawal' ? 'نوع السحب' : 'الفئة';
   // تحويل جديد بيبدأ بعملة المحفظة اللي بيتحول منها، عشان المبلغ يبقى بالعملة اللي في إيده.
@@ -1942,7 +1944,7 @@ function toggleTransactionFields() {
 function syncTxSliderScale() {
   if (!txAmountSlider?.setScale) return;
   const type = byId('txType').value || 'expense';
-  const categoryKey = type === 'transfer' ? '' : (byId('txCategory').value || '');
+  const categoryKey = (type === 'transfer' || type === 'income') ? '' : (byId('txCategory').value || '');
   const scale = scaleForCategory({
     transactions: Array.isArray(state.transactions) ? state.transactions : [],
     type, categoryKey,
@@ -1954,11 +1956,15 @@ function syncTxSliderScale() {
 /* السطر اللي تحت بار فورم الحركة: المدى جه منين، بأرقامه هو. */
 function txSliderHint(scale) {
   const type = byId('txType')?.value || 'expense';
-  const categoryKey = type === 'transfer' ? '' : (byId('txCategory')?.value || '');
+  const categoryKey = (type === 'transfer' || type === 'income') ? '' : (byId('txCategory')?.value || '');
   const name = getCategory(categoryKey, state.categories)?.name || '';
   const typeLabel = { expense: 'المصروف', income: 'الدخل', transfer: 'التحويلات', withdrawal: 'السحب' }[type] || 'المصروف';
   if (scale.source === 'category' && name) return `المدى من ${countLabel(scale.samples)} في «${name}»`;
-  if (scale.source === 'type') return name ? `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}` : `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+  if (scale.source === 'type') {
+    if (name) return `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}`;
+    if (type === 'income') return `المدى من ${countLabel(scale.samples)} دخل`;
+    return `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+  }
   return 'مدى مبدئي — أول ما تسجل حركات في الفئة دي هيتظبط على أرقامك';
 }
 
@@ -2109,7 +2115,12 @@ function saveTransaction(event) {
   const wallet = byId('txWallet').value;
   const toWallet = type === 'transfer' ? byId('txToWallet').value : '';
   if (type === 'transfer' && (!wallet || !toWallet || wallet === toWallet)) { toast('اختار محفظتين مختلفتين للتحويل.', 'error'); return; }
-  const cat = type === 'transfer' ? getTransactionCategoryKey(old, '') : byId('txCategory').value;
+  // الدخل بيتسجل من غير فئة؛ ولو كان دخل قديم بفئة، بيتحفظ زي ما هو وقت التعديل.
+  const cat = type === 'transfer'
+    ? getTransactionCategoryKey(old, '')
+    : type === 'income'
+      ? (old?.type === 'income' ? String(old.cat || old.catKey || '') : '')
+      : byId('txCategory').value;
   const description = byId('txDescription').value.trim() || (type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل بين محافظ' : getCategoryName(cat));
   const record = {
     ...(old || {}),

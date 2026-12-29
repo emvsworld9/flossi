@@ -38,10 +38,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228r';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228r';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228r';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228r';
+} from './finance.js?v=20261228s';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228s';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228s';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228s';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -92,18 +92,22 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   /* مدى البار في التسجيل السريع: من حركاته هو في الفئة دي. */
   function quickSliderScale() {
     const type = $('quickType').value || 'expense';
-    const categoryKey = type === 'transfer' ? '' : ($('quickCategory').value || '');
+    const categoryKey = (type === 'transfer' || type === 'income') ? '' : ($('quickCategory').value || '');
     return scaleForCategory({ transactions: list(state().transactions), type, categoryKey, convert: convertToEGP });
   }
 
   /* السطر اللي تحت البار: بيقول المدى جه منين، بأرقامه هو. */
   function quickSliderHint(scale) {
     const type = $('quickType').value || 'expense';
-    const categoryKey = type === 'transfer' ? '' : ($('quickCategory').value || '');
+    const categoryKey = (type === 'transfer' || type === 'income') ? '' : ($('quickCategory').value || '');
     const name = getCategory(categoryKey, state().categories)?.name || '';
     const typeLabel = { expense: 'المصروف', income: 'الدخل', transfer: 'التحويلات', withdrawal: 'السحب' }[type] || 'المصروف';
     if (scale.source === 'category' && name) return `المدى من ${countLabel(scale.samples)} في «${name}»`;
-    if (scale.source === 'type') return name ? `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}` : `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+    if (scale.source === 'type') {
+      if (name) return `لسه مفيش حركات في «${name}» — المدى من ${typeLabel}`;
+      if (type === 'income') return `المدى من ${countLabel(scale.samples)} دخل`;
+      return `المدى من ${countLabel(scale.samples)} ${typeLabel}`;
+    }
     return 'مدى مبدئي — أول ما تسجل حركات في الفئة دي هيتظبط على أرقامك';
   }
 
@@ -113,7 +117,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     // الوصف بيقترح الفئة اللي هو واقف عليها، مش مثال ثابت.
     const type = $('quickType').value || 'expense';
     const field = $('quickDesc');
-    if (field && (type === 'expense' || type === 'income')) {
+    // الدخل مالوش فئة، فمثال الوصف ميجيش من الفئة أبداً.
+    if (field && type === 'expense') {
       const name = getCategory($('quickCategory').value, state().categories)?.name;
       if (name) field.placeholder = `مثال: ${name}`;
     }
@@ -321,13 +326,14 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     const amountCurrency = $('quickAmountCurrency');
     if (amountCurrency) amountCurrency.textContent = String($('quickCurrency').value || 'EGP').toUpperCase() === 'USD' ? '$' : 'ج.م';
     document.querySelectorAll('[data-quick-type]').forEach(button => button.classList.toggle('is-active', button.dataset.quickType === type));
-    $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer');
+    // الدخل من غير فئة: الفئة للمصروف بس (طلب أيمن).
+    $('quickCategoryRow').classList.toggle('is-hidden', type === 'transfer' || type === 'income');
     $('quickTransferRow').classList.toggle('is-hidden', type !== 'transfer');
     $('saveQuickBtn').textContent = type === 'transfer' ? 'تنفيذ التحويل' : type === 'income' ? 'حفظ الدخل' : type === 'withdrawal' ? 'حفظ السحب' : 'حفظ المصروف';
     const categoryLabel = $('quickCategoryLabelText');
     if (categoryLabel) categoryLabel.textContent = type === 'withdrawal' ? 'نوع السحب' : 'الفئة';
     const descField = $('quickDesc');
-    if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : 'مثال: مواصلات الشغل';
+    if (descField) descField.placeholder = type === 'withdrawal' ? 'مثال: هدوم أو مكملات' : type === 'income' ? 'مثال: مرتب الشهر' : 'مثال: مواصلات الشغل';
     syncQuickSliderScale();
     syncQuickFx();
     refreshQuickBalance();
@@ -378,7 +384,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     if (type === 'transfer' && (!walletFor(toWallet) || walletKey === toWallet)) { toast('اختار محفظتين مختلفتين للتحويل.', 'error'); return; }
     const record = {
       id: uid('tx'), desc: $('quickDesc').value.trim() || (type === 'income' ? 'دخل' : type === 'transfer' ? 'تحويل بين محافظ' : $('quickCategory').selectedOptions[0]?.textContent?.replace(/^\S+\s/, '') || 'مصروف'),
-      amount, currency, type, cat: type === 'transfer' ? '' : $('quickCategory').value, catKey: type === 'transfer' ? '' : $('quickCategory').value,
+      amount, currency, type,
+      cat: (type === 'transfer' || type === 'income') ? '' : $('quickCategory').value,
+      catKey: (type === 'transfer' || type === 'income') ? '' : $('quickCategory').value,
       wallet: walletKey, toWallet, date: safeDate($('quickDate').value), note: $('quickNote').value.trim(),
     };
     // التحويل بسعر مكتوب بالإيد: بيتحفظ على الحركة دي بس، ومايلمسش سعر التطبيق العام.
