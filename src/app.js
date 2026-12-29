@@ -57,14 +57,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228u';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228u';
-import { mountExtendedFeatures } from './extended.js?v=20261228u';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228u';
-import { mountDatePickers } from './datepicker.js?v=20261228u';
-import { mountDayPicker } from './daypicker.js?v=20261228u';
-import { goalAnalytics } from './goal-analytics.js?v=20261228u';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228u';
+} from './finance.js?v=20261228v';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228v';
+import { mountExtendedFeatures } from './extended.js?v=20261228v';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228v';
+import { mountDatePickers } from './datepicker.js?v=20261228v';
+import { mountDayPicker } from './daypicker.js?v=20261228v';
+import { goalAnalytics } from './goal-analytics.js?v=20261228v';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228v';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -518,7 +518,7 @@ function renderMyMoney() {
   if (position.foreignDebtCount > 0) notes.push(`ديون عليّ بالدولار (${dollarText(position.foreignDebtsTotal)}) مش محسوبة في الرقم`);
   if (position.foreignWalletCount > 0) notes.push(`محافظ بالدولار (${dollarText(position.foreignWalletsTotal)}) مش داخلة في الرقم`);
   // كاش العملات الأجنبية ليه سطره: بالجنيه بسعره، ومش داخل في الرقم ولا في الكاش اللي معاه.
-  if (position.fxCashCount > 0) notes.push(`كاش عملات أجنبية ≈ ${money(position.fxCashEgp)} — لوحده، مش في الرقم ده ولا في الكاش`);
+  if (position.fxCashCount > 0) notes.push(`كاش عملات أجنبية ≈ ${money(position.fxCashEgp)} — مش في الرقم ده ولا في الكاش، ومحسوب في صافي الثروة`);
   // Airtm ليه سطره: مش مع محافظ الدولار، ومحسوب في أصولك بسعره هو مش بسعر التطبيق.
   if (position.airtmCount > 0) notes.push(`Airtm ${dollarText(position.airtmUsd)} ≈ ${money(position.airtmEgp)} بسعر ${preciseFormat.format(position.airtmRate)} — مش في الرقم ده، ومحسوب في أصولك بسعره`);
   const noteEl = byId('myMoneyNote');

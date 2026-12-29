@@ -179,3 +179,25 @@ test('السكريبت بيحوّل الريال واليورو للجنيه، �
   const incoming = context._mergeRates(rates, { USD: 50, auto: { USD: 50, at: '2026-12-28T10:00:00.000Z', source: 'y', cross: { SAR: 13.5, EUR: 55 } }, manual: null });
   assert.equal(incoming.auto.cross.SAR, 13.5);
 });
+
+test('كاش العملات الأجنبية داخل في صافي الثروة، وبره الكاش وبره إجمالي الجنيه', () => {
+  const rates = { USD: 50, airtmSpread: 2, auto: { cross: { SAR: 13.3, EUR: 54 } } };
+  const wallets = [
+    { key: 'cash', name: 'الكاش', type: 'cash', balance: 4200, currency: 'EGP' },
+    { key: 'bank', name: 'البنك', type: 'bank', balance: 8000, currency: 'EGP' },
+    { key: 'fxusd', name: 'دولار كاش', type: 'cashfx', balance: 100, currency: 'USD' },
+    { key: 'fxsar', name: 'ريال كاش', type: 'cashfx', balance: 200, currency: 'SAR' },
+  ];
+  const wealth = calculateWealth({ wallets, rates });
+  assert.equal(wealth.fxCashAssets, 5000 + 2660, 'قيمة كاش العملات الأجنبية بالجنيه');
+  // صافي الثروة والإجمالي بيشملوها.
+  assert.equal(wealth.netWorth, 4200 + 8000 + 5000 + 2660);
+  assert.equal(wealth.totalAssets, wealth.netWorth);
+  // وبره الكاش وبره إجمالي الجنيه.
+  assert.equal(wealth.cashAssets, 4200);
+  assert.equal(wealth.egpWalletAssets, 12200);
+  // نفس الحكاية في «اللي في إيده بالجنيه»: لسه براها.
+  const position = calculateEgpPosition({ wallets, debts: { owe: [], lent: [] }, rates });
+  assert.equal(position.fxCashEgp, 7660);
+  assert.ok(!JSON.stringify(position).includes('14560'));
+});

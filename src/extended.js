@@ -38,10 +38,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228u';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228u';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228u';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228u';
+} from './finance.js?v=20261228v';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228v';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228v';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228v';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -486,7 +486,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       ...(airtmCard ? [airtmCard] : []),
       ...(cashCard ? [cashCard] : []),
       // كاش العملات الأجنبية: قيمته بالجنيه لوحده، مش في الكاش ولا في إجمالي الجنيه.
-      ...(wealth.fxCashCount > 0 ? [['كاش عملات أجنبية', wealth.fxCashAssets, 'fxcash', 'مش في الكاش — بالجنيه']] : []),
+      ...(wealth.fxCashCount > 0 ? [['كاش عملات أجنبية', wealth.fxCashAssets, 'fxcash', 'محسوب في صافي الثروة · مش في الكاش']] : []),
       ...(wealth.savedAssets > 0 ? [['مدخرات الأهداف', wealth.savedAssets, 'saved', 'خرجت من المحافظ ولسه في أصولك']] : []),
       ['قيمة الاستثمارات', wealth.investmentAssets, 'invest', ''],
       ['فلوس مستحقة ليا', wealth.receivables, 'receivable', ''],
@@ -511,7 +511,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
       const valueLine = row.hasRate ? money(row.egp) : '—';
       return `<article class="fx-cash-row${row.hasRate ? '' : ' is-warning'}"><span class="fx-cash-flag" aria-hidden="true">${escapeHTML(row.flag)}</span><div class="fx-cash-copy"><strong>${escapeHTML(row.label)}</strong><small>${escapeHTML(`${preciseFormat.format(row.amount)} ${row.code}`)} · ${priceLine}</small></div><div class="fx-cash-value"><strong>${escapeHTML(valueLine)}</strong><span class="row-actions"><button class="tx-action" type="button" data-action="edit-wallet" data-key="${escapeHTML(row.key)}" aria-label="تعديل ${escapeHTML(row.label)}">✎</button><button class="tx-action danger" type="button" data-action="delete-wallet" data-key="${escapeHTML(row.key)}" aria-label="حذف ${escapeHTML(row.label)}">×</button></span></div></article>`;
     }).join('');
-    const head = `<div class="fx-cash-head"><div><p class="eyebrow">متجمّدة، مش مفكوكة</p><h3>كاش العملات الأجنبية</h3><p class="muted small-copy">كل عملة برصيدها وسعرها من نفس مصدر سعر الدولار. الإجمالي ده لوحده — مش داخل في «الكاش اللي معايا» ولا في إجمالي الجنيه.</p></div><button class="button button-outline" type="button" data-action="new-fx-cash">أضف عملة</button></div>`;
+    const head = `<div class="fx-cash-head"><div><p class="eyebrow">متجمّدة، مش مفكوكة</p><h3>كاش العملات الأجنبية</h3><p class="muted small-copy">كل عملة برصيدها وسعرها من نفس مصدر سعر الدولار. الإجمالي ده محسوب في صافي الثروة، وبره «الكاش اللي معايا» وبره إجمالي الجنيه.</p></div><button class="button button-outline" type="button" data-action="new-fx-cash">أضف عملة</button></div>`;
     // البلوك ظاهر دايمًا: لو لسه مفيش عملة، بيعرض منين يضيف بدل ما يختفي ويحتار يدوّر عليه.
     block.innerHTML = fxCash.count
       ? `${head}<div class="fx-cash-rows">${rows}</div><div class="fx-cash-total"><span>إجمالي العملات الأجنبية</span><strong>${escapeHTML(money(fxCash.total))}</strong></div>`
