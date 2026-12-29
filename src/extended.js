@@ -38,10 +38,10 @@ import {
   planDebtLending,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261228t';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228t';
-import { mountScrollStrip } from './scroll-strip.js?v=20261228t';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228t';
+} from './finance.js?v=20261228u';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228u';
+import { mountScrollStrip } from './scroll-strip.js?v=20261228u';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261228u';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -133,9 +133,16 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   const fmtMoney = (value, currency = 'EGP') => `${money(toEGP(value, currency, state().rates))}`;
   const nativeMoney = (value, currency = 'EGP') => `${preciseFormat.format(Number(value) || 0)} ${currency}`;
   const walletFor = key => list(state().wallets).find(wallet => String(wallet.key) === String(key));
-  const defaultCashWallet = () => list(state().wallets).find(wallet =>
-    String(wallet.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(wallet.name || ''))
-  ) || list(state().wallets)[0] || null;
+  /* المحفظة الافتراضية دايمًا «الكاش» (طلب أيمن): الاسم الأول، وبعده النوع، وبعده أول محفظة.
+     مش آخر محفظة اتستخدمت — هو بيغيّرها بإيده لو الحركة على محفظة تانية. */
+  const walletNameOf = wallet => String(wallet?.name || '').trim();
+  const defaultCashWallet = () =>
+    list(state().wallets).find(wallet => !isFxCashWallet(wallet) && /كاش/.test(walletNameOf(wallet)))
+    || list(state().wallets).find(wallet => !isFxCashWallet(wallet) && /^cash$/i.test(walletNameOf(wallet)))
+    || list(state().wallets).find(wallet => !isFxCashWallet(wallet) && String(wallet.type || '').toLowerCase() === 'cash')
+    || list(state().wallets).find(wallet => !isFxCashWallet(wallet))
+    || list(state().wallets)[0]
+    || null;
   const debtList = dir => dir === 'owe' ? list(state().debts?.owe) : list(state().debts?.lent);
   const categoryList = () => getCategories(state().categories);
 

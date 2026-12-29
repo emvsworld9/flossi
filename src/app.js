@@ -57,14 +57,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261228t';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228t';
-import { mountExtendedFeatures } from './extended.js?v=20261228t';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228t';
-import { mountDatePickers } from './datepicker.js?v=20261228t';
-import { mountDayPicker } from './daypicker.js?v=20261228t';
-import { goalAnalytics } from './goal-analytics.js?v=20261228t';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261228t';
+} from './finance.js?v=20261228u';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261228u';
+import { mountExtendedFeatures } from './extended.js?v=20261228u';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261228u';
+import { mountDatePickers } from './datepicker.js?v=20261228u';
+import { mountDayPicker } from './daypicker.js?v=20261228u';
+import { goalAnalytics } from './goal-analytics.js?v=20261228u';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261228u';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -1885,8 +1885,12 @@ function goalWalletOptions(selected = '') {
   return options.join('');
 }
 
+/* المحفظة الافتراضية في أي حركة جديدة هي «الكاش» — بالاسم الأول، وبعدين النوع (طلب أيمن). */
 function defaultCashWalletKey() {
-  const wallet = state.wallets.find(item => !isFxCashWallet(item) && (String(item.type || '').toLowerCase() === 'cash' || /cash|كاش/i.test(String(item.name || ''))))
+  const name = item => String(item?.name || '').trim();
+  const wallet = state.wallets.find(item => !isFxCashWallet(item) && /كاش/.test(name(item)))
+    || state.wallets.find(item => !isFxCashWallet(item) && /^cash$/i.test(name(item)))
+    || state.wallets.find(item => !isFxCashWallet(item) && String(item.type || '').toLowerCase() === 'cash')
     || state.wallets.find(item => !isFxCashWallet(item));
   return wallet?.key || '';
 }
