@@ -54,8 +54,11 @@ export function goalAnalytics({ goals = [], transactions = [], today = '', month
     const saved = Math.max(0, Number(goal?.saved) || 0);
     const remaining = Math.max(0, target - saved);
     const deadline = dateKey(goal?.deadline || goal?.date);
+    // الهدف اللي خلص واتحفظ في المكتمل بيفضل في التحليلات: أرقامه سجل،
+    // بس مايتحسبش عليه متبقي ولا تحويش شهري.
+    const done = Boolean(goal?.done) || Boolean(goal?.archived);
     // هدف من غير مبلغ مستهدف (حاجة من السلة لسه من غير سعر) مش بيتحسب «خلص».
-    const achieved = Boolean(goal?.achieved) || (target > 0 && remaining <= 0);
+    const achieved = done || Boolean(goal?.achieved) || (target > 0 && remaining <= 0);
     const months = deadline ? monthsUntil(deadline, today) : null;
     const overdue = !achieved && isOverdue(deadline, today);
     const monthly = !achieved && months ? remaining / months : 0;
@@ -72,15 +75,18 @@ export function goalAnalytics({ goals = [], transactions = [], today = '', month
       monthly,
       overdue,
       achieved,
+      done,
+      doneAt: dateKey(goal?.doneAt) || '',
       ratio: target > 0 ? Math.min(100, saved / target * 100) : 0,
     };
   });
 
-  const totals = { target: 0, saved: 0, remaining: 0, monthly: 0, active: 0, achieved: 0, overdue: 0, monthlyCount: 0 };
+  const totals = { target: 0, saved: 0, remaining: 0, monthly: 0, active: 0, achieved: 0, done: 0, overdue: 0, monthlyCount: 0 };
   const groups = new Map();
   for (const row of rows) {
     totals.target += row.target;
     totals.saved += row.saved;
+    if (row.done) totals.done += 1;
     if (row.achieved) totals.achieved += 1;
     else {
       totals.active += 1;

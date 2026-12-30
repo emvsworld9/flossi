@@ -40,10 +40,10 @@ import {
   debtHistoryTotals,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261230a';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230a';
-import { mountScrollStrip } from './scroll-strip.js?v=20261230a';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261230a';
+} from './finance.js?v=20261230b';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230b';
+import { mountScrollStrip } from './scroll-strip.js?v=20261230b';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261230b';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];

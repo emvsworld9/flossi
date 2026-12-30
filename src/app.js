@@ -59,14 +59,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261230a';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261230a';
-import { mountExtendedFeatures } from './extended.js?v=20261230a';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230a';
-import { mountDatePickers } from './datepicker.js?v=20261230a';
-import { mountDayPicker } from './daypicker.js?v=20261230a';
-import { goalAnalytics } from './goal-analytics.js?v=20261230a';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261230a';
+} from './finance.js?v=20261230b';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261230b';
+import { mountExtendedFeatures } from './extended.js?v=20261230b';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230b';
+import { mountDatePickers } from './datepicker.js?v=20261230b';
+import { mountDayPicker } from './daypicker.js?v=20261230b';
+import { goalAnalytics } from './goal-analytics.js?v=20261230b';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261230b';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -1055,32 +1055,42 @@ function renderGoalAnalytics() {
   const rowsBox = byId('goalAnalyticsRows');
   const itemsBox = byId('goalAnalyticsItems');
   if (!stats || !rowsBox || !itemsBox) return;
+  // كل الأهداف بتدخل التحليلات، حتى اللي خلصت واتحفظت في المكتمل: أرقامها سجل،
+  // ومكانش منطقي إن الصفحة تفضل فاضية لما كل الأهداف تخلص.
   const analysis = goalAnalytics({
-    goals: (state.goals || []).filter(goal => !goal.archived),
+    goals: (state.goals || []),
     transactions: goalSpendingRows(),
     today: getCairoDate(),
     month: currentMonthKey(),
   });
   const totals = analysis.totals;
-  byId('goalAnalyticsNote').textContent = totals.active
-    ? `${activeGoalsText(totals.active)}${totals.overdue ? ` · ${overdueGoalsText(totals.overdue)}` : ''}`
-    : '';
+  const noteParts = [
+    totals.active ? activeGoalsText(totals.active) : (analysis.rows.length ? 'مفيش أهداف مفتوحة' : ''),
+    totals.overdue ? overdueGoalsText(totals.overdue) : '',
+    totals.done ? `${totals.done} ${totals.done === 1 ? 'هدف خلص' : 'أهداف خلصت'}` : '',
+  ].filter(Boolean);
+  byId('goalAnalyticsNote').textContent = noteParts.join(' · ');
 
   stats.innerHTML = `
-    <div><span>محتاج تجمّعه كله</span><strong>${escapeHTML(money(totals.remaining))}</strong><small>${escapeHTML(money(totals.saved))} مدخر من ${escapeHTML(money(totals.target))}</small></div>
+    <div><span>${totals.active ? 'محتاج تجمّعه كله' : 'مفيش أهداف مفتوحة'}</span><strong>${escapeHTML(money(totals.remaining))}</strong><small>${escapeHTML(money(totals.saved))} مدخر من ${escapeHTML(money(totals.target))}</small></div>
     <div><span>تحوش الشهر ده</span><strong>${escapeHTML(money(totals.monthly))}</strong><small>${totals.monthlyCount ? `موزعة على ${goalsWithDeadlineText(totals.monthlyCount)}` : 'حدد مواعيد الأهداف'}</small></div>
     <div><span>أهداف خلصت</span><strong>${totals.achieved}</strong><small>من إجمالي ${goalCountText(analysis.rows.length)}</small></div>
     <div><span>أهداف فات موعدها</span><strong>${totals.overdue}</strong><small>${totals.overdue ? 'المتبقي مطلوب حالاً' : 'مفيش تأخير'}</small></div>`;
 
   rowsBox.innerHTML = analysis.rows.length
     ? analysis.rows.map(row => {
-      const deadlineText = row.deadline
-        ? `${row.overdue ? 'فات موعده' : 'الموعد'} ${formatDate(row.deadline)}${!row.overdue && row.months ? ` · فاضل ${monthsText(row.months)}` : ''}`
-        : 'بدون موعد — المتبقي كله من غير خطة شهرية';
+      const deadlineText = row.done
+        ? `خلص الهدف${row.doneAt ? ` · ${formatDate(row.doneAt)}` : ''}`
+        : row.achieved
+          // هدف وصل للمبلغ ولسه مفتوح: مفيش «فاضل كام شهر»، هو خلص خلاص.
+          ? (row.deadline ? `الموعد ${formatDate(row.deadline)} · وصلت للمبلغ` : 'وصلت للمبلغ من غير موعد')
+          : row.deadline
+            ? `${row.overdue ? 'فات موعده' : 'الموعد'} ${formatDate(row.deadline)}${row.months ? ` · فاضل ${monthsText(row.months)}` : ''}`
+            : 'بدون موعد — المتبقي كله من غير خطة شهرية';
       const monthlyText = row.achieved ? 'خلص' : row.monthly > 0 ? money(row.monthly) : 'حدد موعد';
-      return `<div class="goal-analytics-row${row.overdue ? ' is-overdue' : ''}"><div class="gar-name"><strong>${escapeHTML(row.name)}</strong><span>${escapeHTML(deadlineText)}${row.item ? ` · بند «${escapeHTML(row.item)}»` : ''}</span></div><div class="gar-num"><span>متبقي</span><strong>${escapeHTML(money(row.remaining))}</strong></div><div class="gar-num"><span>الشهر ده</span><strong>${escapeHTML(monthlyText)}</strong></div></div>`;
+      return `<div class="goal-analytics-row${row.overdue ? ' is-overdue' : ''}${row.done ? ' is-done' : ''}"><div class="gar-name"><strong>${escapeHTML(row.name)}</strong><span>${escapeHTML(deadlineText)}${row.item ? ` · بند «${escapeHTML(row.item)}»` : ''}</span></div><div class="gar-num"><span>متبقي</span><strong>${escapeHTML(money(row.remaining))}</strong></div><div class="gar-num"><span>الشهر ده</span><strong>${escapeHTML(monthlyText)}</strong></div></div>`;
     }).join('')
-    : '<div class="category-empty">ضيف هدف ومعاه موعد، وهنا هتشوف المطلوب تحوشه الشهر ده.</div>';
+    : '<div class="category-empty">مفيش أهداف لسه — اضغط «هدف جديد» من فوق، وهنا هتشوف المطلوب تحوشه الشهر ده وكل هدف مع موعده.</div>';
 
   itemsBox.innerHTML = analysis.items.length
     ? analysis.items.map(item => {
