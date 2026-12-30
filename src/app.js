@@ -53,18 +53,20 @@ import {
   withdrawalSummary,
   countsAsSpending,
   goalLinkedSaved,
+  shouldAskGoalBought,
+  markGoalBought,
   migrateCartToGoals,
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261229b';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261229b';
-import { mountExtendedFeatures } from './extended.js?v=20261229b';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261229b';
-import { mountDatePickers } from './datepicker.js?v=20261229b';
-import { mountDayPicker } from './daypicker.js?v=20261229b';
-import { goalAnalytics } from './goal-analytics.js?v=20261229b';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261229b';
+} from './finance.js?v=20261230a';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261230a';
+import { mountExtendedFeatures } from './extended.js?v=20261230a';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230a';
+import { mountDatePickers } from './datepicker.js?v=20261230a';
+import { mountDayPicker } from './daypicker.js?v=20261230a';
+import { goalAnalytics } from './goal-analytics.js?v=20261230a';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20261230a';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -124,6 +126,8 @@ const numberFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 0 }
 const preciseFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
 // عدد عناصر سلة المشتريات اللي اتحوّلت لأهداف وقت فتح التطبيق، عشان نبلّغه مرة واحدة.
 let cartMergedOnLoad = 0;
+// سؤال «اشتريت؟» لما الهدف يكمل: بنعرف إذا اتجاوب عشان الإغلاق مايتحسبش رفض.
+let goalBoughtAnswered = false;
 // عدد الحركات المتكررة اللي نوعها اتظبط على نوع قالبها وقت فتح التطبيق.
 let recurringAlignedOnLoad = 0;
 let state = loadState();
@@ -942,7 +946,12 @@ function renderGoals() {
     grid.innerHTML = '<div class="panel empty-state" style="grid-column:1/-1">مفيش أهداف لسه. ابدأ بهدف صغير وواضح — حتى لو مبلغ بسيط.</div>';
     return;
   }
-  grid.innerHTML = [...active, ...archived].map(goalCardMarkup).join('');
+  if (archived.length) {
+    // المكتمل تحت في قسم لوحده، عشان مايتلخبطش مع الأهداف اللي لسه شغالة.
+    grid.innerHTML = `${active.map(goalCardMarkup).join('')}<div class="goal-section-heading">مكتمل (${archived.length})</div>${archived.map(goalCardMarkup).join('')}`;
+  } else {
+    grid.innerHTML = active.map(goalCardMarkup).join('');
+  }
   injectIcons(grid);
 }
 
@@ -960,19 +969,28 @@ function goalCardMarkup({ goal, index }) {
     : '';
   const itemNote = goal.item ? `<p class="goal-wallet-note">البند في التحليلات: «${escapeHTML(goal.item)}»</p>` : '';
   const noteLine = goal.note ? `<p class="goal-wallet-note">${escapeHTML(goal.note)}</p>` : '';
+  // هدف وصل للمبلغ كامل ولسه مفتوح: زرار واضح يسأله اشتريت ولا لسه.
+  const reachedTarget = !goal.archived && target > 0 && saved + 0.0001 >= target;
   const saveButton = goal.archived ? '' : `<button class="tx-action" type="button" data-action="save-to-goal" data-index="${index}" aria-label="أضف مبلغ للهدف"><span data-icon="plus"></span></button>`;
+  const askCta = reachedTarget
+    ? `<button class="goal-ask-cta" type="button" data-action="ask-goal-bought" data-index="${index}">وصلت للمبلغ — اشتريت الحاجة؟</button>`
+    : '';
   const actions = `<span class="goal-card-actions">${saveButton}<button class="tx-action" type="button" data-action="edit-goal" data-index="${index}" aria-label="تعديل الهدف"><span data-icon="edit"></span></button><button class="tx-action danger" type="button" data-action="delete-goal" data-index="${index}" aria-label="حذف الهدف"><span data-icon="trash"></span></button></span>`;
+  const isDone = Boolean(goal.done);
+  const doneDate = goal.doneAt || '';
   const deadlineText = goal.archived
-    ? `اتشريت${date ? ` · ${escapeHTML(formatDate(date))}` : ''}`
+    ? isDone
+      ? `خلص الهدف${doneDate ? ` · ${escapeHTML(formatDate(doneDate))}` : ''}`
+      : `اتشريت${date ? ` · ${escapeHTML(formatDate(date))}` : ''}`
     : date ? `الموعد ${escapeHTML(formatDate(date))}` : 'موعدك مفتوح — استمر';
   const head = `<div class="goal-card-top"><div class="goal-card-title"><span class="goal-icon">${escapeHTML(goal.icon || '🎯')}</span><span><h3>${escapeHTML(goal.name || 'هدف ادخار')}</h3><p class="goal-deadline">${deadlineText}</p></span></div>${actions}</div>`;
   if (goal.archived) {
-    return `<article class="goal-card is-archived">${head}<div class="goal-card-foot"><span>${target > 0 ? `السعر ${escapeHTML(money(target))}` : 'من غير سعر'}</span><span class="subtle-tag">تم الشراء</span></div>${noteLine}</article>`;
+    return `<article class="goal-card is-archived${isDone ? ' is-done' : ''}">${head}<div class="goal-card-foot"><span>${target > 0 ? `المبلغ ${escapeHTML(money(target))}` : 'من غير مبلغ'}</span><span class="subtle-tag">${isDone ? 'خلص الهدف ✓' : 'تم الشراء'}</span></div>${noteLine}</article>`;
   }
   const progress = target > 0
     ? `<div class="goal-progress-caption"><span>المدخر <strong>${escapeHTML(money(saved))}</strong></span><strong>${Math.round(ratio)}%</strong></div><div class="meter-track"><span style="width:${ratio}%"></span></div><div class="goal-card-foot"><span>المتبقي ${escapeHTML(money(remaining))}</span><span>من ${escapeHTML(money(target))}</span></div>`
     : '<p class="goal-wallet-note">مفيش مبلغ مستهدف لسه — افتح الهدف وحدد المبلغ اللي محتاجه.</p>';
-  return `<article class="goal-card">${head}${progress}${walletNote}${itemNote}${noteLine}</article>`;
+  return `<article class="goal-card">${head}${progress}${askCta}${walletNote}${itemNote}${noteLine}</article>`;
 }
 
 /** مصروفات الشهر بالجنيه ومعاها اسم الفئة، عشان التحليلات تقارن المدخر بالمصروف. */
@@ -2245,6 +2263,8 @@ function saveGoal(event) {
   commitChanges(moved > 0
     ? `تم حفظ الهدف، وخصمنا ${money(moved)} من محفظتك.`
     : index >= 0 ? 'تم تحديث هدفك.' : 'تم إضافة هدف الادخار.');
+  // وصل للمبلغ؟ نسأله على طول، بدل ما الهدف يفضل قاعد مفتوح وهو خلص.
+  maybeAskGoalBought(index >= 0 ? index : 0);
 }
 
 function openGoalSaveDialog(index) {
@@ -2277,6 +2297,40 @@ function saveGoalDeposit(event) {
   byId('goalSaveDialog').close();
   const walletName = walletFor(wallet)?.name || 'محفظتك';
   commitChanges(`ادخرت ${money(amount)} من «${walletName}» في «${goal.name || 'هدفك'}».`);
+  maybeAskGoalBought(index);
+}
+
+/* لما الهدف يكمل: «اشتريت ولا لسه؟» — أيوه بيقفل الهدف ويحفظه في المكتمل،
+   ولسه بيسيبه مفتوح ويسجّل إنه اتسأل على المبلغ ده عشان مايرجعش يسأل على طول. */
+function openGoalBoughtDialog(index) {
+  const goal = state.goals[index];
+  if (!goal) return;
+  byId('goalBoughtIndex').value = String(index);
+  byId('goalBoughtTitle').textContent = `اشتريت «${goal.name || 'الهدف'}»؟`;
+  byId('goalBoughtText').textContent = `جمعت ${money(goal.target || 0)} كاملين. لو اشتريت، هعلّم الهدف إنه خلص وأحفظه في المكتمل — والفلوس مش هترجع لأي محفظة لأنها اتصرفت في الحاجة.`;
+  goalBoughtAnswered = false;
+  byId('goalBoughtDialog').showModal();
+}
+
+function maybeAskGoalBought(index) {
+  if (!shouldAskGoalBought(state.goals[index])) return false;
+  openGoalBoughtDialog(index);
+  return true;
+}
+
+function answerGoalBought(yes) {
+  const index = Number(byId('goalBoughtIndex').value);
+  const goal = state.goals[index];
+  goalBoughtAnswered = true;
+  byId('goalBoughtDialog')?.close();
+  if (!goal) return;
+  if (yes) {
+    state.goals[index] = markGoalBought(goal, getCairoDate());
+    commitChanges('خلص الهدف — اتحفظ في المكتمل.');
+    return;
+  }
+  state.goals[index] = { ...goal, buySkippedAt: Number(goal.saved) || 0 };
+  commitChanges('تمام — الهدف فاضل مفتوح، وهسألك تاني لو زوّدت مبلغ.');
 }
 
 function handleAction(button) {
@@ -2294,6 +2348,7 @@ function handleAction(button) {
     case 'new-goal': openGoalDialog(); return true;
     case 'edit-goal': openGoalDialog(Number(button.dataset.index)); return true;
     case 'save-to-goal': openGoalSaveDialog(Number(button.dataset.index)); return true;
+    case 'ask-goal-bought': openGoalBoughtDialog(Number(button.dataset.index)); return true;
     case 'delete-goal': {
       const index = Number(button.dataset.index);
       const goal = state.goals[index];
@@ -2616,6 +2671,17 @@ function initEvents() {
   byId('transactionForm').addEventListener('submit', saveTransaction);
   byId('goalForm').addEventListener('submit', saveGoal);
   byId('goalSaveForm').addEventListener('submit', saveGoalDeposit);
+  byId('goalBoughtYes').addEventListener('click', () => answerGoalBought(true));
+  byId('goalBoughtLater').addEventListener('click', () => answerGoalBought(false));
+  // قفل النافذة من غير جواب = «لسه»، مش رفض دائم ولا سؤال كل مرة.
+  byId('goalBoughtDialog').addEventListener('close', () => {
+    if (goalBoughtAnswered) return;
+    const index = Number(byId('goalBoughtIndex').value);
+    const goal = state.goals[index];
+    if (!goal || goal.archived) return;
+    state.goals[index] = { ...goal, buySkippedAt: Number(goal.saved) || 0 };
+    commitChanges('');
+  });
   byId('txType').addEventListener('change', toggleTransactionFields);
   // تغيير المحفظة أو العملة بيعيد حساب سطر التحويل؛ وتغيير محفظة المصدر بيظبط العملة على عملتها.
   for (const id of ['txWallet', 'txToWallet', 'txCurrency']) {

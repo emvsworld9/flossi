@@ -1285,6 +1285,35 @@ export function goalLinkedSaved(goal) {
   return Math.min(saved, Math.max(0, Number(goal?.linkedSaved) || 0));
 }
 
+/**
+ * الهدف وصل للمبلغ كامل؟ (طلب أيمن، ٣٠ ديسمبر ٢٠٢٦): «لما المبلغ المطلوب يكمل،
+ * اسألني اشتريت ولا لسه». السؤال بيتوجه مرة واحدة لكل مبلغ: لو قال «لسه»،
+ * buySkippedAt بيتسجل على نفس المبلغ، فمايتسألش تاني إلا لو زوّد مبلغ جديد.
+ */
+export function shouldAskGoalBought(goal) {
+  if (!goal || typeof goal !== 'object') return false;
+  if (goal.archived || goal.done) return false;
+  const target = Number(goal.target) || 0;
+  const saved = Number(goal.saved) || 0;
+  if (target <= 0 || saved + 0.0001 < target) return false;
+  return Number(goal.buySkippedAt) !== saved;
+}
+
+/**
+ * «أيوه اشتريته»: الهدف بيتقفل ويتحفظ في المكتمل (archived) زي الحاجات اللي
+ * اتشريت من سلة المشتريات، فمايفضلش قاعد كهدف مفتوح ومايتحسبش في المتبقي.
+ * مفيش فلوس بترجع لأي محفظة: المبلغ خرج من المحفظة وقت الادخار واتصرف في الحاجة.
+ */
+export function markGoalBought(goal = {}, date = '') {
+  return {
+    ...goal,
+    done: true,
+    doneAt: String(date || ''),
+    archived: true,
+    achieved: true,
+  };
+}
+
 /** إجمالي المدخر اللي خرج من المحافظ، عشان يتحسب في الأصول بدل ما يختفي من الإجمالي. */
 export function goalsSavedAssets(goals = []) {
   return (Array.isArray(goals) ? goals : []).reduce((sum, goal) => sum + goalLinkedSaved(goal), 0);

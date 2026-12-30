@@ -314,6 +314,14 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .goal-card .meter-track { height: 6px; }
 .goal-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--faint); font-size: 9px; }
 .goal-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
+/* «اشتريت الحاجة؟» — زرار واضح على الهدف اللي وصل للمبلغ كله. */
+.goal-ask-cta { width: 100%; margin-top: 10px; padding: 9px 12px; border: 1px solid rgba(30, 127, 208, .28); border-radius: 11px; background: var(--mint-bg); color: var(--mint); font-size: 10px; font-weight: 780; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.goal-ask-cta:hover { border-color: rgba(30, 127, 208, .45); }
+.goal-section-heading { grid-column: 1 / -1; margin: 6px 0 -2px; color: var(--faint); font-size: 10px; font-weight: 780; letter-spacing: .04em; }
+/* الهدف اللي خلص: مش باهت زي حاجة اتشريت من السلة، واسمه من غير شطب — هو سجل مش محذوف. */
+.goal-card.is-archived.is-done { opacity: 1; border-color: rgba(30, 127, 208, .22); }
+.goal-card.is-archived.is-done h3 { text-decoration: none; }
+.goal-card.is-archived.is-done .goal-icon { color: var(--mint); }
 
 .goal-analytics-panel { margin-top: 15px; }
 .goal-analytics-note { color: var(--faint); font-size: 9px; }
