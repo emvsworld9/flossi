@@ -16,6 +16,8 @@ import {
   dailyExpectationPromptDue,
   dailyExpectationSuggestions,
   dailyExpectationSummary,
+  monthStartDue,
+  suggestBudgetCaps,
   dailyResultCopy,
   describeCategoryCap,
   getBudgetCategories,
@@ -59,14 +61,14 @@ import {
   reconcileRecurringPostings,
   planGoalWalletMove,
   weeklyLineCopy,
-} from './finance.js?v=20261230b';
-import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20261230b';
-import { mountExtendedFeatures } from './extended.js?v=20261230b';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230b';
-import { mountDatePickers } from './datepicker.js?v=20261230b';
-import { mountDayPicker } from './daypicker.js?v=20261230b';
-import { goalAnalytics } from './goal-analytics.js?v=20261230b';
-import { buildInsights, renderInsightsPage } from './insights.js?v=20261230b';
+} from './finance.js?v=20270101a';
+import { createSyncQueue, DEFAULT_OUTBOX_KEY } from './sync-queue.js?v=20270101a';
+import { mountExtendedFeatures } from './extended.js?v=20270101a';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20270101a';
+import { mountDatePickers } from './datepicker.js?v=20270101a';
+import { mountDayPicker } from './daypicker.js?v=20270101a';
+import { goalAnalytics } from './goal-analytics.js?v=20270101a';
+import { buildInsights, renderInsightsPage } from './insights.js?v=20270101a';
 // Same Apps Script Web App URL used by the uploaded app.
 const SHEETS_HARDCODED_URL = 'https://script.google.com/macros/s/AKfycbzZVRo77cvGeB34_Isf8eApsyOVbcraW071B6d38aX8d38MLimnRi4LyVME0kvis0Gg4A/exec';
 const OUTBOX_KEY = DEFAULT_OUTBOX_KEY;
@@ -735,6 +737,123 @@ function saveDailyExpectationPrompt() {
 function skipDailyExpectationPrompt() {
   byId('dailyExpectDialog')?.close();
   toast('تمام — هسألك تاني لما تفتح التطبيق.');
+}
+
+/* ===== أول الشهر: Wrapped الشهر اللي فات + اقتراح ميزانية الشهر الجديد =====
+   أول فتحة في الشهر بعد ٦ الصبح: الـWrapped بيفتح لوحده وبيقلب لوحده، وبعده اقتراح
+   سقوف الفئات محسوب من صرف الشهور اللي فاتت. مرة واحدة في الشهر، ولو قفله مايرجعش،
+   والاقتراح مايتطبقش غير لما هو يوافق. */
+const MONTH_START_MIN_HOUR = 6;
+let monthStartFlowPending = false;
+
+function monthStartPromptDue() {
+  return monthStartDue({
+    seen: state.monthStartSeen,
+    today: getCairoDate(),
+    hour: new Date().getHours(),
+    minHour: MONTH_START_MIN_HOUR,
+  });
+}
+
+function scheduleMonthStart() {
+  const startedAt = Date.now();
+  const tick = () => {
+    if (!monthStartPromptDue()) return;
+    // بنستنى تحميل الشيت عشان الـWrapped يبقى فيه أرقام الشهر الحقيقية.
+    const waiting = sheetLoadInFlight || syncQueue?.isRunning();
+    if (waiting && Date.now() - startedAt < 4000) { setTimeout(tick, 400); return; }
+    // ومفيش حاجة بتتفتح فوق نافذة هو فاتحها.
+    if (document.querySelector('dialog[open]')) {
+      if (Date.now() - startedAt < 30000) setTimeout(tick, 900);
+      return;
+    }
+    startMonthFlow();
+  };
+  setTimeout(tick, 1600);
+}
+
+function startMonthFlow() {
+  if (!monthStartPromptDue()) return;
+  monthStartFlowPending = true;
+  // بنعلّم الشهر قبل ما نعرض: لو قفل الـWrapped أو الاقتراح، مايتعرضوش تاني الشهر ده.
+  state.monthStartSeen = currentMonthKey();
+  saveLocalState();
+  queueSync();
+  extended?.openWrapped({ auto: true });
+  if (!byId('wrappedDialog')?.open) monthStartFlowPending = false;
+}
+
+/** بعد الـWrapped (خلص أو قفله) بنعرض اقتراح الميزانية. */
+function afterWrappedMonthFlow() {
+  if (!monthStartFlowPending) return;
+  monthStartFlowPending = false;
+  setTimeout(() => openBudgetProposal({ auto: true }), 350);
+}
+
+function monthsLabel(months) {
+  const list = Array.isArray(months) ? months : [];
+  if (list.length === 1) return `شهر ${formatMonth(list[0])}`;
+  const count = new Intl.NumberFormat('ar-EG', { useGrouping: false }).format(list.length);
+  return `آخر ${count} شهور`;
+}
+
+function openBudgetProposal({ auto = false } = {}) {
+  const dialog = byId('budgetProposalDialog');
+  if (!dialog || dialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
+  const month = currentMonthKey();
+  // ميزانية الشهر ده اتعدّلت بإيده خلاص؟ الاقتراح التلقائي مايجيش يزنق نفسه عليها.
+  if (auto && state.budgetEditedAt === month) return;
+  const proposal = suggestBudgetCaps({
+    transactions: state.transactions,
+    categories: state.categories,
+    monthKey: month,
+    rates: state.rates,
+    monthsBack: 3,
+  });
+  const caps = getCoreBudgetMap({ coreBudget: state.coreBudget, budget: state.budget, categories: state.categories });
+  byId('budgetProposalTitle').textContent = `ميزانية ${formatMonth(month)} مقترحة`;
+  const apply = byId('budgetProposalApply');
+  if (!proposal.rows.length) {
+    byId('budgetProposalLead').textContent = 'مفيش صرف مسجل في الشهور اللي فاتت أقترح منه. اكتب سقوف الشهر بنفسك من صفحة الميزانية.';
+    byId('budgetProposalList').innerHTML = '<div class="category-empty">لسه مفيش بيانات كفاية للاقتراح.</div>';
+    byId('budgetProposalTotal').textContent = money(0);
+    if (apply) apply.disabled = true;
+    dialog.showModal();
+    return;
+  }
+  if (apply) apply.disabled = false;
+  const editedThisMonth = state.budgetEditedAt === month;
+  byId('budgetProposalLead').textContent = `اقتراح سقوف على أساس صرفك في ${monthsLabel(proposal.months)}. عدّل أي رقم براحتك — مفيش حاجة هتتطبق غير لما تعتمدها.${editedThisMonth ? ' (انت عدّلت ميزانية الشهر ده — الاعتماد هيستبدل السقوف باللي فوق.)' : ''}`;
+  byId('budgetProposalList').innerHTML = proposal.rows.map(row => {
+    const current = Number(caps[row.key]) || 0;
+    const hint = [`صرفت الشهر اللي فات ${money(row.lastMonth)}`, current > 0 ? `سقفك الحالي ${money(current)}` : ''].filter(Boolean).join(' · ');
+    return `<label class="budget-proposal-row"><span class="bpr-head"><span class="bpr-name">${escapeHTML(row.icon)} ${escapeHTML(row.name)}</span><span class="bpr-hint">${escapeHTML(hint)}</span></span><input type="number" min="0" step="10" inputmode="decimal" data-proposal-key="${escapeHTML(row.key)}" value="${row.suggested}"></label>`;
+  }).join('');
+  updateBudgetProposalTotal();
+  dialog.showModal();
+}
+
+function updateBudgetProposalTotal() {
+  const total = [...document.querySelectorAll('[data-proposal-key]')]
+    .reduce((sum, field) => sum + Math.max(0, Number(field.value) || 0), 0);
+  const target = byId('budgetProposalTotal');
+  if (target) target.textContent = money(total);
+}
+
+function applyBudgetProposal(event) {
+  event.preventDefault();
+  const fields = [...document.querySelectorAll('[data-proposal-key]')];
+  if (!fields.length) { byId('budgetProposalDialog')?.close(); return; }
+  const next = { ...(state.coreBudget || {}) };
+  for (const field of fields) {
+    next[field.dataset.proposalKey] = Math.max(0, Math.round((Number(field.value) || 0) * 100) / 100);
+  }
+  state.coreBudget = next;
+  state.budgetEditedAt = currentMonthKey();
+  updateLegacyBudgetRows();
+  byId('budgetProposalDialog')?.close();
+  commitChanges('اتعتمدت ميزانية الشهر — سقوف الفئات اتحدّثت.');
 }
 
 function dateOffset(dateKey, offset) {
@@ -1883,6 +2002,8 @@ function saveCoreBudget() {
     next[field.dataset.budgetKey] = value;
   }
   state.coreBudget = next;
+  // علامة إن الشهر ده سقوفه اتعدّلت بإيده — اقتراح أول الشهر مايلمسهاش.
+  state.budgetEditedAt = currentMonthKey();
   updateLegacyBudgetRows();
   commitChanges('اتحفظت سقوف الفئات.');
 }
@@ -2355,6 +2476,7 @@ function handleAction(button) {
       return true;
     }
     case 'delete-transaction': deleteTransaction(button.dataset.id); return true;
+    case 'suggest-budget': openBudgetProposal(); return true;
     case 'new-goal': openGoalDialog(); return true;
     case 'edit-goal': openGoalDialog(Number(button.dataset.index)); return true;
     case 'save-to-goal': openGoalSaveDialog(Number(button.dataset.index)); return true;
@@ -2684,6 +2806,10 @@ function initEvents() {
   byId('goalBoughtYes').addEventListener('click', () => answerGoalBought(true));
   byId('goalBoughtLater').addEventListener('click', () => answerGoalBought(false));
   // قفل النافذة من غير جواب = «لسه»، مش رفض دائم ولا سؤال كل مرة.
+  byId('budgetProposalForm').addEventListener('submit', applyBudgetProposal);
+  byId('budgetProposalList').addEventListener('input', updateBudgetProposalTotal);
+  byId('budgetProposalLater').addEventListener('click', () => byId('budgetProposalDialog')?.close());
+  byId('wrappedDialog')?.addEventListener('close', afterWrappedMonthFlow);
   byId('goalBoughtDialog').addEventListener('close', () => {
     if (goalBoughtAnswered) return;
     const index = Number(byId('goalBoughtIndex').value);
@@ -2943,6 +3069,8 @@ async function init() {
   showPage(getPageFromUrl());
   // سؤال متوقع النهاردة بعد الرسم، وبعد مهلة قصيرة للتحميل الأول من الشيت.
   scheduleDailyExpectationPrompt();
+  // أول الشهر: الـWrapped بيفتح لوحده وبعده اقتراح الميزانية — مرة واحدة في الشهر.
+  scheduleMonthStart();
   if (cartMergedOnLoad) commitChanges(`نقلنا ${cartMergedOnLoad} من سلة المشتريات لأهداف الادخار.`);
   if (recurringAlignedOnLoad) commitChanges('الحركة اللي اتسجلت من القالب المتكرر اتبعتت نوعه الجديد.');
   // المصروف المتكرر مابيتسجلش لوحده: في يومه بنسأله «هتدفع النهاردة؟»، وقبلها بيومين بننبهه.

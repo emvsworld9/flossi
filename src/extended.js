@@ -40,10 +40,10 @@ import {
   debtHistoryTotals,
   planDebtLendingRefund,
   toEGP,
-} from './finance.js?v=20261230b';
-import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20261230b';
-import { mountScrollStrip } from './scroll-strip.js?v=20261230b';
-import { dayGrid, dayFieldLabel } from './daypicker.js?v=20261230b';
+} from './finance.js?v=20270101a';
+import { countLabel, createAmountSlider, scaleForCategory } from './amount-slider.js?v=20270101a';
+import { mountScrollStrip } from './scroll-strip.js?v=20270101a';
+import { dayGrid, dayFieldLabel } from './daypicker.js?v=20270101a';
 
 const $ = id => document.getElementById(id);
 const list = value => Array.isArray(value) ? value : [];
@@ -1718,6 +1718,9 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
   let wrappedSwipeStart = null;
   let wrappedJustSwiped = false;
   let wrappedGlowSide = 0;
+  // أول الشهر الـWrapped بيلعب لوحده: بيقلب اللقطات لوحده لحد الآخر.
+  let wrappedAuto = false;
+  let wrappedAutoTimer = null;
 
   const splitMoney = text => {
     const parts = String(text ?? '').trim().split(/\s+/);
@@ -1762,6 +1765,8 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
 
   /* القفل والقفل: الحركة بتتوقف لوحدها مع كل لقطة، واللمس بيتشال بس لما الحكاية تقفل. */
   function stopWrappedStory() {
+    wrappedAuto = false;
+    clearWrappedAuto();
     stopWrappedMotion();
     unbindWrappedStory();
   }
@@ -2210,6 +2215,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     const status = $('wrappedStatus');
     if (status) status.textContent = `اللقطة ${wrappedDigits.format(next + 1)} من ${wrappedDigits.format(wrappedSlides.length)}`;
+    scheduleWrappedAuto();
   }
 
   function wrappedStep(delta) {
@@ -2272,7 +2278,7 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     return text ? `فلوسي Wrapped — ${text}` : 'فلوسي Wrapped';
   }
 
-  function openWrapped() {
+  function openWrapped({ auto = false } = {}) {
     const stage = $('wrappedContent');
     if (!stage) return;
     stopWrappedStory();
@@ -2286,9 +2292,26 @@ export function mountExtendedFeatures({ getState, commitChanges, notify, money, 
     }
     const prevButton = $('wrappedPrev');
     if (prevButton) prevButton.disabled = true;
+    wrappedAuto = Boolean(auto);
     show('wrappedDialog');
     wrappedShow(0, { instant: true });
     bindWrappedStory();
+  }
+
+  function clearWrappedAuto() {
+    if (wrappedAutoTimer) { clearTimeout(wrappedAutoTimer); wrappedAutoTimer = null; }
+  }
+
+  /** بيجدول اللقطة اللي بعدها وهي بتلعب لوحدها. أي لقطة بتوقف العدّاد القديم. */
+  function scheduleWrappedAuto() {
+    clearWrappedAuto();
+    if (!wrappedAuto || !wrappedSlides.length) return;
+    if (wrappedIndex >= wrappedSlides.length - 1) return;
+    wrappedAutoTimer = setTimeout(() => {
+      wrappedAutoTimer = null;
+      if (!wrappedAuto) return;
+      wrappedStep(1);
+    }, 6200);
   }
 
   function renderDashboardWealth() {

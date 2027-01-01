@@ -134,6 +134,10 @@ export const DEFAULT_STATE = {
   weeklyBudgets: [], dailyBudget: { limit: 0, spentManual: 0, lastDate: '' }, rates: { USD: DEFAULT_USD_RATE, airtmSpread: DEFAULT_AIRTM_SPREAD },
   // متوقع الصرف لكل يوم: {'2026-12-25': 300}. رقم بيكتبه هو، ومش بيدخل في حساب الميزانية.
   dailyExpectations: {},
+  // أول الشهر: '2027-01' بعد ما الـWrapped واقتراح الميزانية يتعرضوا مرة واحدة.
+  monthStartSeen: '',
+  // آخر شهر اتعدّلت فيه سقوف الميزانية بإيده — الاقتراح مايلمسهاش لو الشهر ده.
+  budgetEditedAt: '',
   sheets: { url: '' }, recurring: [], shoppingList: [],
 };
 
@@ -1273,6 +1277,65 @@ export function debtHistoryTotals(entries = [], rates = {}) {
     .reduce((total, entry) => total + toEGP(entry.amount, entry.currency, rates), 0);
   const round = value => Math.round((Number(value) || 0) * 100) / 100;
   return { paid: round(sum('paid')), collected: round(sum('collected')) };
+}
+
+/** إزاحة شهر لورا/لقدام على شكل yyyy-mm. */
+function shiftMonthKey(monthKey, offset) {
+  const [year, month] = String(monthKey || '').split('-').map(Number);
+  if (!year || !month) return '';
+  const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** رقم سقف مقرّب لرقم سهل يقراه ويعدّله: ١٠ / ٢٥ / ٥٠ حسب حجمه. */
+function roundBudgetAmount(value) {
+  const amount = Math.max(0, Number(value) || 0);
+  if (amount <= 0) return 0;
+  if (amount < 100) return Math.max(10, Math.round(amount / 10) * 10);
+  if (amount < 500) return Math.round(amount / 25) * 25;
+  return Math.round(amount / 50) * 50;
+}
+
+/**
+ * أول الشهر (طلب أيمن، ١ يناير ٢٠٢٧): أول فتحة في الشهر بعد ٦ الصبح بتعرض الـWrapped
+ * واقتراح الميزانية مرة واحدة بس. الشهر اللي اتعلّم في monthStartSeen مايتعرضش تاني،
+ * والفجر (قبل ٦) بيتحسب ليلة الشهر اللي فات.
+ */
+export function monthStartDue({ seen = '', today = '', hour = 0, minHour = 6 } = {}) {
+  const month = String(today || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) return false;
+  if (String(seen || '') === month) return false;
+  return Number(hour) >= Number(minHour);
+}
+
+/**
+ * اقتراح سقوف الشهر الجديد من صرف الشهور اللي فاتت (طلب أيمن، ١ يناير ٢٠٢٧).
+ * المتوسط بيتحسب على الشهور اللي فيها حركات فعلاً (لحد ٣ شهور)، عشان شهر مفتحش
+ * فيه التطبيق ماينزّلش المتوسط. بيرجّع صف لكل فئة صرف عليها، مقرّب لرقم سهل.
+ */
+export function suggestBudgetCaps({ transactions = [], categories = [], monthKey = currentMonthKey(), rates = {}, monthsBack = 3 } = {}) {
+  const rows = Array.isArray(transactions) ? transactions : [];
+  const keys = [];
+  for (let offset = 1; offset <= monthsBack; offset += 1) {
+    const key = shiftMonthKey(monthKey, -offset);
+    if (key) keys.push(key);
+  }
+  const used = keys.filter(key => rows.some(tx => String(tx?.date || '').slice(0, 7) === key));
+  const list = getCategories(categories).map(category => {
+    const spends = used.map(key => categoryMonthSpent({ transactions: rows, monthKey: key, key: category.key, categories, rates }));
+    const total = spends.reduce((sum, value) => sum + (Number(value) || 0), 0);
+    const average = used.length ? total / used.length : 0;
+    return {
+      key: String(category.key),
+      name: category.name || 'فئة',
+      icon: category.icon || '🧾',
+      essential: category.essential === true,
+      lastMonth: Math.round((Number(spends[0]) || 0) * 100) / 100,
+      average: Math.round(average * 100) / 100,
+      suggested: roundBudgetAmount(average),
+    };
+  }).filter(row => row.suggested > 0).sort((a, b) => b.suggested - a.suggested);
+  return { months: used, rows: list, total: list.reduce((sum, row) => sum + row.suggested, 0) };
 }
 
 /**

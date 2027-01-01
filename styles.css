@@ -315,6 +315,17 @@ strong, .metric-value, .hero-number, .monthly-number, .amount { font-variant-num
 .goal-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--faint); font-size: 9px; }
 .goal-wallet-note { margin: 7px 0 0; color: var(--faint); font-size: 9px; }
 /* «اشتريت الحاجة؟» — زرار واضح على الهدف اللي وصل للمبلغ كله. */
+/* اقتراح ميزانية أول الشهر: سطر لكل فئة برقم قابل للتعديل. */
+.budget-proposal-dialog { width: min(560px, calc(100vw - 26px)); }
+.budget-proposal-list { display: grid; gap: 8px; max-height: min(56vh, 420px); overflow: auto; margin: 10px 0 12px; padding-inline-end: 2px; }
+.budget-proposal-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); }
+.bpr-head { display: grid; min-width: 0; gap: 2px; }
+.bpr-name { overflow: hidden; color: var(--text-soft); font-size: 12px; font-weight: 760; text-overflow: ellipsis; white-space: nowrap; }
+.bpr-hint { overflow: hidden; color: var(--faint); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.budget-proposal-row input { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--field-bg, var(--surface)); color: var(--text); font-size: 13px; font-weight: 800; text-align: center; }
+.budget-proposal-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--mint-bg); }
+.budget-proposal-total span { color: var(--muted); font-size: 10px; font-weight: 700; }
+.budget-proposal-total strong { color: var(--mint); font-size: 15px; font-weight: 850; font-variant-numeric: tabular-nums; }
 .goal-ask-cta { width: 100%; margin-top: 10px; padding: 9px 12px; border: 1px solid rgba(30, 127, 208, .28); border-radius: 11px; background: var(--mint-bg); color: var(--mint); font-size: 10px; font-weight: 780; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
 .goal-ask-cta:hover { border-color: rgba(30, 127, 208, .45); }
 .goal-section-heading { grid-column: 1 / -1; margin: 6px 0 -2px; color: var(--faint); font-size: 10px; font-weight: 780; letter-spacing: .04em; }
